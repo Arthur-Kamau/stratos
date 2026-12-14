@@ -8,8 +8,8 @@ actions:
   - text: Get Started
     link: /guide/getting-started
     type: primary
-  - text: Read the guide
-    link: /guide/
+  - text: Interactive tutorial
+    link: http://localhost:5173/
     type: secondary
   - text: GitHub
     link: https://github.com/Arthur-Kamau/stratos

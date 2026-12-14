@@ -5,6 +5,9 @@
 	import { onMount } from 'svelte';
 
 	export let data;
+
+	// The documentation site is a separate app (docs/). Set VITE_DOCS_URL when deploying.
+	const docsUrl = import.meta.env.VITE_DOCS_URL ?? 'http://localhost:8001/';
 	
 	// Reactive declarations to update when data (step) changes
 	$: projectId = data.projectId;
@@ -232,11 +235,17 @@
 				>
 					<span aria-hidden="true">☰</span> Contents
 				</button>
-				<a href="/step/1" class="text-base font-bold text-teal-300">Stratos <span class="font-normal text-slate-300">Tutorial</span></a>
+				<a href="/step/1" class="text-sm font-bold tracking-[0.14em] text-teal-300 uppercase">Stratos <span class="font-normal text-slate-300">Tutorial</span></a>
 				<p class="hidden min-w-0 flex-1 truncate text-sm text-slate-400 sm:block">
 					{currentSection}{#if step.title !== currentSection}<span class="text-slate-600"> / </span>{step.title.slice(currentSection.length + 3)}{/if}
 				</p>
-				<label class="ml-auto flex items-center gap-2 text-sm text-slate-400">
+				<a
+					href={docsUrl}
+					class="ml-auto text-xs font-medium tracking-[0.08em] text-slate-300 uppercase underline-offset-4 hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-teal-400"
+				>
+					Documentation
+				</a>
+				<label class="flex items-center gap-2 text-sm text-slate-400">
 					<span class="hidden md:inline">Jump to</span>
 					<select
 						class="max-w-[14rem] rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100 focus:border-teal-400 focus:outline-none"
@@ -274,7 +283,7 @@
 			</button>
 			<span class="text-sm text-slate-400 tabular-nums">{step.id} / {totalSteps}</span>
 			<button
-				class="rounded-md bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-500 focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-40"
+				class="rounded-md bg-teal-600 px-3 py-1.5 text-sm font-semibold text-slate-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={goNext}
 				disabled={step.id === totalSteps}
 			>
@@ -293,7 +302,7 @@
 			</div>
 			<div class="mt-3 flex items-center gap-3">
 				<button
-					class="rounded-md bg-teal-600 px-4 py-2 font-semibold text-white hover:bg-teal-500 focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-50"
+					class="rounded-md bg-teal-600 px-4 py-2 font-semibold text-slate-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-50"
 					onclick={runCode}
 					disabled={isLoading}
 				>

@@ -2,6 +2,10 @@ import { viteBundler } from '@vuepress/bundler-vite'
 import { defaultTheme } from '@vuepress/theme-default'
 import { defineUserConfig } from 'vuepress'
 
+// The interactive tutorial is a separate app (stratos-tutorial/). Set STRATOS_TUTORIAL_URL to
+// its public address when building for deployment; the default is its local dev server.
+const tutorialUrl = process.env.STRATOS_TUTORIAL_URL ?? 'http://localhost:5173/'
+
 export default defineUserConfig({
   lang: 'en-US',
   title: 'Stratos',
@@ -19,6 +23,10 @@ export default defineUserConfig({
     logoDark: '/images/logo-dark.svg',
 
     navbar: [
+      {
+        text: 'Tutorial',
+        link: tutorialUrl,
+      },
       {
         text: 'Guide',
         link: '/guide/',
