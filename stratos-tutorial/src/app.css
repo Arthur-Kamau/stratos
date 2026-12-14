@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Never scan the readers' scratch projects for class names */
+@source not "../temp_projects";
 
 /* Black and white, matching the documentation site. The components use Tailwind's slate
    scale for surfaces and text and its teal scale for emphasis; both are remapped here to

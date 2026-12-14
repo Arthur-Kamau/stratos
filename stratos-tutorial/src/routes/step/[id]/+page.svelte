@@ -14,15 +14,17 @@
 	$: step = data.step;
 	$: totalSteps = data.totalSteps;
 	$: steps = data.steps as { id: number; title: string }[];
-	$: code = step.initialCode; 
+	let code = '';
 
-	// Reset output when step changes
-	$: {
-		if (step) {
-			output = '';
-			error = '';
-			exitCode = null;
-		}
+	// Load a step's starting code and clear the output only when moving to another step,
+	// not whenever the page data is refreshed: that would discard the reader's edits and output.
+	let loadedStepId: number | null = null;
+	$: if (step && step.id !== loadedStepId) {
+		loadedStepId = step.id;
+		code = step.initialCode;
+		output = '';
+		error = '';
+		exitCode = null;
 	}
 
 	let output = '';
