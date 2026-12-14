@@ -10,7 +10,9 @@ import { tutorialSteps } from '$lib/tutorial-steps';
 const execAsync = promisify(exec);
 
 const TEMP_PROJECTS_DIR = resolve(process.cwd(), 'temp_projects');
-const STRATOS_EXECUTABLE_PATH = resolve(process.cwd(), '../src/interpreter/cpp/build/stratos.exe');
+// The interpreter built by src/build.sh (build.ps1 on Windows). Set STRATOS_BIN to use another binary.
+const STRATOS_EXECUTABLE_PATH = process.env.STRATOS_BIN
+    ?? resolve(process.cwd(), process.platform === 'win32' ? '../src/build/stratos.exe' : '../src/build/stratos');
 
 export const load: PageServerLoad = async ({ cookies, params }) => {
     // 1. Handle Project ID (Session)
@@ -55,6 +57,8 @@ export const load: PageServerLoad = async ({ cookies, params }) => {
     return {
         projectId,
         step,
-        totalSteps: tutorialSteps.length
+        totalSteps: tutorialSteps.length,
+        // Titles only, for the table of contents
+        steps: tutorialSteps.map(({ id, title }) => ({ id, title }))
     };
 };

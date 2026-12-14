@@ -42,7 +42,11 @@
                 { token: 'comment', foreground: '6A9955' },
             ],
             colors: {
-                'editor.background': '#1f2937' // Match Tailwind gray-800
+                'editor.background': '#0f172a', // Tailwind slate-900
+                'editorCursor.foreground': '#2dd4bf', // teal-400
+                'editor.selectionBackground': '#0f766e80', // teal-700, translucent
+                'editor.lineHighlightBackground': '#1e293b80',
+                'editorLineNumber.activeForeground': '#5eead4' // teal-300
             }
         });
 

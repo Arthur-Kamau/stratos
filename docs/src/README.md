@@ -1,13 +1,17 @@
 ---
 home: true
 heroImage: /images/logo.svg
-heroText: Stratos Programming Language
-tagline: Modern, safe, and expressive programming language with powerful type system and native async support
+heroText: Stratos
+heroImageDark: /images/logo-dark.svg
+tagline: A fast, type-safe programming language. Go's concurrency, Kotlin's expressiveness, one small toolchain.
 actions:
   - text: Get Started
     link: /guide/getting-started
     type: primary
-  - text: View on GitHub
+  - text: Read the guide
+    link: /guide/
+    type: secondary
+  - text: GitHub
     link: https://github.com/Arthur-Kamau/stratos
     type: secondary
 features:
@@ -23,7 +27,7 @@ features:
     details: Compiled to efficient native code or LLVM IR for optimal performance
   - title: Standard Library
     details: Comprehensive standard library with 100+ native functions covering common programming needs
-footer: MIT Licensed | Copyright © 2024 Stratos Programming Language
+footer: MIT Licensed | Copyright © 2024-present Stratos Programming Language
 ---
 
 ## Quick Example

@@ -1,0 +1,587 @@
+// Stratos documentation: black and white.
+// One ink colour on one paper colour, hairline rules, square corners, flat fills,
+// no shadows. Emphasis comes from weight, size and inversion (ink background, paper text).
+
+:root {
+  --ink: #000000;
+  --paper: #f5f5f5;      // white smoke: softer than pure white
+  --ink-soft: #3a3a3a;   // body text secondary
+  --ink-mute: #666666;   // captions, meta (5.3:1 on white smoke)
+  --rule: #000000;       // structural lines
+  --rule-soft: #d4d4d4;  // dividers inside content
+  --wash: #e9e9e9;       // code and table header background
+
+  --vp-c-bg: var(--paper);
+  --vp-c-bg-alt: var(--wash);
+  --vp-c-bg-elv: var(--paper);
+  --vp-c-text: var(--ink);
+  --vp-c-text-mute: var(--ink-soft);
+  --vp-c-text-subtle: var(--ink-mute);
+  --vp-c-border: var(--rule-soft);
+  --vp-c-border-hard: var(--rule);
+  --vp-c-gutter: var(--rule-soft);
+  --vp-c-divider: var(--rule-soft);
+  --vp-c-shadow: transparent;
+
+  --vp-c-accent: var(--ink);
+  --vp-c-accent-bg: var(--ink);
+  --vp-c-accent-hover: var(--ink-soft);
+  --vp-c-accent-text: var(--paper);
+  --vp-c-accent-soft: rgba(0, 0, 0, 0.08);
+
+  --code-c-bg: var(--wash);
+  --code-c-text: var(--ink);
+  --code-c-highlight-bg: rgba(0, 0, 0, 0.08);
+  --code-c-line-number: var(--ink-mute);
+
+  --font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  --font-family-heading: var(--font-family);
+  --font-family-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --navbar-height: 3.75rem;
+  --content-width: 46rem;
+}
+
+// Dark mode uses the greys of VS Code's default dark theme (Dark+):
+// editor background, editor foreground, side bar background, panel border.
+[data-theme='dark'] {
+  --ink: #d4d4d4;
+  --paper: #1e1e1e;
+  --ink-soft: #c0c0c0;
+  --ink-mute: #9d9d9d;
+  --rule: #d4d4d4;
+  --rule-soft: #3c3c3c;
+  --wash: #252526;
+  --vp-c-accent-soft: rgba(255, 255, 255, 0.12);
+  --code-c-highlight-bg: rgba(255, 255, 255, 0.1);
+}
+
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-family);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+// ---------------------------------------------------------------- navbar
+.vp-navbar {
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  backdrop-filter: none;
+
+  .vp-site-name {
+    color: var(--ink);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .vp-site-logo {
+    height: 1.9rem;
+    margin-right: 0.6rem;
+  }
+
+  a,
+  .vp-navbar-dropdown-title,
+  .auto-link {
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .auto-link.route-link-active,
+  .auto-link:hover {
+    color: var(--ink);
+    border-bottom: 2px solid var(--ink);
+    margin-bottom: -2px;
+  }
+
+  .vp-navbar-dropdown {
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    background: var(--paper);
+  }
+}
+
+.vp-toggle-color-mode-button,
+.vp-toggle-sidebar-button {
+  color: var(--ink);
+}
+
+// search box, when the plugin is present
+.search-box input,
+.DocSearch-Button {
+  border: 1px solid var(--rule) !important;
+  border-radius: 0 !important;
+  background-color: var(--paper) !important;
+  color: var(--ink) !important;
+}
+
+// --------------------------------------------------------------- sidebar
+.vp-sidebar {
+  background: var(--paper);
+  border-right: 1px solid var(--rule);
+  font-size: 0.9rem;
+
+  .vp-sidebar-item {
+    color: var(--ink-soft);
+    border-left: 2px solid transparent;
+    border-radius: 0;
+  }
+
+  .vp-sidebar-item.vp-sidebar-heading {
+    color: var(--ink);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    border-left: none;
+    margin-top: 0.75rem;
+  }
+
+  a.vp-sidebar-item:hover {
+    color: var(--ink);
+    border-left-color: var(--rule-soft);
+  }
+
+  a.vp-sidebar-item.active {
+    color: var(--ink);
+    font-weight: 700;
+    border-left-color: var(--ink);
+    background: transparent;
+  }
+}
+
+// ------------------------------------------------------------------ home
+.vp-home {
+  max-width: 68rem;
+  padding-top: calc(var(--navbar-height) + 3.5rem);
+
+  .vp-hero {
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    column-gap: 2.5rem;
+    align-items: center;
+    padding: 0 0 3rem;
+    text-align: left;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .vp-hero-image {
+    grid-row: 1 / span 3;
+    width: 9rem;
+    max-height: none;
+    margin: 0;
+  }
+
+  #main-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: clamp(3rem, 9vw, 6rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 0.95;
+    text-transform: uppercase;
+  }
+
+  .vp-hero-description {
+    max-width: 38rem;
+    margin: 1.25rem 0 0;
+    color: var(--ink-soft);
+    font-size: 1.2rem;
+    line-height: 1.5;
+  }
+
+  .vp-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: flex-start;
+    margin-top: 1.75rem;
+  }
+
+  .vp-hero-action-button {
+    margin: 0;
+    padding: 0.7rem 1.4rem;
+    border: 1px solid var(--ink);
+    border-radius: 0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: none;
+
+    &.primary {
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    &.secondary {
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    &:hover {
+      background: var(--paper);
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 0.25em;
+    }
+
+    &.secondary:hover {
+      background: var(--ink);
+      color: var(--paper);
+      text-decoration: none;
+    }
+  }
+
+  // features: a ruled grid, numbered
+  .vp-features {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    border-top: none;
+    border-bottom: 1px solid var(--rule);
+    counter-reset: feature;
+  }
+
+  .vp-feature {
+    max-width: none;
+    flex: none;
+    padding: 1.75rem 1.5rem 1.75rem 0;
+    border-bottom: 1px solid var(--rule-soft);
+    counter-increment: feature;
+
+    &::before {
+      content: counter(feature, decimal-leading-zero);
+      display: block;
+      margin-bottom: 0.6rem;
+      color: var(--ink-mute);
+      font-family: var(--font-family-mono);
+      font-size: 0.78rem;
+    }
+
+    h2 {
+      margin: 0 0 0.4rem;
+      padding: 0;
+      border: none;
+      color: var(--ink);
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+  }
+
+  .vp-feature:nth-last-child(-n + 3) {
+    border-bottom: none;
+  }
+
+  [vp-content] {
+    max-width: 46rem;
+    margin: 0;
+    padding: 2.5rem 0 0;
+  }
+
+  .vp-footer {
+    margin-top: 3rem;
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--rule);
+    color: var(--ink-mute);
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+}
+
+@media (max-width: 719px) {
+  .vp-home {
+    .vp-hero {
+      grid-template-columns: 1fr;
+    }
+
+    .vp-hero-image {
+      grid-row: auto;
+      width: 5.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .vp-features {
+      grid-template-columns: 1fr;
+    }
+
+    .vp-feature,
+    .vp-feature:nth-last-child(-n + 3) {
+      padding-right: 0;
+      border-bottom: 1px solid var(--rule-soft);
+    }
+
+    .vp-feature:last-child {
+      border-bottom: none;
+    }
+  }
+}
+
+// --------------------------------------------------------------- content
+[vp-content] {
+  color: var(--ink);
+  font-size: 1.02rem;
+  line-height: 1.7;
+
+  h1 {
+    font-size: 2.5rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  h2 {
+    margin-top: 3rem;
+    padding: 0.9rem 0 0;
+    border-top: 1px solid var(--rule);
+    border-bottom: none;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  h3 {
+    margin-top: 2rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+
+  h4 {
+    color: var(--ink-mute);
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  a {
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+
+    &:hover {
+      background: var(--ink);
+      color: var(--paper);
+      text-decoration: none;
+    }
+  }
+
+  a.header-anchor {
+    text-decoration: none;
+
+    &:hover {
+      background: none;
+      color: var(--ink-mute);
+    }
+  }
+
+  strong {
+    font-weight: 700;
+  }
+
+  hr {
+    border: none;
+    border-top: 1px solid var(--rule);
+  }
+
+  // inline code: outlined, not tinted
+  :not(pre) > code {
+    padding: 0.08em 0.35em;
+    border: 1px solid var(--rule-soft);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-family-mono);
+    font-size: 0.86em;
+  }
+
+  // code blocks: paper-coloured with a hard left rule; all tokens in ink
+  div[class*='language-'] {
+    border: 1px solid var(--rule-soft);
+    border-left: 3px solid var(--ink);
+    border-radius: 0;
+    background: var(--wash);
+
+    pre,
+    pre code {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--font-family-mono);
+      font-size: 0.86rem;
+      line-height: 1.6;
+    }
+
+    .token {
+      color: var(--ink) !important;
+      background: none !important;
+    }
+
+    .token.comment,
+    .token.prolog,
+    .token.doctype {
+      color: var(--ink-mute) !important;
+      font-style: italic;
+    }
+
+    .token.keyword,
+    .token.important,
+    .token.atrule {
+      font-weight: 700;
+    }
+
+    &::before {
+      color: var(--ink-mute);
+      font-family: var(--font-family-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .vp-copy-code-button {
+      border: 1px solid var(--rule);
+      border-radius: 0;
+      background: var(--paper);
+      color: var(--ink);
+    }
+  }
+
+  table {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.94rem;
+
+    th,
+    td {
+      padding: 0.6rem 0.8rem 0.6rem 0;
+      border: none;
+      border-bottom: 1px solid var(--rule-soft);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      border-bottom: 1px solid var(--rule);
+      color: var(--ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    tr {
+      background: transparent !important;
+      border: none;
+    }
+  }
+
+  blockquote {
+    margin: 1.5rem 0;
+    padding: 0.2rem 0 0.2rem 1.25rem;
+    border-left: 3px solid var(--ink);
+    color: var(--ink-soft);
+    font-size: 1.05rem;
+  }
+
+  // tip / warning / danger containers: told apart by label and rule, not colour
+  .hint-container {
+    margin: 1.5rem 0;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+
+    .hint-container-title {
+      margin-bottom: 0.4rem;
+      color: var(--ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    &.warning {
+      border-style: dashed;
+    }
+
+    &.danger,
+    &.caution {
+      border-width: 3px;
+    }
+  }
+}
+
+// page footer: edit link, previous / next
+.vp-page-meta {
+  color: var(--ink-mute);
+  font-size: 0.85rem;
+
+  a {
+    color: var(--ink);
+  }
+}
+
+.vp-page-nav {
+  border-top: 1px solid var(--rule);
+
+  .auto-link {
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    color: var(--ink);
+    transition: none;
+
+    &:hover {
+      background: var(--ink);
+      color: var(--paper);
+    }
+  }
+}
+
+// right-hand / in-page outline and back-to-top, when present
+.vp-back-to-top {
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.vp-external-link-icon {
+  color: var(--ink-mute);
+}

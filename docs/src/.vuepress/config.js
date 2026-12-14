@@ -4,13 +4,19 @@ import { defineUserConfig } from 'vuepress'
 
 export default defineUserConfig({
   lang: 'en-US',
-  title: 'Stratos Programming Language',
+  title: 'Stratos',
   description: 'Modern, safe, and expressive programming language with powerful type system and native async support',
+
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/images/logo.svg' }],
+    ['meta', { name: 'theme-color', content: '#f5f5f5' }],
+  ],
 
   bundler: viteBundler(),
 
   theme: defaultTheme({
     logo: '/images/logo.svg',
+    logoDark: '/images/logo-dark.svg',
 
     navbar: [
       {
@@ -77,20 +83,6 @@ export default defineUserConfig({
           ],
         },
       ],
-      '/examples/': [
-        {
-          text: 'Code Examples',
-          children: [
-            '/examples/README.md',
-            '/examples/basics.md',
-            '/examples/control-flow.md',
-            '/examples/functions.md',
-            '/examples/null-safety.md',
-            '/examples/oop.md',
-            '/examples/packages.md',
-          ],
-        },
-      ],
       '/reference/': [
         {
           text: 'Reference',
@@ -145,7 +137,8 @@ export default defineUserConfig({
       ],
     },
 
-    repo: 'stratos-lang/stratos',
+    repo: 'Arthur-Kamau/stratos',
+    docsBranch: 'master',
     docsDir: 'docs/src',
     editLink: true,
     editLinkText: 'Edit this page on GitHub',

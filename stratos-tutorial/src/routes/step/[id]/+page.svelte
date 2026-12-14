@@ -2,6 +2,7 @@
 	import TutorialLayout from '$lib/components/TutorialLayout.svelte';
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte';
 	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 
 	export let data;
 	
@@ -9,6 +10,7 @@
 	$: projectId = data.projectId;
 	$: step = data.step;
 	$: totalSteps = data.totalSteps;
+	$: steps = data.steps as { id: number; title: string }[];
 	$: code = step.initialCode; 
 
 	// Reset output when step changes
@@ -72,26 +74,207 @@
 			goto(`/step/${step.id - 1}`);
 		}
 	}
+
+	// --- Table of contents -------------------------------------------------
+	// Steps titled "Variables - Immutable (val)" belong to the section "Variables";
+	// consecutive steps with the same prefix are grouped under it.
+	type Entry = { id: number; title: string; label: string };
+	type Section = { name: string; entries: Entry[] };
+
+	function sectionOf(title: string) {
+		const cut = title.indexOf(' - ');
+		return cut === -1 ? title : title.slice(0, cut);
+	}
+
+	function buildSections(list: { id: number; title: string }[], filter: string): Section[] {
+		const needle = filter.trim().toLowerCase();
+		const sections: Section[] = [];
+		for (const s of list) {
+			if (needle && !s.title.toLowerCase().includes(needle) && String(s.id) !== needle) continue;
+			const name = sectionOf(s.title);
+			const label = s.title === name ? s.title : s.title.slice(name.length + 3);
+			const last = sections[sections.length - 1];
+			if (last && last.name === name) last.entries.push({ ...s, label });
+			else sections.push({ name, entries: [{ ...s, label }] });
+		}
+		return sections;
+	}
+
+	let contentsOpen = false;
+	let query = '';
+	let searchInput: HTMLInputElement;
+	let visited: number[] = [];
+
+	$: sections = buildSections(steps ?? [], query);
+	$: currentSection = sectionOf(step.title);
+	$: progress = Math.round((step.id / totalSteps) * 100);
+
+	// Remember which steps were opened, so the contents list can show progress
+	const VISITED_KEY = 'stratos-tutorial-visited';
+	let mounted = false;
+	onMount(() => {
+		try {
+			visited = JSON.parse(localStorage.getItem(VISITED_KEY) ?? '[]');
+		} catch {
+			visited = [];
+		}
+		mounted = true;
+	});
+	$: if (mounted && step && !visited.includes(step.id)) {
+		visited = [...visited, step.id];
+		try {
+			localStorage.setItem(VISITED_KEY, JSON.stringify(visited));
+		} catch {
+			// storage unavailable: progress marks just do not persist
+		}
+	}
+
+	async function openContents() {
+		contentsOpen = true;
+		query = '';
+		// wait for the panel to render, then focus the search box
+		setTimeout(() => searchInput?.focus(), 0);
+	}
+
+	function closeContents() {
+		contentsOpen = false;
+	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+			event.preventDefault();
+			if (!isLoading) runCode();
+		} else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+			event.preventDefault();
+			contentsOpen ? closeContents() : openContents();
+		} else if (event.key === 'Escape' && contentsOpen) {
+			closeContents();
+		}
+	}
 </script>
 
+<svelte:head>
+	<title>{step.title} · Stratos Tutorial</title>
+</svelte:head>
+
+<svelte:window onkeydown={handleKeydown} />
+
+{#if contentsOpen}
+	<!-- Contents panel: jump to any step -->
+	<div class="fixed inset-0 z-40 flex">
+		<nav
+			class="flex h-full w-full max-w-sm flex-col border-r border-slate-800 bg-slate-900 text-slate-100 shadow-2xl"
+			aria-label="Tutorial contents"
+		>
+			<div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+				<h2 class="text-sm font-semibold tracking-wide text-teal-300 uppercase">Contents</h2>
+				<button
+					class="rounded px-2 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-2 focus-visible:outline-teal-400"
+					onclick={closeContents}
+					aria-label="Close contents"
+				>
+					Esc ✕
+				</button>
+			</div>
+			<div class="border-b border-slate-800 p-3">
+				<input
+					bind:this={searchInput}
+					bind:value={query}
+					type="search"
+					placeholder="Search steps, or type a step number"
+					aria-label="Search steps"
+					class="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-teal-400 focus:ring-1 focus:ring-teal-400 focus:outline-none"
+				/>
+			</div>
+			<div class="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+				{#each sections as section (section.name + section.entries[0].id)}
+					<div class="mb-3">
+						<p class="px-2 pb-1 text-xs font-semibold tracking-wider text-slate-500 uppercase">{section.name}</p>
+						<ul>
+							{#each section.entries as entry (entry.id)}
+								<li>
+									<a
+										href={`/step/${entry.id}`}
+										onclick={closeContents}
+										aria-current={entry.id === step.id ? 'step' : undefined}
+										class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-teal-400 {entry.id === step.id
+											? 'bg-teal-500/15 font-semibold text-teal-200'
+											: 'text-slate-300 hover:bg-slate-800 hover:text-white'}"
+									>
+										<span class="w-6 shrink-0 text-right text-xs text-slate-500 tabular-nums">{entry.id}</span>
+										<span class="flex-1">{entry.label}</span>
+										{#if visited.includes(entry.id)}
+											<span class="text-xs text-teal-400" title="Visited" aria-label="visited">✓</span>
+										{/if}
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{:else}
+					<p class="px-2 text-sm text-slate-500">No step matches “{query}”.</p>
+				{/each}
+			</div>
+		</nav>
+		<button class="flex-1 cursor-default bg-black/60" onclick={closeContents} aria-label="Close contents" tabindex="-1"></button>
+	</div>
+{/if}
+
 <TutorialLayout>
+	<svelte:fragment slot="header">
+		<header class="border-b border-slate-800 bg-slate-900">
+			<div class="flex items-center gap-3 px-4 py-2.5">
+				<button
+					class="flex items-center gap-2 rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-teal-400 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-400"
+					onclick={openContents}
+					aria-haspopup="dialog"
+					title="Open contents (Ctrl+K)"
+				>
+					<span aria-hidden="true">☰</span> Contents
+				</button>
+				<a href="/step/1" class="text-base font-bold text-teal-300">Stratos <span class="font-normal text-slate-300">Tutorial</span></a>
+				<p class="hidden min-w-0 flex-1 truncate text-sm text-slate-400 sm:block">
+					{currentSection}{#if step.title !== currentSection}<span class="text-slate-600"> / </span>{step.title.slice(currentSection.length + 3)}{/if}
+				</p>
+				<label class="ml-auto flex items-center gap-2 text-sm text-slate-400">
+					<span class="hidden md:inline">Jump to</span>
+					<select
+						class="max-w-[14rem] rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100 focus:border-teal-400 focus:outline-none"
+						aria-label="Jump to step"
+						value={step.id}
+						onchange={(e) => goto(`/step/${e.currentTarget.value}`)}
+					>
+						{#each steps as s (s.id)}
+							<option value={s.id}>{s.id}. {s.title}</option>
+						{/each}
+					</select>
+				</label>
+			</div>
+			<div class="h-1 bg-slate-800" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress} aria-label="Tutorial progress">
+				<div class="h-1 bg-teal-400 transition-all" style={`width: ${progress}%`}></div>
+			</div>
+		</header>
+	</svelte:fragment>
+
 	<svelte:fragment slot="guide-content">
-		<!-- Render HTML content safely -->
+		<p class="mb-1 text-xs font-semibold tracking-wider text-teal-400 uppercase">Step {step.id} of {totalSteps}</p>
+		<h1 class="mb-4 text-2xl font-bold text-white">{step.title}</h1>
+		<!-- Step content is trusted HTML from tutorial-steps.ts -->
 		{@html step.content}
 	</svelte:fragment>
-	
+
 	<svelte:fragment slot="guide-navigation">
-		<div class="flex justify-between items-center">
-			<button 
-				class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded disabled:opacity-50 text-sm"
+		<div class="flex items-center justify-between">
+			<button
+				class="rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-teal-400 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-400 disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={goPrev}
 				disabled={step.id === 1}
 			>
 				&larr; Previous
 			</button>
-			<span class="text-sm text-gray-400">Step {step.id} of {totalSteps}</span>
-			<button 
-				class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded disabled:opacity-50 text-sm"
+			<span class="text-sm text-slate-400 tabular-nums">{step.id} / {totalSteps}</span>
+			<button
+				class="rounded-md bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-500 focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={goNext}
 				disabled={step.id === totalSteps}
 			>
@@ -101,36 +284,48 @@
 	</svelte:fragment>
 
 	<svelte:fragment slot="editor">
-		<div class="flex flex-col h-full">
-			<div class="flex-grow relative border border-gray-700 rounded overflow-hidden">
+		<div class="flex h-full flex-col">
+			<div class="relative flex-grow overflow-hidden rounded-lg border border-slate-800">
 				<!-- Key block forces editor re-creation when step ID changes to reset content properly -->
 				{#key step.id}
 					<MonacoEditor bind:value={code} />
 				{/key}
 			</div>
-			<button
-				class="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-semibold disabled:opacity-50"
-				onclick={runCode}
-				disabled={isLoading}
-			>
-				{isLoading ? 'Running...' : 'Run Code'}
-			</button>
+			<div class="mt-3 flex items-center gap-3">
+				<button
+					class="rounded-md bg-teal-600 px-4 py-2 font-semibold text-white hover:bg-teal-500 focus-visible:outline-2 focus-visible:outline-teal-300 disabled:cursor-not-allowed disabled:opacity-50"
+					onclick={runCode}
+					disabled={isLoading}
+				>
+					{isLoading ? 'Running…' : '▶ Run code'}
+				</button>
+				<button
+					class="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-teal-400 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-400"
+					onclick={() => (code = step.initialCode)}
+					title="Restore this step's starting code"
+				>
+					Reset
+				</button>
+				<span class="ml-auto hidden text-xs text-slate-500 sm:inline">Ctrl+Enter to run</span>
+			</div>
 		</div>
 	</svelte:fragment>
 
 	<svelte:fragment slot="preview">
 		{#if isLoading}
-			<p class="text-yellow-400">Compiling Stratos code...</p>
+			<p class="text-teal-300">Running…</p>
 		{:else if output || error}
 			{#if output}
-				<pre class="whitespace-pre-wrap text-green-300 mb-2">{output}</pre>
+				<pre class="mb-2 whitespace-pre-wrap text-slate-100">{output}</pre>
 			{/if}
 			{#if error}
-				<pre class="whitespace-pre-wrap text-red-500 mb-2">Error: {error}</pre>
+				<pre class="mb-2 whitespace-pre-wrap text-red-400">{error}</pre>
 			{/if}
-			<p class="text-gray-400">Exit Code: {exitCode}</p>
+			<p class="text-xs {exitCode === 0 ? 'text-teal-400' : 'text-red-400'}">
+				{exitCode === 0 ? '✓ Finished' : `✗ Exit code ${exitCode}`}
+			</p>
 		{:else}
-			<p class="text-gray-500">Run the code to see output here.</p>
+			<p class="text-slate-500">Run the code to see its output here.</p>
 		{/if}
 	</svelte:fragment>
 </TutorialLayout>

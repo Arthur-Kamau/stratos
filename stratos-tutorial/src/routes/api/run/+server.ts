@@ -8,7 +8,9 @@ import { promisify } from 'node:util';
 const execAsync = promisify(exec);
 
 // Path to the Stratos executable
-const STRATOS_EXECUTABLE_PATH = resolve(process.cwd(), '../src/interpreter/cpp/build/stratos.exe');
+// The interpreter built by src/build.sh (build.ps1 on Windows). Set STRATOS_BIN to use another binary.
+const STRATOS_EXECUTABLE_PATH = process.env.STRATOS_BIN
+    ?? resolve(process.cwd(), process.platform === 'win32' ? '../src/build/stratos.exe' : '../src/build/stratos');
 // Path to the temp_projects directory inside stratos-tutorial
 const TEMP_PROJECTS_DIR = resolve(process.cwd(), 'temp_projects');
 

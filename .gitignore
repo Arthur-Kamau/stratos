@@ -27,3 +27,5 @@ out/*/**
 gen/
 */gen/**
 gen/*/**
+# Per-visitor scratch projects created by the tutorial server
+stratos-tutorial/temp_projects/
