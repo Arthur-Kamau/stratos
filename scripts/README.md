@@ -1,7 +1,8 @@
 # Stratos Utility Scripts
 
 - **install.sh** - Installation script
-- **test-all.sh** - Run all tests
+- **test-all.sh** - Examples suite: runs every project under `examples/` against `examples/SUITE.txt`
+- **test-lang.sh** - Language conformance suite: runs the cases in `tests/lang/`
 - **reorganize.sh** - Project reorganization script (this script)
 
 ## Usage

@@ -1,3 +1,5 @@
+package main;
+
 // WebSocket Server Example
 // This example demonstrates how to create a WebSocket server in Stratos,
 // accept client connections, and handle bidirectional communication.

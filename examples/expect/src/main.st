@@ -25,7 +25,10 @@ fn main() {
 
     if io.exists(path1) {
         println("✓ File exists: " + path1);
-        val content = io.readFile(path1);
+        val content = expect io.readFile(path1) else {
+            println("✗ Could not read: " + path1);
+            return;
+        };
         val lines = content.split("\n");
         println("  Lines: " + lines.length());
         println("  First line: " + lines[0]);

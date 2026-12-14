@@ -150,6 +150,32 @@ public:
     ReturnException(RuntimeValue val) : std::runtime_error("return"), value(val) {}
 };
 
+// Raised by `throw <expr>;` and caught by try/catch. Carries the thrown value.
+class ThrowException : public std::runtime_error {
+public:
+    RuntimeValue value;
+    explicit ThrowException(RuntimeValue val)
+        : std::runtime_error(describe(val)), value(std::move(val)) {}
+
+private:
+    static std::string describe(const RuntimeValue& val) {
+        if (auto* s = std::get_if<std::string>(&val.value)) return "Uncaught exception: " + *s;
+        if (auto* i = std::get_if<int>(&val.value)) return "Uncaught exception: " + std::to_string(*i);
+        if (auto* obj = std::get_if<std::shared_ptr<ClassInstance>>(&val.value)) {
+            if (*obj) {
+                auto it = (*obj)->fields.find("message");
+                if (it != (*obj)->fields.end()) {
+                    if (auto* msg = std::get_if<std::string>(&it->second.value)) {
+                        return "Uncaught " + (*obj)->className + ": " + *msg;
+                    }
+                }
+                return "Uncaught exception of type " + (*obj)->className;
+            }
+        }
+        return "Uncaught exception";
+    }
+};
+
 class BreakException : public std::runtime_error {
 public:
     BreakException() : std::runtime_error("break") {}
@@ -220,6 +246,8 @@ public:
     void visit(DeferStmt& stmt) override;
     void visit(DestructuringDecl& stmt) override;
     void visit(SelectStmt& stmt) override;
+    void visit(TryStmt& stmt) override;
+    void visit(ExpectExpr& expr) override;
 
     // Runtime environment (variable storage) - public for Closure access
     struct Environment {
@@ -298,6 +326,7 @@ private:
     struct Class {
         std::string name;
         std::string moduleName;  // Module this class belongs to (for native function resolution)
+        std::string superclassName; // Declared superclass or interface ("" if none)
         // LIFETIME: Non-owning reference to ClassDecl::methods (stored in AST)
         // SAFETY: The AST in mainStatements/moduleStatements keeps the referenced methods alive
         // Valid as long as the owning ClassDecl exists in mainStatements or moduleStatements
@@ -334,8 +363,35 @@ private:
     // Garbage collector for cycle detection
     GarbageCollector gc;
 
-    // Deferred statements (Go-style defer)
+    // Deferred statements (Go-style defer). Each function call runs the entries it
+    // added (those above the size recorded at entry) when it exits.
     std::vector<Stmt*> deferredStatements;
+    void runDeferred(size_t base, std::shared_ptr<Environment> frameEnv);
+
+    // Enum variants that carry a payload: "Color.Custom" -> field names
+    struct EnumVariant {
+        std::string enumName;
+        std::string variantName;
+        int ordinal = 0;
+        std::vector<std::string> fieldNames;
+    };
+    std::unordered_map<std::string, EnumVariant> enumVariants;
+
+    std::thread::id mainThreadId = std::this_thread::get_id();
+    bool isChannelValue(const RuntimeValue& value);
+    RuntimeValue applyBinaryOperator(TokenType op, RuntimeValue left, RuntimeValue right);
+    void assignTo(Expr* target, const RuntimeValue& value);
+    void storeElement(RuntimeValue& container, const RuntimeValue& index, const RuntimeValue& value);
+    void indexInto(RuntimeValue arrayValue, RuntimeValue indexValue);
+    bool whenConditionMatches(Expr* condExpr, const RuntimeValue& subject, bool hasSubject);
+    using PatternBindings = std::vector<std::pair<std::string, RuntimeValue>>;
+    // Returns true if `pattern` is a destructuring pattern; `matched` says whether it fits.
+    bool matchPattern(Expr* pattern, const RuntimeValue& subject, bool allowBareName,
+                      PatternBindings& bindings, bool& matched);
+    static RuntimeValue makeOptional(bool hasValue, const RuntimeValue& value);
+    static RuntimeValue makeResult(bool isOk, const RuntimeValue& payload);
+    static bool isNoneValue(const RuntimeValue& value);
+    bool valuesEqual(const RuntimeValue& a, const RuntimeValue& b);
 
     // Thread management for concurrent.go()
     mutable std::mutex interpreterMutex;

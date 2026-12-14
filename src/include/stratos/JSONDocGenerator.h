@@ -23,6 +23,7 @@ private:
     std::string toJSON(const DocPackage& pkg);
     std::string toJSON(const DocFunction& func);
     std::string toJSON(const DocClass& cls);
+    std::string toJSON(const DocEnum& en);
     std::string toJSON(const DocComment& doc);
     std::string escapeJSON(const std::string& str);
 };

@@ -40,6 +40,7 @@ void DocExtractor::visit(PackageDecl& stmt) {
         if (first->name == "main" && 
             first->functions.empty() && 
             first->classes.empty() && 
+            first->enums.empty() &&
             first->variables.empty() &&
             first->dependencies.empty()) {
             
@@ -122,8 +123,30 @@ void DocExtractor::visit(ClassDecl& stmt) {
 }
 
 void DocExtractor::visit(EnumDecl& stmt) {
-    // TODO: Extract enum documentation
-    // For now, just register that the enum exists
+    auto en = std::make_unique<DocEnum>();
+    en->name = stmt.name.lexeme;
+    en->sourceFile = sourceFile_;
+    en->sourceLine = stmt.name.line;
+
+    if (stmt.documentation) {
+        en->doc = *stmt.documentation;
+    }
+
+    for (size_t i = 0; i < stmt.values.size(); i++) {
+        DocEnumVariant variant;
+        variant.name = stmt.values[i].lexeme;
+        if (stmt.hasPayload(i)) {
+            for (const auto& field : stmt.payloads[i]) {
+                variant.fieldNames.push_back(field.name.lexeme);
+                variant.fieldTypes.push_back(field.type);
+            }
+        }
+        en->variants.push_back(std::move(variant));
+    }
+
+    if (currentPackage_) {
+        currentPackage_->enums.push_back(std::move(en));
+    }
 }
 
 void DocExtractor::visit(VarDecl& stmt) {

@@ -43,8 +43,8 @@ enum Style {
 }
 
 class TerminalSize {
-    var width: int;
-    var height: int;
+    pub var width: int;
+    pub var height: int;
 }
 
 class Key {
@@ -523,7 +523,7 @@ class Spinner {
 
     pub fn next() string {
         val frame = this.frames[this.currentFrame];
-        val this.currentFrame = (this.currentFrame + 1) % this.frames.length();
+        this.currentFrame = (this.currentFrame + 1) % this.frames.length();
         return frame;
     }
 }

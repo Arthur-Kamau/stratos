@@ -5,7 +5,7 @@ package main;
 *  
 */
 
-function main(){
+fn main(){
 
    // mutable  and nullable 
    var name_first  = "kamau" ;

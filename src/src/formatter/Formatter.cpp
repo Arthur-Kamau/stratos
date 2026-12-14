@@ -72,6 +72,10 @@ void Formatter::formatArguments(const std::vector<std::unique_ptr<Expr>>& args) 
 // Expression visitors
 void Formatter::visit(BinaryExpr& expr) {
     expr.left->accept(*this);
+    if (expr.op.type == TokenType::PLUS_PLUS || expr.op.type == TokenType::MINUS_MINUS) {
+        write(expr.op.lexeme); // i++ / i-- : the right operand is the implicit 1
+        return;
+    }
     space();
     write(expr.op.lexeme);
     space();
@@ -409,6 +413,14 @@ void Formatter::visit(PackageDecl& stmt) {
     write(stmt.name.lexeme);
     write(";");
     newline();
+
+    // `package x;` owns the rest of the file: the parser stores every following
+    // declaration in stmt.declarations, so they must be emitted from here.
+    for (const auto& decl : stmt.declarations) {
+        if (!decl) continue;
+        newline();
+        decl->accept(*this);
+    }
 }
 
 void Formatter::visit(UseStmt& stmt) {
@@ -532,6 +544,32 @@ void Formatter::visit(DestructuringDecl& stmt) {
     }
     write(";");
     newline();
+}
+
+void Formatter::visit(TryStmt& stmt) {
+    write("try ");
+    if (stmt.tryBlock) stmt.tryBlock->accept(*this);
+    if (stmt.hasCatch) {
+        write(" catch ");
+        if (!stmt.catchVar.lexeme.empty()) {
+            write("(" + stmt.catchVar.lexeme);
+            if (!stmt.catchType.empty()) write(": " + stmt.catchType);
+            write(") ");
+        }
+        if (stmt.catchBlock) stmt.catchBlock->accept(*this);
+    }
+    if (stmt.finallyBlock) {
+        write(" finally ");
+        stmt.finallyBlock->accept(*this);
+    }
+    newline();
+}
+
+void Formatter::visit(ExpectExpr& expr) {
+    write("expect ");
+    if (expr.expression) expr.expression->accept(*this);
+    write(" else ");
+    if (expr.elseBlock) expr.elseBlock->accept(*this);
 }
 
 void Formatter::visit(SelectStmt& stmt) {

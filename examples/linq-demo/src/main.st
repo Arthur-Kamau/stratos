@@ -28,7 +28,7 @@ fn main() {
         .toArray();
 
     print("   Even squares: ");
-    for (n in evenSquares) {
+    for n in evenSquares {
         print(n.toString() + " ");
     }
     println("");
@@ -39,11 +39,11 @@ fn main() {
     val afterThree = linq.from(numbers).skip(3).toArray();
 
     print("   First 5: ");
-    for (n in firstFive) { print(n.toString() + " "); }
+    for n in firstFive { print(n.toString() + " "); }
     println("");
 
     print("   After 3: ");
-    for (n in afterThree) { print(n.toString() + " "); }
+    for n in afterThree { print(n.toString() + " "); }
     println("");
 
     // Aggregation
@@ -72,7 +72,7 @@ fn main() {
         .toArray();
 
     println("   People in New York:");
-    for (p in newYorkers) {
+    for p in newYorkers {
         println("     - " + p.name + " (age " + p.age.toString() + ")");
     }
 
@@ -83,7 +83,7 @@ fn main() {
         .toArray();
 
     println("   People by age (ascending):");
-    for (p in byAge) {
+    for p in byAge {
         println("     - " + p.name + ": " + p.age.toString());
     }
 
@@ -91,9 +91,9 @@ fn main() {
     println("\n6. Grouping by city:");
     val byCity = linq.from(people).groupBy((p) => p.city);
 
-    for (group in byCity) {
+    for group in byCity {
         println("   " + group.key + ":");
-        for (p in group.items) {
+        for p in group.items {
             println("     - " + p.name);
         }
     }
@@ -121,7 +121,7 @@ fn main() {
         .toArray();
 
     print("   Squares 1-5: ");
-    for (n in range) { print(n.toString() + " "); }
+    for n in range { print(n.toString() + " "); }
     println("");
 
     // Chained operations
@@ -134,7 +134,7 @@ fn main() {
         .toArray();
 
     println("   Top 3 oldest (28+):");
-    for (s in result) {
+    for s in result {
         println("     - " + s);
     }
 

@@ -31,6 +31,7 @@ private:
     void writeFooter();
     void writeFunction(const DocFunction& func);
     void writeClass(const DocClass& cls);
+    void writeEnum(const DocEnum& en);
     std::string escapeHTML(const std::string& text);
 };
 

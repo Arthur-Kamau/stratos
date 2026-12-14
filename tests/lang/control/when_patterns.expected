@@ -1,0 +1,9 @@
+thin 5
+wide
+rect 2x3
+circle 4
+empty
+ok 1
+err bad
+none
+equals the variable

@@ -30,6 +30,7 @@ private:
 
     void writeFunction(const DocFunction& func);
     void writeClass(const DocClass& cls);
+    void writeEnum(const DocEnum& en);
     void writeVariable(const DocVariable& var);
     void writeDocComment(const DocComment& doc);
 };

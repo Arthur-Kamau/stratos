@@ -57,6 +57,8 @@ public:
     void visit(DeferStmt& stmt) override;
     void visit(DestructuringDecl& stmt) override;
     void visit(SelectStmt& stmt) override;
+    void visit(TryStmt& stmt) override;
+    void visit(ExpectExpr& expr) override;
 
 private:
     SymbolTable symbolTable;
@@ -65,6 +67,13 @@ private:
     std::string lastExprType; // Track the type of the last evaluated expression
     std::string currentClassName; // Track current class name for 'this' context
     bool currentFunctionIsAsync = false; // Track if we're inside an async function/lambda
+    // Declared return type of the function being analyzed; empty inside lambdas and for
+    // functions without a declared type (return values are not checked there).
+    std::string currentFunctionReturnType;
+    // Type of an expression when it is known for certain to be int, double, float, string or
+    // bool; empty otherwise (any, unknown, generics, calls, member access...).
+    std::string certainType(Expr* expr);
+    bool collectPatternBindings(Expr* cond, bool hasGuard, std::vector<Token>& bindings);
     int loopDepth = 0; // Track if we are inside a loop
 
     std::string projectRoot;

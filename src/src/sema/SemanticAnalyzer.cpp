@@ -24,9 +24,13 @@ void SemanticAnalyzer::defineNativeFunctions() {
     // symbolTable.define(Symbol::Function("println", {"any"}, "void"));
 
     // Define standard types/constructors
-    symbolTable.define(Symbol::Variable("Some", "constructor", false, true)); // Mock for now
+    // Optional / Result constructors: Some(v), Ok(v), Err(e). Also patterns in `when`.
+    symbolTable.define(Symbol::Function("Some", {"any"}, "any", true));
+    symbolTable.define(Symbol::Function("Ok", {"any"}, "any", true));
+    symbolTable.define(Symbol::Function("Err", {"any"}, "any", true));
     symbolTable.define(Symbol::Variable("None", "Optional", false, true));
     symbolTable.define(Symbol::Variable("nil", "nil", false, true)); // nil literal
+    symbolTable.define(Symbol::Variable("null", "nil", false, true)); // null: documented synonym of nil
     symbolTable.define(Symbol::Function("Array", {}, "any", true)); // Generic array constructor
 
     // Define Result and Optional as types with static factory methods
@@ -35,6 +39,13 @@ void SemanticAnalyzer::defineNativeFunctions() {
 
     // Internal intrinsics
     symbolTable.define(Symbol::Function("__if_expr", {"bool", "any", "any"}, "any", true));
+    symbolTable.define(Symbol::Function("__throw", {"any"}, "void", true));   // throw <expr>;
+    symbolTable.define(Symbol::Function("__go", {"any"}, "void", true));      // go <call>;
+
+    // Built-in Error type: Error("message") with a public `message` field.
+    // (std/io declares its own `class Error` with the same shape, which replaces these members.)
+    symbolTable.define(Symbol::Class("Error", "Error", true));
+    classMembers["Error"]["message"] = Symbol::Variable("message", "string", true, true);
 
     // Register Native/Built-in Types and their Methods
     
@@ -105,65 +116,65 @@ void SemanticAnalyzer::defineNativeFunctions() {
     fileMethods["write"] = Symbol::Function("write", {"string"}, "Result"); // Result<int, Error>
     fileMethods["close"] = Symbol::Function("close", {}, "void");
     // Fields
-    fileMethods["path"] = Symbol::Variable("path", "string", false);
-    fileMethods["handle"] = Symbol::Variable("handle", "int", false);
+    fileMethods["path"] = Symbol::Variable("path", "string", false, true);
+    fileMethods["handle"] = Symbol::Variable("handle", "int", false, true);
 
     auto& resultMethods = classMembers["Result"];
     resultMethods["ok"] = Symbol::Function("ok", {}, "bool");
     resultMethods["err"] = Symbol::Function("err", {}, "any"); // Generic E
     resultMethods["unwrap"] = Symbol::Function("unwrap", {}, "any"); // Generic T
     resultMethods["unwrapOr"] = Symbol::Function("unwrapOr", {"any"}, "any");
-    resultMethods["isOk"] = Symbol::Variable("isOk", "bool", false);
-    resultMethods["value"] = Symbol::Variable("value", "any", false);
-    resultMethods["error"] = Symbol::Variable("error", "any", false);
+    resultMethods["isOk"] = Symbol::Variable("isOk", "bool", false, true);
+    resultMethods["value"] = Symbol::Variable("value", "any", false, true);
+    resultMethods["error"] = Symbol::Variable("error", "any", false, true);
 
     auto& optionalMethods = classMembers["Optional"];
     optionalMethods["isSome"] = Symbol::Function("isSome", {}, "bool");
     optionalMethods["isNone"] = Symbol::Function("isNone", {}, "bool");
     optionalMethods["unwrap"] = Symbol::Function("unwrap", {}, "any");
     optionalMethods["unwrapOr"] = Symbol::Function("unwrapOr", {"any"}, "any");
-    optionalMethods["hasValue"] = Symbol::Variable("hasValue", "bool", false);
-    optionalMethods["value"] = Symbol::Variable("value", "any", false);
+    optionalMethods["hasValue"] = Symbol::Variable("hasValue", "bool", false, true);
+    optionalMethods["value"] = Symbol::Variable("value", "any", false, true);
 
     // Concurrent types
     auto& waitGroupMethods = classMembers["WaitGroup"];
     waitGroupMethods["add"] = Symbol::Function("add", {"int"}, "void");
     waitGroupMethods["done"] = Symbol::Function("done", {}, "void");
     waitGroupMethods["wait"] = Symbol::Function("wait", {}, "void");
-    waitGroupMethods["count"] = Symbol::Variable("count", "int", false);
+    waitGroupMethods["count"] = Symbol::Variable("count", "int", false, true);
 
     auto& mutexMethods = classMembers["Mutex"];
     mutexMethods["lock"] = Symbol::Function("lock", {}, "void");
     mutexMethods["unlock"] = Symbol::Function("unlock", {}, "void");
     mutexMethods["tryLock"] = Symbol::Function("tryLock", {}, "bool");
-    mutexMethods["locked"] = Symbol::Variable("locked", "bool", false);
+    mutexMethods["locked"] = Symbol::Variable("locked", "bool", false, true);
 
     auto& channelMethods = classMembers["Channel"];
     channelMethods["send"] = Symbol::Function("send", {"any"}, "bool");
     channelMethods["receive"] = Symbol::Function("receive", {}, "Optional");
     channelMethods["close"] = Symbol::Function("close", {}, "void");
     channelMethods["isClosed"] = Symbol::Function("isClosed", {}, "bool");
-    channelMethods["capacity"] = Symbol::Variable("capacity", "int", false);
-    channelMethods["closed"] = Symbol::Variable("closed", "bool", false);
+    channelMethods["capacity"] = Symbol::Variable("capacity", "int", false, true);
+    channelMethods["closed"] = Symbol::Variable("closed", "bool", false, true);
 
     auto& workerPoolMethods = classMembers["WorkerPool"];
     workerPoolMethods["submit"] = Symbol::Function("submit", {"any"}, "void");
     workerPoolMethods["close"] = Symbol::Function("close", {}, "void");
-    workerPoolMethods["results"] = Symbol::Variable("results", "Channel", false);
-    workerPoolMethods["numWorkers"] = Symbol::Variable("numWorkers", "int", false);
+    workerPoolMethods["results"] = Symbol::Variable("results", "Channel", false, true);
+    workerPoolMethods["numWorkers"] = Symbol::Variable("numWorkers", "int", false, true);
 
     auto& fileInfoMethods = classMembers["FileInfo"];
     fileInfoMethods["getName"] = Symbol::Function("getName", {}, "string", true);
     fileInfoMethods["getSize"] = Symbol::Function("getSize", {}, "int", true);
     fileInfoMethods["getIsDir"] = Symbol::Function("getIsDir", {}, "bool", true);
     fileInfoMethods["getModTime"] = Symbol::Function("getModTime", {}, "int", true);
-    fileInfoMethods["fileName"] = Symbol::Variable("fileName", "string", false);
-    fileInfoMethods["size"] = Symbol::Variable("size", "int", false);
-    fileInfoMethods["isDir"] = Symbol::Variable("isDir", "bool", false);
-    fileInfoMethods["modTime"] = Symbol::Variable("modTime", "int", false);
+    fileInfoMethods["fileName"] = Symbol::Variable("fileName", "string", false, true);
+    fileInfoMethods["size"] = Symbol::Variable("size", "int", false, true);
+    fileInfoMethods["isDir"] = Symbol::Variable("isDir", "bool", false, true);
+    fileInfoMethods["modTime"] = Symbol::Variable("modTime", "int", false, true);
 
     auto& errorMethods = classMembers["Error"];
-    errorMethods["message"] = Symbol::Variable("message", "string", false);
+    errorMethods["message"] = Symbol::Variable("message", "string", false, true); // public field
 
     // --- Net Module ---
     auto& connMethods = classMembers["Conn"];
@@ -198,21 +209,21 @@ void SemanticAnalyzer::defineNativeFunctions() {
 
     // --- Regex Module ---
     auto& matchMethods = classMembers["Match"];
-    matchMethods["text"] = Symbol::Variable("text", "string", false);
-    matchMethods["start"] = Symbol::Variable("start", "int", false);
-    matchMethods["end"] = Symbol::Variable("end", "int", false);
-    matchMethods["groups"] = Symbol::Variable("groups", "Array", false);
+    matchMethods["text"] = Symbol::Variable("text", "string", false, true);
+    matchMethods["start"] = Symbol::Variable("start", "int", false, true);
+    matchMethods["end"] = Symbol::Variable("end", "int", false, true);
+    matchMethods["groups"] = Symbol::Variable("groups", "Array", false, true);
 
     auto& matchInfoMethods = classMembers["MatchInfo"];
-    matchInfoMethods["text"] = Symbol::Variable("text", "string", false);
-    matchInfoMethods["start"] = Symbol::Variable("start", "int", false);
-    matchInfoMethods["end"] = Symbol::Variable("end", "int", false);
-    matchInfoMethods["length"] = Symbol::Variable("length", "int", false);
+    matchInfoMethods["text"] = Symbol::Variable("text", "string", false, true);
+    matchInfoMethods["start"] = Symbol::Variable("start", "int", false, true);
+    matchInfoMethods["end"] = Symbol::Variable("end", "int", false, true);
+    matchInfoMethods["length"] = Symbol::Variable("length", "int", false, true);
 
     auto& regexMethods = classMembers["Regex"];
-    regexMethods["pattern"] = Symbol::Variable("pattern", "string", false);
-    regexMethods["flags"] = Symbol::Variable("flags", "int", false);
-    regexMethods["valid"] = Symbol::Variable("valid", "bool", false);
+    regexMethods["pattern"] = Symbol::Variable("pattern", "string", false, true);
+    regexMethods["flags"] = Symbol::Variable("flags", "int", false, true);
+    regexMethods["valid"] = Symbol::Variable("valid", "bool", false, true);
 
     // --- Time Module ---
     auto& timeMethods = classMembers["Time"];
@@ -230,7 +241,7 @@ void SemanticAnalyzer::defineNativeFunctions() {
     timeMethods["after"] = Symbol::Function("after", {"Time"}, "bool");
     timeMethods["equals"] = Symbol::Function("equals", {"Time"}, "bool");
     timeMethods["unix"] = Symbol::Function("unix", {}, "int");
-    timeMethods["timestamp"] = Symbol::Variable("timestamp", "int", false);
+    timeMethods["timestamp"] = Symbol::Variable("timestamp", "int", false, true);
 
     auto& durationMethods = classMembers["Duration"];
     durationMethods["getHours"] = Symbol::Function("getHours", {}, "double");
@@ -239,7 +250,7 @@ void SemanticAnalyzer::defineNativeFunctions() {
     durationMethods["getMilliseconds"] = Symbol::Function("getMilliseconds", {}, "int");
     durationMethods["add"] = Symbol::Function("add", {"Duration"}, "Duration");
     durationMethods["sub"] = Symbol::Function("sub", {"Duration"}, "Duration");
-    durationMethods["value"] = Symbol::Variable("value", "int", false);
+    durationMethods["value"] = Symbol::Variable("value", "int", false, true);
 
     auto& tickerMethods = classMembers["Ticker"];
     tickerMethods["stop"] = Symbol::Function("stop", {}, "void");
@@ -250,8 +261,8 @@ void SemanticAnalyzer::defineNativeFunctions() {
 
     // --- Pair ---
     auto& pairMethods = classMembers["Pair"];
-    pairMethods["first"] = Symbol::Variable("first", "any", false);
-    pairMethods["second"] = Symbol::Variable("second", "any", false);
+    pairMethods["first"] = Symbol::Variable("first", "any", false, true);
+    pairMethods["second"] = Symbol::Variable("second", "any", false, true);
 }
 
 bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& statements) {
@@ -335,10 +346,10 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                          if (auto* func = dynamic_cast<FunctionDecl*>(member.get())) {
                              std::vector<std::string> pTypes;
                              for (const auto& p : func->parameters) pTypes.push_back(p.type);
-                             Symbol sym = Symbol::Function(func->name.lexeme, pTypes, func->returnType, func->isPublic);
+                             Symbol sym = Symbol::Function(func->name.lexeme, pTypes, func->returnType, func->isPublic, func->isAsync, func->name.line, func->name.column, func->name.file);
                              classMembers[classDecl->name.lexeme][func->name.lexeme] = sym;
                          } else if (auto* var = dynamic_cast<VarDecl*>(member.get())) {
-                             Symbol sym = Symbol::Variable(var->name.lexeme, var->typeName, var->isMutable, var->isPublic); 
+                             Symbol sym = Symbol::Variable(var->name.lexeme, var->typeName, var->isMutable, var->isPublic, var->name.line, var->name.column, var->name.file); 
                              classMembers[classDecl->name.lexeme][var->name.lexeme] = sym;
                          }
                     }
@@ -582,7 +593,10 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
                                       baseType == "Result" || baseType == "Optional" ||
                                       baseType == "WaitGroup" || baseType == "Mutex" || baseType == "Channel" ||
                                       baseType == "WorkerPool");
-                     bool isAccessible = isNative || methodSym.isPublic || (currentClassName == baseType);
+                     // Members without `pub` are private to the file that declares the class:
+                     // usable from the class itself and from other code in the same source file.
+                     bool sameFile = !methodSym.file.empty() && methodSym.file == rightVar->name.file;
+                     bool isAccessible = isNative || methodSym.isPublic || (currentClassName == baseType) || sameFile;
                      
                      if (!isAccessible) {
                          error(rightVar->name, "Member '" + methodName + "' is private and cannot be accessed from outside class '" + leftType + "'.");
@@ -654,16 +668,87 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
             return; // Built-in type — methods validated at runtime
         }
 
-        // For other dot accesses (like module.function), just validate right side
-        // The left side (module name) was already analyzed above
-        expr.right->accept(*this);
+        // module.function / module.constant: the member must be a known symbol
+        if (leftType == "module") {
+            expr.right->accept(*this);
+            return;
+        }
+
+        // Anything else has a type the analyzer could not determine (any, unknown, a generic
+        // parameter, an unresolved return type). Member access is checked at runtime; the
+        // member name is not a variable and must not be resolved as one.
         return;
     }
 
     // Default processing for non-dot binary expressions
     expr.left->accept(*this);
     expr.right->accept(*this);
-    // TODO: Type checking (e.g., ensure left/right are numbers for +)
+
+    // Operand type checking. Only operands whose type is known for certain take part;
+    // anything dynamic (any, unknown, generics, call results) is left to the runtime.
+    std::string lhsType = certainType(expr.left.get());
+    std::string rhsType = certainType(expr.right.get());
+    auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+    auto reject = [&](const std::string& operandType) {
+        error(expr.op, "Operator '" + expr.op.lexeme + "' cannot be applied to an operand of type '" + operandType + "'.");
+    };
+
+    switch (expr.op.type) {
+        case TokenType::MINUS:
+        case TokenType::STAR:
+        case TokenType::SLASH:
+        case TokenType::PERCENT:
+        case TokenType::MINUS_EQUAL:
+        case TokenType::STAR_EQUAL:
+        case TokenType::SLASH_EQUAL:
+            // Arithmetic needs numbers on both sides
+            if (!lhsType.empty() && !isNumeric(lhsType)) reject(lhsType);
+            else if (!rhsType.empty() && !isNumeric(rhsType)) reject(rhsType);
+            break;
+        case TokenType::PLUS:
+            // number + number, or concatenation when either side is a string
+            // (an operand of unknown type may turn out to be a string, so both must be known)
+            if (lhsType.empty() || rhsType.empty()) break;
+            if (lhsType == "string" || rhsType == "string") break;
+            if (lhsType == "bool") reject(lhsType);
+            else if (rhsType == "bool") reject(rhsType);
+            break;
+        case TokenType::LESS:
+        case TokenType::LESS_EQUAL:
+        case TokenType::GREATER:
+        case TokenType::GREATER_EQUAL:
+            if (lhsType == "bool") reject(lhsType);
+            else if (rhsType == "bool") reject(rhsType);
+            else if (!lhsType.empty() && !rhsType.empty() &&
+                     (lhsType == "string") != (rhsType == "string")) {
+                error(expr.op, "Cannot compare '" + lhsType + "' with '" + rhsType + "' using '" + expr.op.lexeme + "'.");
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+std::string SemanticAnalyzer::certainType(Expr* expr) {
+    auto known = [](const std::string& t) {
+        return t == "int" || t == "double" || t == "float" || t == "string" || t == "bool";
+    };
+    if (auto* literal = dynamic_cast<LiteralExpr*>(expr)) {
+        if (literal->type == TokenType::NUMBER) {
+            return isFloatLiteral(literal->value) ? "double" : "int";
+        }
+        if (literal->type == TokenType::STRING) return "string";
+        if (literal->type == TokenType::TRUE || literal->type == TokenType::FALSE) return "bool";
+        return "";
+    }
+    if (dynamic_cast<InterpolatedStringExpr*>(expr)) return "string";
+    if (auto* group = dynamic_cast<GroupingExpr*>(expr)) return certainType(group->expression.get());
+    if (auto* var = dynamic_cast<VariableExpr*>(expr)) {
+        auto symbol = symbolTable.resolve(var->name.lexeme);
+        if (symbol && symbol->kind == SymbolKind::VARIABLE && known(symbol->type)) return symbol->type;
+        return "";
+    }
+    return "";
 }
 
 void SemanticAnalyzer::visit(UnaryExpr& expr) {
@@ -722,6 +807,22 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
 
                                 // Allow any type if expectedType is "any", or if argType is unknown
                                 bool typesMatch = (argType == expectedType) || (argType == "unknown") || (expectedType == "any");
+
+                                // Dynamically typed arguments are checked at runtime: `any`, optional
+                                // suffixes, and unresolved generic parameters (T, E, K, V, V?) carry no
+                                // static information to reject on.
+                                if (!typesMatch) {
+                                    std::string bare = argType;
+                                    if (!bare.empty() && bare.back() == '?') bare.pop_back();
+                                    bool genericParam = bare.size() == 1 && std::isupper(static_cast<unsigned char>(bare[0]));
+                                    if (bare == "any" || bare.empty() || genericParam || bare == expectedType) {
+                                        typesMatch = true;
+                                    }
+                                    // Numeric widening: an int (or float) argument is accepted for a double parameter
+                                    if (expectedType == "double" && (bare == "int" || bare == "float")) {
+                                        typesMatch = true;
+                                    }
+                                }
                                 
                                 // Relaxed check for raw Array vs generic Array
                                 if (!typesMatch) {
@@ -870,7 +971,16 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
     // Not a module call or prelude call, process as regular function call
     expr.callee->accept(*this); // Verify function exists (if it's a variable access)
 
-    // TODO: Advanced check - ensure callee is actually a callable type
+    // The callee must be callable. A plain variable of a primitive type (or a literal) never
+    // is; functions, classes, lambdas held in variables and dynamically typed values pass.
+    if (auto* calleeVar = dynamic_cast<VariableExpr*>(expr.callee.get())) {
+        std::string calleeType = certainType(calleeVar);
+        if (!calleeType.empty()) {
+            error(calleeVar->name, "'" + calleeVar->name.lexeme + "' is not callable: it is a variable of type '" + calleeType + "'.");
+        }
+    } else if (dynamic_cast<LiteralExpr*>(expr.callee.get())) {
+        error(expr.paren, "A literal value is not callable.");
+    }
 
     for (const auto& arg : expr.arguments) {
         arg->accept(*this);
@@ -930,6 +1040,8 @@ void SemanticAnalyzer::visit(ArrayLiteralExpr& expr) {
 void SemanticAnalyzer::visit(LambdaExpr& expr) {
     bool previousAsync = currentFunctionIsAsync;
     currentFunctionIsAsync = expr.isAsync;
+    std::string previousReturnType = currentFunctionReturnType;
+    currentFunctionReturnType.clear(); // lambda return types are not declared in the AST
 
     symbolTable.enterScope();
     for (const auto& param : expr.params) {
@@ -951,6 +1063,44 @@ void SemanticAnalyzer::visit(LambdaExpr& expr) {
     symbolTable.exitScope();
 
     currentFunctionIsAsync = previousAsync;
+    currentFunctionReturnType = previousReturnType;
+}
+
+// If `cond` is a destructuring pattern, analyzes its non-binding parts, appends the names
+// it binds, and returns true. A bare unknown identifier counts as a pattern (it names the
+// subject) only when the case has a guard.
+bool SemanticAnalyzer::collectPatternBindings(Expr* cond, bool hasGuard, std::vector<Token>& bindings) {
+    if (auto* name = dynamic_cast<VariableExpr*>(cond)) {
+        if (hasGuard && (name->name.lexeme == "_" || !symbolTable.resolve(name->name.lexeme))) {
+            if (name->name.lexeme != "_") bindings.push_back(name->name);
+            return true;
+        }
+        return false;
+    }
+    auto* call = dynamic_cast<CallExpr*>(cond);
+    if (!call) return false;
+
+    bool isConstructor = false;
+    if (auto* callee = dynamic_cast<VariableExpr*>(call->callee.get())) {
+        const std::string& n = callee->name.lexeme;
+        isConstructor = n == "Some" || n == "Ok" || n == "Err";
+    } else if (auto* dot = dynamic_cast<BinaryExpr*>(call->callee.get())) {
+        // Enum.Variant(...): the left side must be a known name (the enum)
+        auto* owner = dynamic_cast<VariableExpr*>(dot->left.get());
+        auto* variant = dynamic_cast<VariableExpr*>(dot->right.get());
+        isConstructor = dot->op.type == TokenType::DOT && owner && variant &&
+                        symbolTable.resolve(owner->name.lexeme + "." + variant->name.lexeme);
+    }
+    if (!isConstructor) return false;
+
+    for (const auto& arg : call->arguments) {
+        if (auto* name = dynamic_cast<VariableExpr*>(arg.get())) {
+            if (name->name.lexeme != "_") bindings.push_back(name->name);
+        } else if (!collectPatternBindings(arg.get(), false, bindings)) {
+            arg->accept(*this); // a literal or expression the payload must equal
+        }
+    }
+    return true;
 }
 
 void SemanticAnalyzer::visit(WhenExpr& expr) {
@@ -960,12 +1110,58 @@ void SemanticAnalyzer::visit(WhenExpr& expr) {
     
     // Analyze cases
     for (const auto& c : expr.cases) {
+        std::vector<Token> bindings;
         for (const auto& cond : c.conditions) {
+            // `in low..high` and `is Type` conditions are unary nodes with a word operator
+            if (auto* unary = dynamic_cast<UnaryExpr*>(cond.get())) {
+                if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "is") {
+                    if (!expr.condition) {
+                        error(unary->op, "'is' requires a subject: write 'when value { is Type -> ... }'.");
+                    }
+                    continue; // The operand is a type name, not a variable
+                }
+                if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "in") {
+                    if (!expr.condition) {
+                        error(unary->op, "'in' requires a subject: write 'when value { in a..b -> ... }'.");
+                    }
+                    unary->right->accept(*this);
+                    continue;
+                }
+            }
+            // Destructuring pattern (Some(v), Ok(v), Err(e), Enum.Variant(a, b)) or, in a
+            // guarded case, a new name for the subject (`n if n > 3 ->`): the names it
+            // introduces are declared in the case's scope below, not looked up here.
+            if (expr.condition && collectPatternBindings(cond.get(), c.guard != nullptr, bindings)) {
+                continue;
+            }
             cond->accept(*this);
-            // TODO: Verify condition type matches subject type (if present)
+
+            // A value condition is compared with the subject, so their types must agree.
+            // Checked only when both are known for certain; int/double/float mix freely.
+            if (expr.condition) {
+                std::string subjectType = certainType(expr.condition.get());
+                std::string conditionType = certainType(cond.get());
+                auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+                if (!subjectType.empty() && !conditionType.empty() && subjectType != conditionType &&
+                    !(isNumeric(subjectType) && isNumeric(conditionType))) {
+                    std::string message = "'when' branch value of type '" + conditionType +
+                        "' can never match the subject of type '" + subjectType + "'.";
+                    if (auto* condVar = dynamic_cast<VariableExpr*>(cond.get())) {
+                        error(condVar->name, message);
+                    } else {
+                        error(message); // literals carry no source position
+                    }
+                }
+            }
         }
         
         symbolTable.enterScope();
+        for (const auto& name : bindings) {
+            if (!symbolTable.isDefinedInCurrentScope(name.lexeme)) {
+                symbolTable.define(Symbol::Variable(name.lexeme, "any", false, true));
+            }
+        }
+        if (c.guard) c.guard->accept(*this);
         if (c.body) c.body->accept(*this);
         symbolTable.exitScope();
     }
@@ -975,6 +1171,36 @@ void SemanticAnalyzer::visit(WhenExpr& expr) {
     // If we want `val x = when...`, the body must yield a value.
     // Since Stratos is statement-oriented, `when` returning a value might need logic similar to Rust's block expressions.
     // For now, we assume implicit return or "any".
+}
+
+void SemanticAnalyzer::visit(ExpectExpr& expr) {
+    if (expr.expression) expr.expression->accept(*this);
+    if (expr.elseBlock) expr.elseBlock->accept(*this);
+    lastExprType = "any";
+}
+
+void SemanticAnalyzer::visit(TryStmt& stmt) {
+    if (stmt.tryBlock) stmt.tryBlock->accept(*this);
+    if (stmt.catchBlock) {
+        symbolTable.enterScope();
+        if (!stmt.catchVar.lexeme.empty()) {
+            // Runtime errors are surfaced as Error objects; thrown values keep their own type,
+            // so only trust the annotation when it names Error.
+            std::string type = (stmt.catchType == "Error" || stmt.catchType == "io.Error") ? "Error" : "any";
+            symbolTable.define(Symbol::Variable(stmt.catchVar.lexeme, type, false, false,
+                                                stmt.catchVar.line, stmt.catchVar.column, stmt.catchVar.file));
+        }
+        // Visit the statements directly: BlockStmt::visit would open a second scope
+        if (auto* block = dynamic_cast<BlockStmt*>(stmt.catchBlock.get())) {
+            for (const auto& s : block->statements) {
+                if (s) s->accept(*this);
+            }
+        } else {
+            stmt.catchBlock->accept(*this);
+        }
+        symbolTable.exitScope();
+    }
+    if (stmt.finallyBlock) stmt.finallyBlock->accept(*this);
 }
 
 void SemanticAnalyzer::visit(InterpolatedStringExpr& expr) {
@@ -1056,12 +1282,15 @@ void SemanticAnalyzer::visit(FunctionDecl& stmt) {
     // Analyze body
     bool previousAsync = currentFunctionIsAsync;
     currentFunctionIsAsync = stmt.isAsync;
+    std::string previousReturnType = currentFunctionReturnType;
+    currentFunctionReturnType = stmt.returnType;
 
     for (const auto& s : *stmt.body) {
         if (s) s->accept(*this);
     }
 
     currentFunctionIsAsync = previousAsync;
+    currentFunctionReturnType = previousReturnType;
 
     // Exit scope
     symbolTable.exitScope();
@@ -1148,6 +1377,11 @@ void SemanticAnalyzer::visit(UseStmt& stmt) {
     std::string registerName = moduleName;
     if (moduleName.starts_with("std/")) {
         registerName = moduleName.substr(4);
+    }
+    // Nested paths ("std/encoding/json", `use net.http;`) are bound under their last segment
+    size_t lastSlash = registerName.rfind('/');
+    if (lastSlash != std::string::npos) {
+        registerName = registerName.substr(lastSlash + 1);
     }
 
     // Check if already loaded
@@ -1248,7 +1482,26 @@ void SemanticAnalyzer::visit(ReturnStmt& stmt) {
     if (stmt.value) {
         stmt.value->accept(*this);
     }
-    // TODO: Check if return type matches function signature
+
+    // Check the returned value against the declared return type. Only primitive return
+    // types and values whose type is known for certain are compared; int/double/float are
+    // interchangeable (the runtime converts between them).
+    const std::string& declared = currentFunctionReturnType;
+    auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+    if (stmt.value) {
+        std::string actual = certainType(stmt.value.get());
+        if (!actual.empty()) {
+            if (declared == "void") {
+                error(stmt.keyword, "Function is declared 'void' but returns a value of type '" + actual + "'.");
+            } else if ((declared == "string" || declared == "bool" || isNumeric(declared)) && declared != actual &&
+                       !(isNumeric(declared) && isNumeric(actual))) {
+                error(stmt.keyword, "Return type mismatch: function is declared to return '" + declared +
+                      "' but returns '" + actual + "'.");
+            }
+        }
+    } else if (declared == "string" || declared == "bool" || isNumeric(declared)) {
+        error(stmt.keyword, "Function is declared to return '" + declared + "' but this 'return' has no value.");
+    }
 }
 
 void SemanticAnalyzer::visit(BreakStmt& stmt) {
@@ -1343,19 +1596,23 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
         "std/" + searchName + "/init.st",
         "std/encoding/" + searchName + "/init.st",
         "std/net/" + searchName + "/init.st",
+        "std/db/" + searchName + "/init.st",
 
         // Build directory
         "build/std/" + searchName + "/init.st",
         "build/std/encoding/" + searchName + "/init.st",
         "build/std/net/" + searchName + "/init.st",
+        "build/std/db/" + searchName + "/init.st",
 
         // One level up (from samples/ or similar)
         "../std/" + searchName + "/init.st",
         "../std/encoding/" + searchName + "/init.st",
         "../std/net/" + searchName + "/init.st",
+        "../std/db/" + searchName + "/init.st",
         "../build/std/" + searchName + "/init.st",
         "../build/std/encoding/" + searchName + "/init.st",
         "../build/std/net/" + searchName + "/init.st",
+        "../build/std/db/" + searchName + "/init.st",
         "../interpreter/C++/build/std/" + searchName + "/init.st",
         "../interpreter/C++/build/std/encoding/" + searchName + "/init.st",
         "../interpreter/C++/build/std/net/" + searchName + "/init.st",
@@ -1364,6 +1621,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
         "../../std/" + searchName + "/init.st",
         "../../std/encoding/" + searchName + "/init.st",
         "../../std/net/" + searchName + "/init.st",
+        "../../std/db/" + searchName + "/init.st",
         "../../interpreter/C++/build/std/" + searchName + "/init.st",
         "../../interpreter/C++/build/std/encoding/" + searchName + "/init.st",
         "../../interpreter/C++/build/std/net/" + searchName + "/init.st",
@@ -1371,7 +1629,8 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
         // Three levels up
         "../../../std/" + searchName + "/init.st",
         "../../../std/encoding/" + searchName + "/init.st",
-        "../../../std/net/" + searchName + "/init.st"
+        "../../../std/net/" + searchName + "/init.st",
+        "../../../std/db/" + searchName + "/init.st"
     };
 
     // Add binary-relative std path (highest priority fallback)
@@ -1644,7 +1903,7 @@ std::string SemanticAnalyzer::inferType(Expr* expr) {
     if (auto* literal = dynamic_cast<LiteralExpr*>(expr)) {
         if (literal->type == TokenType::NUMBER) {
             // Check if it's a double (has decimal point) or int
-            if (literal->value.find('.') != std::string::npos) {
+            if (isFloatLiteral(literal->value)) {
                 return "double";
             } else {
                 return "int";
@@ -1661,6 +1920,17 @@ std::string SemanticAnalyzer::inferType(Expr* expr) {
             return symbolOpt->type;
         }
     } else if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        // Comparisons and logical operators always produce a bool
+        switch (binary->op.type) {
+            case TokenType::EQUAL_EQUAL: case TokenType::BANG_EQUAL:
+            case TokenType::LESS: case TokenType::LESS_EQUAL:
+            case TokenType::GREATER: case TokenType::GREATER_EQUAL:
+            case TokenType::AND: case TokenType::OR:
+                return "bool";
+            default:
+                break;
+        }
+
         std::string leftType = inferType(binary->left.get());
         
         if (binary->op.type == TokenType::DOT) {
@@ -1851,6 +2121,13 @@ std::string SemanticAnalyzer::inferType(Expr* expr) {
                     if (auto* rightVar = dynamic_cast<VariableExpr*>(binExpr->right.get())) {
                         std::string moduleName = leftVar->name.lexeme;
                         std::string functionName = rightVar->name.lexeme;
+
+                        // Enum variant constructor: Color.Custom(1, 2, 3) has the enum's type
+                        if (auto variantSym = symbolTable.resolve(leftVar->name.lexeme + "." + functionName)) {
+                            if (variantSym->kind == SymbolKind::VARIABLE) {
+                                return variantSym->type;
+                            }
+                        }
 
                         auto& registry = NativeRegistry::getInstance();
                         if (registry.hasSignature(moduleName, functionName)) {

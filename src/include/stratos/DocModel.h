@@ -45,6 +45,21 @@ struct DocClass : public DocNode {
 };
 
 /**
+ * Enum documentation
+ */
+struct DocEnumVariant {
+    std::string name;
+    std::vector<std::string> fieldNames; // payload fields, empty for plain variants
+    std::vector<std::string> fieldTypes;
+};
+
+struct DocEnum : public DocNode {
+    std::vector<DocEnumVariant> variants;
+
+    DocEnum() { kind = "enum"; }
+};
+
+/**
  * Variable documentation
  */
 struct DocVariable : public DocNode {
@@ -61,6 +76,7 @@ struct DocPackage : public DocNode {
     std::vector<std::unique_ptr<DocFunction>> functions;
     std::vector<std::unique_ptr<DocClass>> classes;
     std::vector<std::unique_ptr<DocVariable>> variables;
+    std::vector<std::unique_ptr<DocEnum>> enums;
     std::vector<std::string> dependencies; // use statements
 
     DocPackage() { kind = "package"; }

@@ -424,10 +424,10 @@ void IRGenerator::visit(CallExpr& expr) {
 
 void IRGenerator::visit(LiteralExpr& expr) {
     if (expr.type == TokenType::NUMBER) {
-        if (expr.value.find('.') != std::string::npos) {
-             lastVal = {expr.value, "double"};
+        if (isFloatLiteral(expr.value)) {
+             lastVal = {std::to_string(parseFloatLiteral(expr.value)), "double"};
         } else {
-             lastVal = {expr.value, "i32"};
+             lastVal = {std::to_string(parseIntLiteral(expr.value)), "i32"};
         }
     } else if (expr.type == TokenType::TRUE) {
         lastVal = {"1", "i1"};
@@ -1057,6 +1057,17 @@ void IRGenerator::visit(DeferStmt& stmt) {
 
 void IRGenerator::visit(DestructuringDecl& stmt) {
     // TODO: IR generation for destructuring
+}
+
+void IRGenerator::visit(TryStmt& stmt) {
+    // Not supported by the LLVM IR backend (interpreter only): there is no unwinding runtime.
+    emit("; unsupported: try/catch");
+}
+
+void IRGenerator::visit(ExpectExpr& expr) {
+    // Not supported by the LLVM IR backend (interpreter only).
+    emit("; unsupported: expect/else");
+    lastVal = {"0", "i32"};
 }
 
 void IRGenerator::visit(SelectStmt& stmt) {

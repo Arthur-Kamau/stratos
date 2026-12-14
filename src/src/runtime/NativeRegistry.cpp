@@ -1,3 +1,4 @@
+#include <openssl/evp.h>
 #include "stratos/NativeRegistry.h"
 #include "stratos/Logger.h"
 #include "stratos/FFI.h"
@@ -614,10 +615,13 @@ void NativeRegistry::initMath() {
     }, FunctionSignature{{"double"}, "double"});
 
     // Absolute and sign
+    // abs/min/max accept ints and doubles: int arguments give an int result,
+    // any double argument gives a double result.
     registerFunction("math", "abs", [](const std::vector<std::any>& args) -> std::any {
+        if (args.at(0).type() == typeid(int)) return std::abs(std::any_cast<int>(args[0]));
         double x = std::any_cast<double>(args[0]);
         return std::abs(x);
-    }, FunctionSignature{{"double"}, "double"});
+    });
 
     registerFunction("math", "sign", [](const std::vector<std::any>& args) -> std::any {
         double x = std::any_cast<double>(args[0]);
@@ -626,15 +630,19 @@ void NativeRegistry::initMath() {
 
     // Min/Max
     registerFunction("math", "min", [](const std::vector<std::any>& args) -> std::any {
-        double a = std::any_cast<double>(args[0]);
-        double b = std::any_cast<double>(args[1]);
-        return std::min(a, b);
+        if (args.at(0).type() == typeid(int) && args.at(1).type() == typeid(int)) {
+            return std::min(std::any_cast<int>(args[0]), std::any_cast<int>(args[1]));
+        }
+        auto num = [](const std::any& v) { return v.type() == typeid(int) ? static_cast<double>(std::any_cast<int>(v)) : std::any_cast<double>(v); };
+        return std::min(num(args[0]), num(args[1]));
     });
 
     registerFunction("math", "max", [](const std::vector<std::any>& args) -> std::any {
-        double a = std::any_cast<double>(args[0]);
-        double b = std::any_cast<double>(args[1]);
-        return std::max(a, b);
+        if (args.at(0).type() == typeid(int) && args.at(1).type() == typeid(int)) {
+            return std::max(std::any_cast<int>(args[0]), std::any_cast<int>(args[1]));
+        }
+        auto num = [](const std::any& v) { return v.type() == typeid(int) ? static_cast<double>(std::any_cast<int>(v)) : std::any_cast<double>(v); };
+        return std::max(num(args[0]), num(args[1]));
     });
 
     // Random
@@ -2484,21 +2492,84 @@ void NativeRegistry::initBase64() {
         return ret;
     });
 
+    // Shared encoder/decoder used by the string and byte variants
+    static auto encodeBytes = [](const std::vector<uint8_t>& bytes) -> std::string {
+        std::string ret;
+        ret.reserve(((bytes.size() + 2) / 3) * 4);
+        size_t idx = 0;
+        while (idx + 2 < bytes.size()) {
+            uint32_t n = (bytes[idx] << 16) | (bytes[idx + 1] << 8) | bytes[idx + 2];
+            ret += base64_chars[(n >> 18) & 0x3f];
+            ret += base64_chars[(n >> 12) & 0x3f];
+            ret += base64_chars[(n >> 6) & 0x3f];
+            ret += base64_chars[n & 0x3f];
+            idx += 3;
+        }
+        if (idx + 1 == bytes.size()) {
+            uint32_t n = bytes[idx] << 16;
+            ret += base64_chars[(n >> 18) & 0x3f];
+            ret += base64_chars[(n >> 12) & 0x3f];
+            ret += "==";
+        } else if (idx + 2 == bytes.size()) {
+            uint32_t n = (bytes[idx] << 16) | (bytes[idx + 1] << 8);
+            ret += base64_chars[(n >> 18) & 0x3f];
+            ret += base64_chars[(n >> 12) & 0x3f];
+            ret += base64_chars[(n >> 6) & 0x3f];
+            ret += '=';
+        }
+        return ret;
+    };
+
+    // Decodes standard base64 (RFC 4648). Whitespace is ignored and padding is optional.
+    // Returns false for characters outside the alphabet or an impossible length.
+    static auto decodeBytes = [](const std::string& encoded, std::vector<uint8_t>& out) -> bool {
+        uint32_t buffer = 0;
+        int bits = 0;
+        size_t symbols = 0;
+        bool sawPadding = false;
+        for (char c : encoded) {
+            if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+            if (c == '=') { sawPadding = true; continue; }
+            if (sawPadding) return false; // data after padding
+            size_t pos = base64_chars.find(c);
+            if (pos == std::string::npos) return false;
+            buffer = (buffer << 6) | static_cast<uint32_t>(pos);
+            bits += 6;
+            symbols++;
+            if (bits >= 8) {
+                bits -= 8;
+                out.push_back(static_cast<uint8_t>((buffer >> bits) & 0xff));
+            }
+        }
+        return symbols % 4 != 1; // a single leftover symbol cannot encode a byte
+    };
+
     // Base64 string encoding
     registerFunction("base64", "encodeString", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        std::vector<uint8_t> bytes(s.begin(), s.end());
-        // Call encode implementation (simplified - would reuse above)
-        return s; // Placeholder
-    });
+        std::string str = std::any_cast<std::string>(args[0]);
+        std::vector<uint8_t> bytes(str.begin(), str.end());
+        return encodeBytes(bytes);
+    }, FunctionSignature{{"string"}, "string"});
 
-    // Base64 decoding
+    // Base64 decoding to bytes
     registerFunction("base64", "decode", [](const std::vector<std::any>& args) -> std::any {
         std::string encoded = std::any_cast<std::string>(args[0]);
-        std::vector<uint8_t> ret;
-        // Simplified implementation
-        return ret;
-    });
+        std::vector<uint8_t> bytes;
+        if (!decodeBytes(encoded, bytes)) {
+            return createErrResult("Invalid base64 input");
+        }
+        return createOkResult(bytes, "array<byte>");
+    }, FunctionSignature{{"string"}, "Result<Array<byte>, Error>"});
+
+    // Base64 decoding to a string
+    registerFunction("base64", "decodeString", [](const std::vector<std::any>& args) -> std::any {
+        std::string encoded = std::any_cast<std::string>(args[0]);
+        std::vector<uint8_t> bytes;
+        if (!decodeBytes(encoded, bytes)) {
+            return createErrResult("Invalid base64 input");
+        }
+        return createOkResult(std::string(bytes.begin(), bytes.end()), "string");
+    }, FunctionSignature{{"string"}, "Result<string, Error>"});
 }
 
 // ============================================================================
@@ -2561,19 +2632,52 @@ void NativeRegistry::initCSV() {
 // ============================================================================
 
 void NativeRegistry::initCrypto() {
-    // MD5 hash (simplified - would use OpenSSL in production)
-    registerFunction("crypto", "md5String", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        // Simplified: return placeholder hash
-        return std::string("d41d8cd98f00b204e9800998ecf8427e");
-    });
+    // Message digests via OpenSSL EVP. Returns the lowercase hex digest, or "" if the
+    // algorithm is not available in the linked OpenSSL.
+    static auto hexDigest = [](const char* algorithm, const std::string& data) -> std::string {
+        const EVP_MD* md = EVP_get_digestbyname(algorithm);
+        if (!md) return "";
+        unsigned char digest[EVP_MAX_MD_SIZE];
+        unsigned int length = 0;
+        EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+        if (!ctx) return "";
+        bool ok = EVP_DigestInit_ex(ctx, md, nullptr) == 1 &&
+                  EVP_DigestUpdate(ctx, data.data(), data.size()) == 1 &&
+                  EVP_DigestFinal_ex(ctx, digest, &length) == 1;
+        EVP_MD_CTX_free(ctx);
+        if (!ok) return "";
+        static const char* hexChars = "0123456789abcdef";
+        std::string out;
+        out.reserve(length * 2);
+        for (unsigned int i = 0; i < length; i++) {
+            out += hexChars[digest[i] >> 4];
+            out += hexChars[digest[i] & 0x0f];
+        }
+        return out;
+    };
+    static auto digestOrThrow = [](const char* algorithm, const std::string& data) -> std::string {
+        std::string out = hexDigest(algorithm, data);
+        if (out.empty()) {
+            throw std::runtime_error(std::string("crypto: digest algorithm '") + algorithm + "' is not available");
+        }
+        return out;
+    };
 
-    // SHA-256 hash (simplified)
+    registerFunction("crypto", "md5String", [](const std::vector<std::any>& args) -> std::any {
+        return digestOrThrow("md5", std::any_cast<std::string>(args[0]));
+    }, FunctionSignature{{"string"}, "string"});
+
+    registerFunction("crypto", "sha1String", [](const std::vector<std::any>& args) -> std::any {
+        return digestOrThrow("sha1", std::any_cast<std::string>(args[0]));
+    }, FunctionSignature{{"string"}, "string"});
+
     registerFunction("crypto", "sha256String", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        // Simplified: return placeholder hash
-        return std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    });
+        return digestOrThrow("sha256", std::any_cast<std::string>(args[0]));
+    }, FunctionSignature{{"string"}, "string"});
+
+    registerFunction("crypto", "sha512String", [](const std::vector<std::any>& args) -> std::any {
+        return digestOrThrow("sha512", std::any_cast<std::string>(args[0]));
+    }, FunctionSignature{{"string"}, "string"});
 
     // Random bytes
     registerFunction("crypto", "randomBytes", [](const std::vector<std::any>& args) -> std::any {
@@ -2639,19 +2743,17 @@ void NativeRegistry::initCrypto() {
         return ss.str();
     }, FunctionSignature{{}, "string"});
 
-    // bcrypt (simplified)
+    // bcrypt is not implemented: OpenSSL has no bcrypt and no bcrypt library is linked.
+    // These used to return a fixed hash and accept every password, which is worse than
+    // failing. They now raise an error so callers cannot mistake it for real hashing.
     registerFunction("crypto", "bcrypt", [](const std::vector<std::any>& args) -> std::any {
-        std::string password = std::any_cast<std::string>(args[0]);
-        int rounds = std::any_cast<int>(args[1]);
-        // Simplified: return placeholder hash
-        return std::string("$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy");
+        throw std::runtime_error("crypto.bcrypt is not implemented in this build (no bcrypt library linked)");
+        return std::string();
     });
 
     registerFunction("crypto", "bcryptVerify", [](const std::vector<std::any>& args) -> std::any {
-        std::string password = std::any_cast<std::string>(args[0]);
-        std::string hash = std::any_cast<std::string>(args[1]);
-        // Simplified: always return true for demo
-        return true;
+        throw std::runtime_error("crypto.bcryptVerify is not implemented in this build (no bcrypt library linked)");
+        return false;
     });
 }
 
@@ -3327,10 +3429,13 @@ void NativeRegistry::initTerminal() {
         }
 #endif
 
-        // Return as a simple array-like structure (for now, just return width)
-        // TODO: Return proper TerminalSize struct when struct support is ready
-        return std::any(width);
-    }, FunctionSignature{{}, "int"});
+        // A TerminalSize instance (class declared in std/terminal/init.st)
+        auto size = std::make_shared<ClassInstance>();
+        size->className = "TerminalSize";
+        size->fields["width"] = RuntimeValue(width);
+        size->fields["height"] = RuntimeValue(height);
+        return std::any(size);
+    }, FunctionSignature{{}, "TerminalSize"});
 
     // terminal.getWidth - Get terminal width
     registerFunction("terminal", "getWidth", [](const std::vector<std::any>& args) -> std::any {
@@ -3706,18 +3811,17 @@ void NativeRegistry::initRegex() {
             std::sregex_token_iterator iter(text.begin(), text.end(), re, -1);
             std::sregex_token_iterator end;
 
-            // For now, we'll return the count of parts
-            // TODO: Return actual array when array support is ready
-            int count = 0;
+            std::vector<std::string> parts;
             for (; iter != end; ++iter) {
-                count++;
+                parts.push_back(iter->str());
             }
 
-            return std::any(count);
+            return std::any(parts);
         } catch (const std::regex_error& e) {
-            return std::any(1);  // Return 1 (original string) on error
+            // Invalid pattern: the text is returned unsplit, as its only part
+            return std::any(std::vector<std::string>{text});
         }
-    }, FunctionSignature{{"string", "string"}, "int"});
+    }, FunctionSignature{{"string", "string"}, "array<string>"});
 
     // regex.escape - Escape special regex characters
     registerFunction("regex", "escape", [](const std::vector<std::any>& args) -> std::any {

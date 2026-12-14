@@ -1,21 +1,17 @@
 #!/bin/bash
-# Quick rebuild script for Stratos compiler
+# Quick rebuild script for the Stratos compiler/interpreter.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Rebuilding Stratos compiler..."
-cd /home/kamau/Development/Projects/stratos/src/interpreter/cpp
-
-./build.sh
-
-if [ $? -eq 0 ]; then
+echo "Rebuilding Stratos..."
+if (cd "$ROOT/src" && bash build.sh); then
     echo ""
-    echo "✓ Build successful!"
+    echo "✓ Build successful: $ROOT/src/build/stratos"
     echo ""
-    echo "To test the standalone compilation:"
-    echo "  cd /home/kamau/Development/Projects/stratos"
-    echo "  ./src/interpreter/cpp/build/stratos compile ./examples/test-static-compile/ -v"
-    echo ""
+    echo "Run the test suites:"
+    echo "  scripts/test-lang.sh                 # language conformance"
+    echo "  scripts/test-all.sh --no-rebuild     # examples"
 else
     echo ""
     echo "✗ Build failed - check errors above"
-    echo ""
+    exit 1
 fi

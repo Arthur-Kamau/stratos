@@ -68,6 +68,8 @@ public:
     void visit(DeferStmt& stmt) override;
     void visit(DestructuringDecl& stmt) override;
     void visit(SelectStmt& stmt) override;
+    void visit(TryStmt& stmt) override;
+    void visit(ExpectExpr& expr) override;
 
 private:
     std::ostringstream output_;

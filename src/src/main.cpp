@@ -213,6 +213,12 @@ CompileResult compileFile(const std::string& path, const std::string& outputPath
         // Parsing
         Parser parser(tokens);
         std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
+        if (parser.hadError()) {
+            // Syntax errors were already printed; never run or compile a partial AST
+            result.success = false;
+            result.errorMessage = "Syntax errors found";
+            return result;
+        }
         if (verbose) std::cout << "  [Parser]    OK (" << statements.size() << " statements)" << std::endl;
 
         // Semantic Analysis
@@ -727,6 +733,10 @@ int handleCompile(int argc, char* argv[]) {
 
             Parser parser(tokens);
             auto statements = parser.parse();
+            if (parser.hadError()) {
+                std::cerr << "Error: Syntax errors found\n";
+                return 1;
+            }
             if (verbose) std::cout << "  [Parser]     OK (" << statements.size() << " statements)\n";
 
             SemanticAnalyzer analyzer;
@@ -1143,7 +1153,8 @@ int handleCompile(int argc, char* argv[]) {
 
 // Helper function to find stratos.conf in current or parent directories
 std::optional<std::string> findProjectConfig(const std::string& startDir = ".") {
-    fs::path currentPath = fs::absolute(startDir);
+    // An empty start directory (the parent of a bare file name such as `main.st`) means the cwd
+    fs::path currentPath = fs::absolute(startDir.empty() ? std::string(".") : startDir);
 
     // Search up to 5 levels up
     for (int i = 0; i < 5; i++) {
@@ -1431,13 +1442,16 @@ int handleRun(int argc, char* argv[]) {
 
             Parser parser(tokens);
             std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
+            if (parser.hadError()) {
+                throw std::runtime_error("Syntax errors found");
+            }
 
             // Move statements to combined list
             for (auto& stmt : statements) {
                 // Enforce "package main" for files at project root
                 if (auto* pkgDecl = dynamic_cast<PackageDecl*>(stmt.get())) {
                     fs::path filePath = fs::absolute(file);
-                    fs::path rootPath = fs::absolute(projectRoot);
+                    fs::path rootPath = fs::absolute(projectRoot.empty() ? fs::path(".") : fs::path(projectRoot));
                     
                     // Check if file is directly in project root
                     // We compare parent path. Note: projectRoot might not have trailing slash, so parent_path comparison is safe.
@@ -1688,6 +1702,9 @@ CompileResult compileMultipleFiles(const std::vector<std::string>& files, const 
 
             Parser parser(tokens);
             std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
+            if (parser.hadError()) {
+                throw std::runtime_error("Syntax errors found");
+            }
 
             // Move statements to combined list
             for (auto& stmt : statements) {
@@ -2262,6 +2279,7 @@ int handleFmt(int argc, char* argv[]) {
     int filesFormatted = 0;
     int filesChecked = 0;
     int filesNeedFormatting = 0;
+    int filesFailed = 0; // files that could not be formatted (syntax error or formatter bug)
 
     auto formatFile = [&](const std::string& filePath) -> bool {
         if (verbose) {
@@ -2310,6 +2328,10 @@ int handleFmt(int argc, char* argv[]) {
                 } catch (const std::exception& parseError) {
                     throw std::runtime_error(std::string("Parse error: ") + parseError.what());
                 }
+                if (parser.hadError()) {
+                    // Formatting a partial AST would silently delete the statements that failed to parse
+                    throw std::runtime_error("Syntax errors found; file left unchanged");
+                }
 
                 if (statements.empty()) {
                     throw std::runtime_error("No statements found (possible parse error)");
@@ -2323,6 +2345,59 @@ int handleFmt(int argc, char* argv[]) {
 
                 Formatter formatter;
                 formattedCode = formatter.format(statements);
+
+                // Safety net: formatting may only change whitespace. If the formatted text
+                // does not lex to the same token sequence as the source, the formatter has
+                // dropped or rewritten code, and its output must never reach the file.
+                Lexer checkLexer(formattedCode, filePath);
+                std::vector<Token> formattedTokens = checkLexer.scanTokens();
+                auto significant = [](const std::vector<Token>& all) {
+                    std::vector<const Token*> out;
+                    for (const auto& t : all) {
+                        if (t.type == TokenType::DOC_COMMENT || t.type == TokenType::END_OF_FILE) continue;
+                        out.push_back(&t);
+                    }
+                    return out;
+                };
+                auto before = significant(tokens);
+                auto after = significant(formattedTokens);
+                size_t i = 0;
+                while (i < before.size() && i < after.size() &&
+                       before[i]->type == after[i]->type && before[i]->lexeme == after[i]->lexeme) {
+                    i++;
+                }
+                if (i != before.size() || i != after.size()) {
+                    std::string where = i < before.size()
+                        ? "line " + std::to_string(before[i]->line) + " near '" + before[i]->lexeme + "'"
+                        : "end of file";
+                    std::string got = i < after.size() ? "'" + after[i]->lexeme + "'" : "nothing";
+                    throw std::runtime_error(
+                        "formatter would change the program at " + where + " (it produced " + got +
+                        "). This is a formatter bug; file left unchanged");
+                }
+                // The lexer discards ordinary comments, so they are invisible to the check
+                // above and to the AST. Refuse rather than delete them.
+                auto countComments = [](const std::string& text) {
+                    size_t n = 0;
+                    bool inString = false;
+                    for (size_t k = 0; k + 1 < text.size(); k++) {
+                        char c = text[k];
+                        if (inString) {
+                            if (c == '\\') k++;
+                            else if (c == '"') inString = false;
+                        } else if (c == '"') {
+                            inString = true;
+                        } else if (c == '/' && (text[k + 1] == '/' || text[k + 1] == '*')) {
+                            n++;
+                            k++;
+                        }
+                    }
+                    return n;
+                };
+                if (countComments(formattedCode) < countComments(source)) {
+                    throw std::runtime_error(
+                        "formatter would delete comments. This is a formatter bug; file left unchanged");
+                }
             }
 
             if (checkOnly) {
@@ -2359,6 +2434,7 @@ int handleFmt(int argc, char* argv[]) {
 
         } catch (const std::exception& e) {
             std::cerr << "✗ Error formatting " << filePath << ": " << e.what() << "\n";
+            filesFailed++;
             return false;
         }
     };
@@ -2406,11 +2482,11 @@ int handleFmt(int argc, char* argv[]) {
             return 1;
         } else {
             std::cout << "\nAll files are formatted! ✓\n";
-            return 0;
+            return filesFailed > 0 ? 1 : 0;
         }
     }
 
-    return 0;
+    return filesFailed > 0 ? 1 : 0;
 }
 
 int handleCheck(int argc, char* argv[]) {
@@ -2473,6 +2549,11 @@ int handleCheck(int argc, char* argv[]) {
                     // Parsing
                     Parser parser(tokens);
                     std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
+                    if (parser.hadError()) {
+                        std::cerr << "✗ " << filePath << ": Syntax errors found\n";
+                        failCount++;
+                        continue;
+                    }
                     if (verbose) std::cout << "  ✓ Parser OK (" << statements.size() << " statements)\n";
 
                     // Semantic Analysis

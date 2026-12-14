@@ -56,6 +56,13 @@ std::string JSONDocGenerator::toJSON(const DocPackage& pkg) {
         if (i > 0) json << ",\n";
         json << "        " << toJSON(*pkg.classes[i]);
     }
+    json << "\n      ],\n";
+
+    json << "      \"enums\": [\n";
+    for (size_t i = 0; i < pkg.enums.size(); i++) {
+        if (i > 0) json << ",\n";
+        json << "        " << toJSON(*pkg.enums[i]);
+    }
     json << "\n      ]\n";
 
     json << "    }";
@@ -92,6 +99,30 @@ std::string JSONDocGenerator::toJSON(const DocClass& cls) {
     json << "          \"sourceFile\": \"" << escapeJSON(cls.sourceFile) << "\",\n";
     json << "          \"sourceLine\": " << cls.sourceLine << ",\n";
     json << "          \"documentation\": " << toJSON(cls.doc) << "\n";
+    json << "        }";
+    return json.str();
+}
+
+std::string JSONDocGenerator::toJSON(const DocEnum& en) {
+    std::ostringstream json;
+    json << "{\n";
+    json << "          \"name\": \"" << escapeJSON(en.name) << "\",\n";
+    json << "          \"sourceFile\": \"" << escapeJSON(en.sourceFile) << "\",\n";
+    json << "          \"sourceLine\": " << en.sourceLine << ",\n";
+    json << "          \"variants\": [";
+    for (size_t i = 0; i < en.variants.size(); i++) {
+        const auto& variant = en.variants[i];
+        if (i > 0) json << ", ";
+        json << "{\"name\": \"" << escapeJSON(variant.name) << "\", \"fields\": [";
+        for (size_t f = 0; f < variant.fieldNames.size(); f++) {
+            if (f > 0) json << ", ";
+            json << "{\"name\": \"" << escapeJSON(variant.fieldNames[f]) << "\", \"type\": \""
+                 << escapeJSON(variant.fieldTypes[f]) << "\"}";
+        }
+        json << "]}";
+    }
+    json << "],\n";
+    json << "          \"documentation\": " << toJSON(en.doc) << "\n";
     json << "        }";
     return json.str();
 }

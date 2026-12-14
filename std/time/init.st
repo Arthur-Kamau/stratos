@@ -49,7 +49,7 @@ class Ticker {
 }
 
 class Timer {
-    var channel: Channel<Time>;
+    pub var channel: Channel<Time>;
     var duration: Duration;
 
     pub fn stop() void;

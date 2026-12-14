@@ -36,28 +36,29 @@ class Logger {
     }
 
     pub fn debug(message: string, fields: Map<string, any>) void {
-        debugWith(message, fields);
+        debugWith(message, mergeFields(this.fields, fields));
     }
     
     pub fn info(message: string, fields: Map<string, any>) void {
-        infoWith(message, fields);
+        infoWith(message, mergeFields(this.fields, fields));
     }
     
     pub fn warn(message: string, fields: Map<string, any>) void {
-        warnWith(message, fields);
+        warnWith(message, mergeFields(this.fields, fields));
     }
     
     pub fn error(message: string, fields: Map<string, any>) void {
-        errorWith(message, fields);
+        errorWith(message, mergeFields(this.fields, fields));
     }
     
     pub fn fatal(message: string, fields: Map<string, any>) void {
-        fatalWith(message, fields);
+        fatalWith(message, mergeFields(this.fields, fields));
     }
 
     pub fn with(fields: Map<string, any>) Logger {
-        // TODO: Merge fields
-        return Logger(this.level, this.format, fields);
+        // The new logger carries this logger's fields plus the given ones;
+        // a key present in both takes the new value.
+        return Logger(this.level, this.format, mergeFields(this.fields, fields));
     }
 }
 
@@ -86,11 +87,21 @@ fn setFile(path: string) Result<void, Error>;
 
 // Logger creation
 fn newLogger(level: LogLevel, format: LogFormat) Logger {
-    // Assuming Map constructor or literal is available, or null is valid
-    // Using a placeholder empty map or null. 
-    // Since we don't import collections, we can't use newMap().
-    // We assume Map is a built-in type that can be instantiated or we pass null.
-    return Logger(level, format, None);
+    val noFields: Map<string, any> = {};
+    return Logger(level, format, noFields);
+}
+
+// Returns a new map holding every entry of base, then every entry of extra
+// (extra wins when a key is in both). Neither argument is modified.
+fn mergeFields(base: Map<string, any>, extra: Map<string, any>) Map<string, any> {
+    var merged: Map<string, any> = {};
+    for key in base.keys() {
+        merged.put(key, base.get(key));
+    }
+    for key in extra.keys() {
+        merged.put(key, extra.get(key));
+    }
+    return merged;
 }
 
 // Structured logging wrappers

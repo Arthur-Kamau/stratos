@@ -59,7 +59,7 @@ fn main() {
     println("\n7. Rainbow gradient:");
     val rainbow = colors.rainbow();
     var gradientLine = "   ";
-    for (i in 0..40) {
+    for i in 0..40 {
         val color = rainbow.at(i / 40.0);
         gradientLine = gradientLine + colors.fg("█", color);
     }
@@ -74,7 +74,7 @@ fn main() {
         .addStop(colors.hex("#FFFF00"), 1.0);
 
     var fireLine = "   ";
-    for (i in 0..40) {
+    for i in 0..40 {
         val color = fire.at(i / 40.0);
         fireLine = fireLine + colors.fg("█", color);
     }
@@ -83,7 +83,7 @@ fn main() {
     // HSL color wheel
     println("\n9. HSL color wheel:");
     var wheelLine = "   ";
-    for (i in 0..36) {
+    for i in 0..36 {
         val hue = i * 10.0;
         val color = colors.hsl(hue, 100.0, 50.0).toRGB();
         wheelLine = wheelLine + colors.fg("█", color);

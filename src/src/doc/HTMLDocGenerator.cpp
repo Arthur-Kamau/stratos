@@ -95,6 +95,14 @@ void HTMLDocGenerator::generatePackage(const DocPackage& pkg, const std::string&
         }
     }
 
+    // Enums
+    if (!pkg.enums.empty()) {
+        html_ << "<h2>Enums</h2>\n";
+        for (const auto& en : pkg.enums) {
+            writeEnum(*en);
+        }
+    }
+
     html_ << "</div>\n";
 
     writeFooter();
@@ -178,6 +186,31 @@ void HTMLDocGenerator::writeFunction(const DocFunction& func) {
     html_ << "<p><small><a href='" << func.sourceFile << "#L" << func.sourceLine << "'>Source: "
           << escapeHTML(func.sourceFile) << ":" << func.sourceLine << "</a></small></p>\n";
 
+    html_ << "</div>\n";
+}
+
+void HTMLDocGenerator::writeEnum(const DocEnum& en) {
+    html_ << "<div class='class'>\n";
+    html_ << "<h3>Enum: " << escapeHTML(en.name) << "</h3>\n";
+
+    if (!en.doc.summary.empty()) {
+        html_ << "<p>" << escapeHTML(en.doc.description) << "</p>\n";
+    }
+
+    html_ << "<p><strong>Variants:</strong></p>\n<ul>\n";
+    for (const auto& variant : en.variants) {
+        std::string line = variant.name;
+        if (!variant.fieldNames.empty()) {
+            line += "(";
+            for (size_t i = 0; i < variant.fieldNames.size(); i++) {
+                if (i > 0) line += ", ";
+                line += variant.fieldNames[i] + ": " + variant.fieldTypes[i];
+            }
+            line += ")";
+        }
+        html_ << "<li><code>" << escapeHTML(line) << "</code></li>\n";
+    }
+    html_ << "</ul>\n";
     html_ << "</div>\n";
 }
 

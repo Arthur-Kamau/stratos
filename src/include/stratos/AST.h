@@ -26,6 +26,7 @@ class ArrayLiteralExpr; // Forward declaration
 class LambdaExpr; // Forward declaration
 class StructInitExpr; // Forward declaration
 class WhenExpr; // Forward declaration
+class ExpectExpr; // Forward declaration
 class InterpolatedStringExpr; // Forward declaration
 class VarDecl;
 class FunctionDecl;
@@ -47,6 +48,7 @@ class ContinueStmt;
 class DeferStmt;
 class DestructuringDecl;
 class SelectStmt;
+class TryStmt;
 
 // Visitor Interface
 class ASTVisitor {
@@ -66,6 +68,7 @@ public:
     virtual void visit(StructInitExpr& expr) = 0; // Visit method for StructInitExpr
     virtual void visit(WhenExpr& expr) = 0; // Visit method for WhenExpr
     virtual void visit(InterpolatedStringExpr& expr) = 0; // Visit method for InterpolatedStringExpr
+    virtual void visit(ExpectExpr& expr) = 0; // expect <expr> else { ... }
 
     virtual void visit(VarDecl& stmt) = 0;
     virtual void visit(FunctionDecl& stmt) = 0;
@@ -86,6 +89,7 @@ public:
     virtual void visit(DeferStmt& stmt) = 0;
     virtual void visit(DestructuringDecl& stmt) = 0;
     virtual void visit(SelectStmt& stmt) = 0;
+    virtual void visit(TryStmt& stmt) = 0;
 };
 
 // Base Node
@@ -245,6 +249,7 @@ struct WhenCase {
     std::vector<std::unique_ptr<Expr>> conditions; // Empty for 'else'
     std::unique_ptr<Stmt> body; // Can be BlockStmt or single statement
     bool isElse = false;
+    std::unique_ptr<Expr> guard; // Optional: `pattern if condition -> ...`
 
     WhenCase(std::vector<std::unique_ptr<Expr>> conditions, std::unique_ptr<Stmt> body, bool isElse = false)
         : conditions(std::move(conditions)), body(std::move(body)), isElse(isElse) {}
@@ -257,6 +262,22 @@ public:
 
     WhenExpr(std::unique_ptr<Expr> condition, std::vector<WhenCase> cases)
         : condition(std::move(condition)), cases(std::move(cases)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// expect <expr> else { ... }
+// Evaluates <expr>. If it is a failed Result (isOk == false) or None/void, the else
+// block runs (it normally diverges with return/break/continue). Otherwise the
+// expression yields the unwrapped success value.
+class ExpectExpr : public Expr {
+public:
+    Token keyword;
+    std::unique_ptr<Expr> expression;
+    std::unique_ptr<Stmt> elseBlock;
+
+    ExpectExpr(Token keyword, std::unique_ptr<Expr> expression, std::unique_ptr<Stmt> elseBlock)
+        : keyword(keyword), expression(std::move(expression)), elseBlock(std::move(elseBlock)) {}
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };
@@ -328,6 +349,7 @@ public:
     std::unique_ptr<DocComment> documentation;
     bool isPublic;
     bool isAsync;
+    bool isExpressionBody = false; // true for `fn f() T => expr;` (body is a single return)
 
     FunctionDecl(Token name, std::vector<Parameter> parameters, std::string returnType, std::unique_ptr<std::vector<std::unique_ptr<Stmt>>> body, bool isPublic = false, bool isAsync = false)
         : name(name), parameters(std::move(parameters)), returnType(returnType), body(std::move(body)), documentation(nullptr), isPublic(isPublic), isAsync(isAsync) {}
@@ -352,10 +374,22 @@ class EnumDecl : public Stmt {
 public:
     Token name;
     std::vector<Token> values; // Enum member names (e.g., RED, GREEN, BLUE)
+    // Payload fields per variant, parallel to `values`. Empty for plain variants,
+    // non-empty for variants declared as `Custom(r: int, g: int, b: int)`.
+    std::vector<std::vector<Parameter>> payloads;
     std::unique_ptr<DocComment> documentation;
 
     EnumDecl(Token name, std::vector<Token> values)
-        : name(name), values(std::move(values)), documentation(nullptr) {}
+        : name(name), values(std::move(values)), documentation(nullptr) {
+        payloads.resize(this->values.size());
+    }
+
+    EnumDecl(Token name, std::vector<Token> values, std::vector<std::vector<Parameter>> payloads)
+        : name(name), values(std::move(values)), payloads(std::move(payloads)), documentation(nullptr) {
+        this->payloads.resize(this->values.size());
+    }
+
+    bool hasPayload(size_t i) const { return i < payloads.size() && !payloads[i].empty(); }
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };
@@ -387,7 +421,8 @@ public:
 
 class UseStmt : public Stmt {
 public:
-    Token moduleName; // The module being imported (e.g., "math", "log", "strings")
+    // The module being imported: "math", or a slash-separated path for `use net.http;` ("net/http")
+    Token moduleName;
 
     UseStmt(Token moduleName)
         : moduleName(moduleName) {}
@@ -441,9 +476,10 @@ class WhileStmt : public Stmt {
 public:
     std::unique_ptr<Expr> condition;
     std::unique_ptr<Stmt> body;
+    bool isLoop = false; // true when written as `loop { ... }` (condition is the literal `true`)
 
-    WhileStmt(std::unique_ptr<Expr> condition, std::unique_ptr<Stmt> body)
-        : condition(std::move(condition)), body(std::move(body)) {}
+    WhileStmt(std::unique_ptr<Expr> condition, std::unique_ptr<Stmt> body, bool isLoop = false)
+        : condition(std::move(condition)), body(std::move(body)), isLoop(isLoop) {}
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };
@@ -511,6 +547,7 @@ public:
     std::vector<Token> names;        // The variable names to bind
     std::unique_ptr<Expr> initializer; // The expression to destructure
     bool isPublic;
+    bool isObject = false;           // true for `val {name, age} = obj` (bind fields by name)
 
     DestructuringDecl(bool isMutable, std::vector<Token> names,
                       std::unique_ptr<Expr> initializer, bool isPublic = false)
@@ -543,6 +580,23 @@ public:
 
     SelectStmt(Token keyword, std::vector<SelectCase> cases)
         : keyword(keyword), cases(std::move(cases)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// try { ... } catch (e: Error) { ... } [finally { ... }]
+class TryStmt : public Stmt {
+public:
+    Token keyword;
+    std::unique_ptr<Stmt> tryBlock;
+    bool hasCatch = false;
+    Token catchVar;                    // Empty lexeme when the catch clause binds nothing
+    std::string catchType;             // Declared type of the caught value ("" if omitted)
+    std::unique_ptr<Stmt> catchBlock;  // May be null (try/finally)
+    std::unique_ptr<Stmt> finallyBlock; // May be null
+
+    TryStmt(Token keyword, std::unique_ptr<Stmt> tryBlock)
+        : keyword(keyword), tryBlock(std::move(tryBlock)) {}
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };

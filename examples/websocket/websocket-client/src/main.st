@@ -1,3 +1,5 @@
+package main;
+
 // WebSocket Client Example
 // This example demonstrates how to connect to a WebSocket server,
 // send messages, and receive responses.

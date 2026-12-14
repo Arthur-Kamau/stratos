@@ -24,7 +24,7 @@ const std::string TEMPLATE_TEST_ST = R"(// Tests for {PROJECT_NAME}
 
 fn testExample() {
     val result = 2 + 2;
-    // TODO: Add assertions when test framework is ready
+    assert(result == 4, "2 + 2 should equal 4");
     print("Test passed!");
 }
 )";

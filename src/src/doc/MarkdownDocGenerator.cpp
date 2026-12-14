@@ -86,6 +86,15 @@ void MarkdownDocGenerator::generatePackage(const DocPackage& pkg, const std::str
         }
     }
 
+    // Enums
+    if (!pkg.enums.empty()) {
+        md_ << "## Enums\n\n";
+        for (const auto& en : pkg.enums) {
+            writeEnum(*en);
+            md_ << "\n---\n\n";
+        }
+    }
+
     // Variables
     if (!pkg.variables.empty()) {
         md_ << "## Variables\n\n";
@@ -156,6 +165,29 @@ void MarkdownDocGenerator::writeFunction(const DocFunction& func) {
 
     // Source location
     md_ << "**Source:** [" << func.sourceFile << ":" << func.sourceLine << "](" << func.sourceFile << "#L" << func.sourceLine << ")\n";
+}
+
+void MarkdownDocGenerator::writeEnum(const DocEnum& en) {
+    md_ << "### Enum: `" << en.name << "`\n\n";
+
+    if (!en.doc.summary.empty()) {
+        md_ << en.doc.description << "\n\n";
+    }
+
+    md_ << "**Variants:**\n\n";
+    for (const auto& variant : en.variants) {
+        std::string line = variant.name;
+        if (!variant.fieldNames.empty()) {
+            line += "(";
+            for (size_t i = 0; i < variant.fieldNames.size(); i++) {
+                if (i > 0) line += ", ";
+                line += variant.fieldNames[i] + ": " + variant.fieldTypes[i];
+            }
+            line += ")";
+        }
+        md_ << "- `" << line << "`\n";
+    }
+    md_ << "\n";
 }
 
 void MarkdownDocGenerator::writeClass(const DocClass& cls) {

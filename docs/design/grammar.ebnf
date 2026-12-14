@@ -56,7 +56,7 @@ stmt           ::= exprStmt
                  | block
                  | printStmt
 
-exprStmt       ::= expression ";"
+exprStmt       ::= expression ("++" | "--")? ";"   // i++ and i-- are statements, not expressions
 block          ::= "{" declaration* "}"
 ifStmt         ::= "if" expression stmt ("else" stmt)?
 whileStmt      ::= "while" expression stmt
@@ -69,9 +69,12 @@ printStmt      ::= "print" "(" expression ")" ";"
 // Expressions (Precedence: lowest to highest)
 expression     ::= assignment
 
-assignment     ::= pipe (("=" | "+=" | "-=" | "*=" | "/=") expression)?
+assignment     ::= range (("=" | "+=" | "-=" | "*=" | "/=" | "%=") assignment)?
+                 // the left side must be a variable, a field (a.b) or an element (a[i])
 
-pipe           ::= ternary ("|" ternary)*
+range          ::= pipe ((".." | "..=") pipe)?   // a..b excludes b, a..=b includes it
+
+pipe           ::= ternary ("|>" ternary)*      // x |> f  is f(x);  x |> f(a)  is f(x, a)
 
 ternary        ::= "if" "(" expression ")" expression "else" expression  // If-Expression
                  | logicOr
@@ -102,9 +105,7 @@ primary        ::= NUMBER
                  | lambda
                  | arrayLiteral
                  | mapLiteral
-                 | rangeExpr
 
-rangeExpr      ::= expression ".." expression
 
 callOrAccess   ::= IDENTIFIER (
                      "(" argList? ")" // Function call
@@ -128,3 +129,24 @@ enumList       ::= IDENTIFIER ("," IDENTIFIER)*
 
 packageDecl    ::= "package" IDENTIFIER (";" | block)
 useStatement   ::= "use" IDENTIFIER ("as" IDENTIFIER)? ";"
+
+// Lexical: literals
+NUMBER         ::= DEC ("." DEC)? (("e" | "E") ("+" | "-")? DEC)?
+                 | "0x" HEX | "0b" BIN | "0o" OCT
+                 // "_" may separate digits (1_000). A leading zero is not octal: 010 is ten.
+STRING         ::= '"' char* '"'
+                 | '"""' char* '"""'             // may span lines and contain '"'
+                 // both forms support \ escapes and $name / ${expr} interpolation
+
+// when: patterns and guards
+whenExpr       ::= "when" expression? "{" whenCase* "}"
+whenCase       ::= (pattern ("," pattern)* ("if" expression)? | "else") "->" (block | stmt)
+pattern        ::= "in" range                         // membership in a range or collection
+                 | "is" type                          // runtime type test
+                 | "None"
+                 | ("Some" | "Ok" | "Err") "(" subpattern ")"
+                 | IDENTIFIER "." IDENTIFIER "(" (subpattern ("," subpattern)*)? ")"   // Enum.Variant(...)
+                 | expression                         // compared with the subject for equality
+subpattern     ::= IDENTIFIER                         // binds the payload value; "_" ignores it
+                 | pattern
+// In a guarded case, a bare IDENTIFIER that is not a variable in scope names the subject.

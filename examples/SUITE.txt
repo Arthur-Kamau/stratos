@@ -1,0 +1,110 @@
+# Status of every project under examples/, checked by scripts/test-all.sh.
+#   pass    must exit 0
+#   fail    known failure; the note says why. Change to `pass` when it is fixed.
+#   gui     opens a window (skipped: needs a display)
+#   server  runs until stopped (skipped)
+#   manual  needs setup the suite does not do (skipped)
+# Names are paths under examples/. A name may contain spaces; the status is the last
+# word before the optional "# note".
+05_async_await                  pass
+app-config-options              pass
+arrays                          pass
+async-demo                      pass
+async-widgets                   gui
+booleans                        pass
+calculator-no-gc                pass
+callbacks                       pass
+casts                           pass
+colors-demo                     fail  # external/stratos-colors does not parse: `for (x in y)` with parentheses
+comments-and-documentation      pass
+concurrency                     pass
+conditionals                    pass
+database                        pass
+data-convert                    pass
+defer-test                      pass
+dependency-test                 manual  # needs the `sample` dependency fetched with `stratos get` (network)
+destructuring-test              pass
+empty-project                   pass
+enum-type                       pass
+error-boundary                  gui
+escape-sequences                pass
+expect                          pass
+ffi_c_math                      fail  # ffi.callInt() rejects its arguments (type error in the native call)
+ffi_cpp_string                  fail  # ffi.callInt() rejects its arguments (type error in the native call)
+fibonacci-no-gc                 pass
+file_io                         pass
+file_io_simple                  pass
+form-validation                 gui
+function-definition             pass
+gesture-detection               gui
+global-store                    pass
+greeting-test                   pass
+gui-counter                     gui
+gui-form                        gui
+gui-hello                       gui
+gui-layout                      gui
+gui-theme                       gui
+gui-todo                        gui
+hello-world                     pass
+http-simple                     server
+imports                         fail  # src/model/*.st does not parse: missing `;` before a class declaration
+json-any-test copy              fail  # json.unmarshal is not implemented
+json-data                       pass
+lifecycle-hooks                 gui
+linq-demo                       fail  # external/stratos-linq does not parse: `for (x in y)`, a method named `select`
+logical-or-not                  pass
+loops                           pass
+maps                            fail  # uses a `maps` module that does not exist in std/
+math_and_recursion              pass
+math-lib                        pass
+method_test                     pass
+method_test2                    pass
+method_test3                    pass
+number-convert                  pass
+oop-classes                     pass
+oop-class-visibility            fail  # class VisibilityTest is defined in both main.st and language.st
+oop-demo                        pass
+oop-inheritance                 pass
+oop-interfaces                  pass
+package                         pass
+prelude-demo                    pass
+primes-no-gc                    pass
+range-test                      pass
+regex-demo                      pass
+responsive-layout               gui
+routing-basic                   gui
+routing-params                  gui
+scaffold-app                    gui
+select-syntax-test              pass
+select-test                     pass
+signals-basic                   pass
+signals-batch                   pass
+sorting-no-gc                   pass
+stdlib-examples/04_http_server  fail  # concurrent.newSemaphore is declared in std but has no native implementation
+string-interpolation            pass
+strings-utils                   pass
+string-utils-no-gc              pass
+struct-type                     pass
+stui-counter                    gui
+stui-dashboard                  gui
+stui-demo                       pass
+stui-hello                      gui
+stui-todo                       gui
+terminal-demo                   pass
+testing                         pass
+test-prelude-functions          pass
+test-static-compile             pass
+threads/process                 fail  # written in an older syntax (`class A extends B`)
+threads/tasks                   fail  # written in an older syntax (declarations without `;`)
+transitions                     gui
+uuid-demo                       pass
+variables                       pass
+web-canvas                      gui
+web-counter                     gui
+web-dashboard                   fail  # STUI parser rejects the component body (store/provide syntax, plan item 7.6)
+web-hello                       gui
+websocket/websocket-client      manual  # needs websocket-server running
+websocket/websocket-server      server  # listens on ws://localhost:8080
+web-todo                        fail  # STUI parser rejects the component body (store/provide syntax, plan item 7.6)
+when_docs_demo                  pass
+when-statement-test             pass

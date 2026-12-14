@@ -124,6 +124,18 @@ void Optimizer::visit(WhenExpr& expr) {
     lastConst.type = 0;
 }
 
+void Optimizer::visit(ExpectExpr& expr) {
+    if (expr.expression) expr.expression->accept(*this);
+    if (expr.elseBlock) expr.elseBlock->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(TryStmt& stmt) {
+    if (stmt.tryBlock) stmt.tryBlock->accept(*this);
+    if (stmt.catchBlock) stmt.catchBlock->accept(*this);
+    if (stmt.finallyBlock) stmt.finallyBlock->accept(*this);
+}
+
 void Optimizer::visit(InterpolatedStringExpr& expr) {
     for (auto& part : expr.parts) {
         if (part.isExpression && part.expression) {

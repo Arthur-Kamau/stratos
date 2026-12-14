@@ -22,6 +22,10 @@ Interpreter::Interpreter(const std::string& root) : projectRoot(root) {
     globalEnv = std::make_shared<Environment>();
     currentEnv = globalEnv;
 
+    // `nil` and `null` are the absent value (same as None)
+    globalEnv->define("nil", RuntimeValue());
+    globalEnv->define("null", RuntimeValue());
+
     // Note: Prelude functions (print, println, etc.) are available without 'use'
     // All other modules including 'maps' require explicit 'use' statement
 
@@ -194,88 +198,60 @@ void Interpreter::checkDebugBreak(const std::string& file, int line) {
 
 // --- Expression Visitors ---
 
+static std::any runtimeValueToAny(const RuntimeValue& v);
+
 void Interpreter::visit(BinaryExpr& expr) {
-    // Special handling for assignment (=, +=, -=)
-    if (expr.op.type == TokenType::EQUAL || expr.op.type == TokenType::PLUS_EQUAL ||
-        expr.op.type == TokenType::MINUS_EQUAL) {
-
-        // Evaluate the right side (the value being assigned)
-        expr.right->accept(*this);
-        RuntimeValue value = lastValue;
-
-        // Check if left side is member access (this.field)
-        if (auto* dotExpr = dynamic_cast<BinaryExpr*>(expr.left.get())) {
-            if (dotExpr->op.type == TokenType::DOT) {
-                dotExpr->left->accept(*this);
-                RuntimeValue target = lastValue;
-
-                if (target.type == "object") {
-                    auto instance = target.asObject();
-                    if (auto* rightVar = dynamic_cast<VariableExpr*>(dotExpr->right.get())) {
-                        std::string fieldName = rightVar->name.lexeme;
-
-                        if (expr.op.type == TokenType::EQUAL) {
-                            instance->fields[fieldName] = value;
-                        } else if (expr.op.type == TokenType::PLUS_EQUAL) {
-                            // Defensive check: ensure field exists before accessing
-                            if (!instance->fields.count(fieldName)) {
-                                error("Undefined field: " + instance->className + "::" + fieldName);
-                                return;
-                            }
-                            auto& field = instance->fields[fieldName];
-                            if (field.type == "int" && value.type == "int") {
-                                field = RuntimeValue(std::any(field.asInt() + value.asInt()), "int");
-                            } else if (field.type == "double" && value.type == "double") {
-                                field = RuntimeValue(std::any(field.asDouble() + value.asDouble()), "double");
-                            }
-                        } else if (expr.op.type == TokenType::MINUS_EQUAL) {
-                            // Defensive check: ensure field exists before accessing
-                            if (!instance->fields.count(fieldName)) {
-                                error("Undefined field: " + instance->className + "::" + fieldName);
-                                return;
-                            }
-                            auto& field = instance->fields[fieldName];
-                            if (field.type == "int" && value.type == "int") {
-                                field = RuntimeValue(std::any(field.asInt() - value.asInt()), "int");
-                            } else if (field.type == "double" && value.type == "double") {
-                                field = RuntimeValue(std::any(field.asDouble() - value.asDouble()), "double");
-                            }
-                        }
-
-                        lastValue = value;
-                        return;
-                    }
-                }
+    // Assignment and compound assignment. `a op= b` computes `a op b` with the same
+    // rules as the binary operator, then stores the result in a. `i++` / `i--` arrive
+    // here with the literal 1 as right operand.
+    TokenType baseOp = TokenType::ERROR;
+    switch (expr.op.type) {
+        case TokenType::PLUS_EQUAL: case TokenType::PLUS_PLUS: baseOp = TokenType::PLUS; break;
+        case TokenType::MINUS_EQUAL: case TokenType::MINUS_MINUS: baseOp = TokenType::MINUS; break;
+        case TokenType::STAR_EQUAL: baseOp = TokenType::STAR; break;
+        case TokenType::SLASH_EQUAL: baseOp = TokenType::SLASH; break;
+        case TokenType::PERCENT_EQUAL: baseOp = TokenType::PERCENT; break;
+        default: break;
+    }
+    if (expr.op.type == TokenType::EQUAL || baseOp != TokenType::ERROR) {
+        // For a[i], evaluate the container and the index once, so `a[next()] += 1`
+        // calls next() once.
+        if (auto* indexExpr = dynamic_cast<IndexExpr*>(expr.left.get())) {
+            indexExpr->object->accept(*this);
+            RuntimeValue container = lastValue;
+            indexExpr->index->accept(*this);
+            RuntimeValue index = lastValue;
+            RuntimeValue value;
+            if (baseOp == TokenType::ERROR) {
+                expr.right->accept(*this);
+                value = lastValue;
+            } else {
+                indexInto(container, index);
+                RuntimeValue current = lastValue;
+                expr.right->accept(*this);
+                value = applyBinaryOperator(baseOp, current, lastValue);
             }
-        }
-
-        // Simple variable assignment
-        if (auto* varExpr = dynamic_cast<VariableExpr*>(expr.left.get())) {
-            std::string varName = varExpr->name.lexeme;
-
-            if (expr.op.type == TokenType::EQUAL) {
-                currentEnv->assign(varName, value);
-            } else if (expr.op.type == TokenType::PLUS_EQUAL) {
-                RuntimeValue current = currentEnv->get(varName);
-                if (current.type == "int" && value.type == "int") {
-                    value = RuntimeValue(std::any(current.asInt() + value.asInt()), "int");
-                } else if (current.type == "double" && value.type == "double") {
-                    value = RuntimeValue(std::any(current.asDouble() + value.asDouble()), "double");
-                }
-                currentEnv->assign(varName, value);
-            } else if (expr.op.type == TokenType::MINUS_EQUAL) {
-                RuntimeValue current = currentEnv->get(varName);
-                if (current.type == "int" && value.type == "int") {
-                    value = RuntimeValue(std::any(current.asInt() - value.asInt()), "int");
-                } else if (current.type == "double" && value.type == "double") {
-                    value = RuntimeValue(std::any(current.asDouble() - value.asDouble()), "double");
-                }
-                currentEnv->assign(varName, value);
-            }
-
+            storeElement(container, index, value);
+            // Arrays and maps are values: write the updated container back to where it lives.
+            // Class instances are shared, so the field update above is already visible.
+            if (container.type != "object") assignTo(indexExpr->object.get(), container);
             lastValue = value;
             return;
         }
+
+        RuntimeValue value;
+        if (baseOp == TokenType::ERROR) {
+            expr.right->accept(*this);
+            value = lastValue;
+        } else {
+            expr.left->accept(*this);
+            RuntimeValue current = lastValue;
+            expr.right->accept(*this);
+            value = applyBinaryOperator(baseOp, current, lastValue);
+        }
+        assignTo(expr.left.get(), value);
+        lastValue = value;
+        return;
     }
 
     // Special handling for DOT operator - don't evaluate right side as a variable
@@ -371,6 +347,65 @@ void Interpreter::visit(BinaryExpr& expr) {
         return;
     }
 
+    // Pipe: `x |> f` is f(x), and `x |> f(a, b)` is f(x, a, b).
+    if (expr.op.type == TokenType::PIPE) {
+        expr.left->accept(*this);
+        std::vector<RuntimeValue> args{lastValue};
+
+        Expr* target = expr.right.get();
+        if (auto* call = dynamic_cast<CallExpr*>(target)) {
+            for (auto& argument : call->arguments) {
+                argument->accept(*this);
+                args.push_back(lastValue);
+            }
+            target = call->callee.get();
+        }
+
+        if (auto* name = dynamic_cast<VariableExpr*>(target)) {
+            // A variable holding a function value shadows a declared function of that name
+            RuntimeValue held;
+            bool isVariable = false;
+            try {
+                held = currentEnv->get(name->name.lexeme);
+                isVariable = true;
+            } catch (const std::runtime_error&) {
+            }
+            lastValue = (isVariable && held.type == "function")
+                ? executeCallback(held, args)
+                : callFunction(name->name.lexeme, args);
+            return;
+        }
+
+        if (auto* dot = dynamic_cast<BinaryExpr*>(target); dot && dot->op.type == TokenType::DOT) {
+            auto* moduleName = dynamic_cast<VariableExpr*>(dot->left.get());
+            auto* functionName = dynamic_cast<VariableExpr*>(dot->right.get());
+            if (moduleName && functionName) {
+                auto module = moduleFunctions.find(moduleName->name.lexeme);
+                if (module != moduleFunctions.end()) {
+                    auto declared = module->second.find(functionName->name.lexeme);
+                    if (declared != module->second.end() && declared->second.get().body) {
+                        lastValue = callModuleFunction(module->first, declared->first, args, &declared->second.get());
+                        return;
+                    }
+                    if (NativeRegistry::getInstance().isNative(module->first, functionName->name.lexeme)) {
+                        lastValue = evaluateNativeCall(module->first, functionName->name.lexeme, args);
+                        return;
+                    }
+                    error("Undefined function: " + module->first + "." + functionName->name.lexeme);
+                }
+            }
+        }
+
+        // Anything else must evaluate to a function value, e.g. `x |> makeAdder(2)` is
+        // not that (it is makeAdder(x, 2)); `x |> (fn(v: int) int => v + 1)` is.
+        target->accept(*this);
+        if (lastValue.type != "function") {
+            error("Right side of '|>' must be a function or a call, got " + lastValue.type);
+        }
+        lastValue = executeCallback(lastValue, args);
+        return;
+    }
+
     // Regular binary operators - evaluate both sides
    // std::cerr << "[DEBUG] BinaryExpr: operator type=" << static_cast<int>(expr.op.type) << std::endl;
    // std::cerr << "[DEBUG] Evaluating left side..." << std::endl;
@@ -383,8 +418,112 @@ void Interpreter::visit(BinaryExpr& expr) {
     RuntimeValue right = lastValue;
    // std::cerr << "[DEBUG] Right side evaluated, type=" << right.type << std::endl;
 
-  //  std::cerr << "[DEBUG] Entering switch statement..." << std::endl;
-    switch (expr.op.type) {
+    lastValue = applyBinaryOperator(expr.op.type, left, right);
+}
+
+// Stores `value` in an assignable expression: a variable, a field (a.b) or an element (a[i]).
+void Interpreter::assignTo(Expr* target, const RuntimeValue& value) {
+    if (auto* varExpr = dynamic_cast<VariableExpr*>(target)) {
+        currentEnv->assign(varExpr->name.lexeme, value);
+        return;
+    }
+    if (auto* dotExpr = dynamic_cast<BinaryExpr*>(target)) {
+        auto* field = dynamic_cast<VariableExpr*>(dotExpr->right.get());
+        if (dotExpr->op.type == TokenType::DOT && field) {
+            dotExpr->left->accept(*this);
+            RuntimeValue owner = lastValue;
+            if (owner.type != "object") {
+                error("Cannot assign to field '" + field->name.lexeme + "' of a value of type " + owner.type);
+            }
+            owner.asObject()->fields[field->name.lexeme] = value;
+            return;
+        }
+    }
+    if (auto* indexExpr = dynamic_cast<IndexExpr*>(target)) {
+        indexExpr->object->accept(*this);
+        RuntimeValue container = lastValue;
+        indexExpr->index->accept(*this);
+        RuntimeValue index = lastValue;
+        storeElement(container, index, value);
+        if (container.type != "object") assignTo(indexExpr->object.get(), container);
+        return;
+    }
+    error("Invalid assignment target");
+}
+
+// Sets container[index] = value in place. `container` is a copy of the array or map
+// (they have value semantics); the caller writes it back.
+void Interpreter::storeElement(RuntimeValue& container, const RuntimeValue& index, const RuntimeValue& value) {
+    auto* anyPtr = std::get_if<std::any>(&container.value);
+    if (anyPtr && container.type.starts_with("array")) {
+        if (index.type != "int") error("Array index must be an int, got " + index.type);
+        int idx = index.asInt();
+        auto checkBounds = [&](size_t size) {
+            if (idx < 0 || idx >= static_cast<int>(size)) {
+                error("Array index out of bounds: " + std::to_string(idx));
+            }
+        };
+        auto mismatch = [&](const std::string& element) {
+            error("Cannot store a value of type " + value.type + " in an array of " + element);
+        };
+        if (auto* ints = std::any_cast<std::vector<int>>(anyPtr)) {
+            checkBounds(ints->size());
+            if (value.type != "int") mismatch("int");
+            (*ints)[idx] = value.asInt();
+            return;
+        }
+        if (auto* doubles = std::any_cast<std::vector<double>>(anyPtr)) {
+            checkBounds(doubles->size());
+            if (value.type == "int") (*doubles)[idx] = value.asInt();
+            else if (value.type == "double") (*doubles)[idx] = value.asDouble();
+            else mismatch("double");
+            return;
+        }
+        if (auto* strings = std::any_cast<std::vector<std::string>>(anyPtr)) {
+            checkBounds(strings->size());
+            if (value.type != "string") mismatch("string");
+            (*strings)[idx] = value.asString();
+            return;
+        }
+        if (auto* bools = std::any_cast<std::vector<bool>>(anyPtr)) {
+            checkBounds(bools->size());
+            if (value.type != "bool") mismatch("bool");
+            (*bools)[idx] = value.asBool();
+            return;
+        }
+        if (auto* values = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) {
+            checkBounds(values->size());
+            (*values)[idx] = value;
+            return;
+        }
+    }
+    if (anyPtr && container.type.starts_with("map")) {
+        if (index.type != "string") error("Map key must be a string, got " + index.type);
+        std::string key = index.asString();
+        if (auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr)) {
+            if (value.type != "string") error("Cannot store a value of type " + value.type + " in a map of string");
+            (*stringMap)[key] = value.asString();
+            return;
+        }
+        if (auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
+            (*anyMap)[key] = runtimeValueToAny(value);
+            return;
+        }
+    }
+    error("Cannot assign to an element of type: " + container.type);
+}
+
+// Evaluates `left op right` for the arithmetic, comparison, bitwise and range operators.
+// Sets and returns lastValue.
+RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, RuntimeValue right) {
+    // Mixed int/double operands: promote the int so `5 + 2.5`, `n < 2.5` etc. work
+    if (left.type == "int" && right.type == "double" && std::holds_alternative<int>(left.value)) {
+        left = RuntimeValue(static_cast<double>(std::get<int>(left.value)));
+    } else if (left.type == "double" && right.type == "int" && std::holds_alternative<int>(right.value)) {
+        right = RuntimeValue(static_cast<double>(std::get<int>(right.value)));
+    }
+
+    switch (op) {
         case TokenType::PLUS:
             if (left.type == "double" && right.type == "double") {
                 lastValue = RuntimeValue(std::any(left.asDouble() + right.asDouble()), "double");
@@ -553,16 +692,17 @@ void Interpreter::visit(BinaryExpr& expr) {
             break;
 
         case TokenType::DOT_DOT:
+        case TokenType::DOT_DOT_EQUAL:
             if (left.type == "int" && right.type == "int") {
                 int start = left.asInt();
-                int end = right.asInt();
+                // a..b is [a, b); a..=b is [a, b]
+                long long end = static_cast<long long>(right.asInt()) + (op == TokenType::DOT_DOT_EQUAL ? 1 : 0);
                 std::vector<int> range;
-                // Generate range [start, end)
-                if (start <= end) {
+                if (start < end) {
                     // Reserve to avoid reallocations
-                    range.reserve(end - start);
-                    for (int i = start; i < end; ++i) {
-                        range.push_back(i);
+                    range.reserve(static_cast<size_t>(end - start));
+                    for (long long i = start; i < end; ++i) {
+                        range.push_back(static_cast<int>(i));
                     }
                 }
                 lastValue = RuntimeValue(std::any(range), "array<int>");
@@ -574,6 +714,7 @@ void Interpreter::visit(BinaryExpr& expr) {
         default:
             error("Unsupported binary operator");
     }
+    return lastValue;
 }
 
 void Interpreter::visit(UnaryExpr& expr) {
@@ -610,10 +751,16 @@ void Interpreter::visit(UnaryExpr& expr) {
 void Interpreter::visit(LiteralExpr& expr) {
     switch (expr.type) {
         case TokenType::NUMBER:
-            if (expr.value.find('.') != std::string::npos) {
-                lastValue = RuntimeValue(std::any(std::stod(expr.value)), "double");
-            } else {
-                lastValue = RuntimeValue(std::any(std::stoi(expr.value, nullptr, 0)), "int");
+            try {
+                if (isFloatLiteral(expr.value)) {
+                    lastValue = RuntimeValue(std::any(parseFloatLiteral(expr.value)), "double");
+                } else {
+                    lastValue = RuntimeValue(std::any(parseIntLiteral(expr.value)), "int");
+                }
+            } catch (const std::out_of_range&) {
+                error("Number literal out of range: " + expr.value);
+            } catch (const std::invalid_argument&) {
+                error("Invalid number literal: " + expr.value);
             }
             break;
 
@@ -652,12 +799,109 @@ void Interpreter::visit(VariableExpr& expr) {
 }
 
 void Interpreter::visit(CallExpr& expr) {
+    // Built-in constructors Some(v), Ok(v), Err(e), unless the program defines its own
+    if (auto* ctor = dynamic_cast<VariableExpr*>(expr.callee.get())) {
+        const std::string& n = ctor->name.lexeme;
+        if ((n == "Some" || n == "Ok" || n == "Err") && !functions.count(n) && !classes.count(n)) {
+            if (expr.arguments.size() > 1 || (n != "Ok" && expr.arguments.empty())) {
+                error(n + "() takes exactly one argument");
+            }
+            RuntimeValue payload;
+            if (!expr.arguments.empty()) {
+                expr.arguments[0]->accept(*this);
+                payload = lastValue;
+            }
+            lastValue = n == "Some" ? makeOptional(true, payload) : makeResult(n == "Ok", payload);
+            return;
+        }
+    }
+
+    // Parser-generated intrinsics
+    if (auto* intrinsic = dynamic_cast<VariableExpr*>(expr.callee.get())) {
+        const std::string& iname = intrinsic->name.lexeme;
+        if (iname == "__if_expr" && expr.arguments.size() == 3) {
+            // `if (c) a else b` and `c ? a : b`: only the selected branch is evaluated
+            expr.arguments[0]->accept(*this);
+            bool cond = isTruthy(lastValue);
+            expr.arguments[cond ? 1 : 2]->accept(*this);
+            return;
+        }
+        if (iname == "__throw" && expr.arguments.size() == 1) {
+            expr.arguments[0]->accept(*this);
+            throw ThrowException(lastValue);
+        }
+        if (iname == "__go" && expr.arguments.size() == 1) {
+            expr.arguments[0]->accept(*this);
+            if (lastValue.type != "function") {
+                error("'go' requires a function call or function value");
+            }
+            spawnGoroutine(lastValue);
+            lastValue = RuntimeValue();
+            return;
+        }
+        // Built-in Error("message") when no user/module class named Error is loaded
+        if (iname == "Error" && !classes.count("Error") && !functions.count("Error")) {
+            RuntimeValue message(std::string(""));
+            if (!expr.arguments.empty()) {
+                expr.arguments[0]->accept(*this);
+                message = lastValue;
+            }
+            auto errorObj = std::make_shared<ClassInstance>();
+            errorObj->className = "Error";
+            errorObj->fields["message"] = message;
+            lastValue = RuntimeValue(errorObj);
+            return;
+        }
+    }
+
+    // Enum variant constructor: Color.Custom(1, 2, 3)
+    if (auto* binExpr = dynamic_cast<BinaryExpr*>(expr.callee.get())) {
+        if (binExpr->op.type == TokenType::DOT && !enumVariants.empty()) {
+            auto* leftVar = dynamic_cast<VariableExpr*>(binExpr->left.get());
+            auto* rightVar = dynamic_cast<VariableExpr*>(binExpr->right.get());
+            if (leftVar && rightVar) {
+                auto it = enumVariants.find(leftVar->name.lexeme + "." + rightVar->name.lexeme);
+                if (it != enumVariants.end()) {
+                    const EnumVariant& variant = it->second;
+                    if (expr.arguments.size() != variant.fieldNames.size()) {
+                        error(it->first + " expects " + std::to_string(variant.fieldNames.size()) +
+                              " argument(s), got " + std::to_string(expr.arguments.size()));
+                    }
+                    auto instance = std::make_shared<ClassInstance>();
+                    instance->className = it->first;
+                    for (size_t i = 0; i < expr.arguments.size(); ++i) {
+                        expr.arguments[i]->accept(*this);
+                        instance->fields[variant.fieldNames[i]] = lastValue;
+                    }
+                    lastValue = RuntimeValue(instance);
+                    return;
+                }
+            }
+        }
+    }
+
     // Check if this is a dot call (module.function() or object.method())
     if (auto* binExpr = dynamic_cast<BinaryExpr*>(expr.callee.get())) {
         if (binExpr->op.type == TokenType::DOT) {
             // Evaluate the left side
-            binExpr->left->accept(*this);
-            RuntimeValue leftValue = lastValue;
+            RuntimeValue leftValue;
+            bool isStaticType = false;
+            if (auto* staticVar = dynamic_cast<VariableExpr*>(binExpr->left.get())) {
+                // Result.ok(...) / Result.err(...) / Optional.some(...) / Optional.none():
+                // `Result` and `Optional` are type names, not variables (handled further down)
+                const std::string& n = staticVar->name.lexeme;
+                if (n == "Result" || n == "Optional") {
+                    try {
+                        currentEnv->get(n);
+                    } catch (const std::runtime_error&) {
+                        isStaticType = true;
+                    }
+                }
+            }
+            if (!isStaticType) {
+                binExpr->left->accept(*this);
+                leftValue = lastValue;
+            }
 
             if (auto* rightVar = dynamic_cast<VariableExpr*>(binExpr->right.get())) {
                 std::string methodName = rightVar->name.lexeme;
@@ -681,6 +925,96 @@ void Interpreter::visit(CallExpr& expr) {
                 // Handle array method calls (array.length(), array.first(), etc.)
                 if (leftValue.type.starts_with("array")) {
                     if (auto* anyPtr = std::get_if<std::any>(&leftValue.value)) {
+                        // Arrays are values: a mutating method works on leftValue, so the result
+                        // has to be written back to the variable or field it was read from.
+                        auto storeBack = [&]() {
+                            if (auto* target = dynamic_cast<VariableExpr*>(binExpr->left.get())) {
+                                try {
+                                    currentEnv->assign(target->name.lexeme, leftValue);
+                                } catch (const std::runtime_error&) {
+                                    // not an assignable name (e.g. a temporary); nothing to update
+                                }
+                            } else if (auto* field = dynamic_cast<BinaryExpr*>(binExpr->left.get())) {
+                                auto* fieldName = dynamic_cast<VariableExpr*>(field->right.get());
+                                if (field->op.type == TokenType::DOT && fieldName &&
+                                    dynamic_cast<VariableExpr*>(field->left.get())) {
+                                    field->left->accept(*this);
+                                    if (auto* obj = std::get_if<std::shared_ptr<ClassInstance>>(&lastValue.value)) {
+                                        if (*obj) (*obj)->fields[fieldName->name.lexeme] = leftValue;
+                                    }
+                                }
+                            }
+                        };
+
+                        // Methods shared by int, double and string arrays
+                        auto typedArrayMethod = [&](auto* vec) -> bool {
+                            using Elem = typename std::remove_reference_t<decltype(*vec)>::value_type;
+                            auto fromValue = [&](const RuntimeValue& v) -> Elem {
+                                if constexpr (std::is_same_v<Elem, int>) {
+                                    return v.asInt();
+                                } else if constexpr (std::is_same_v<Elem, double>) {
+                                    if (std::holds_alternative<int>(v.value)) return static_cast<double>(std::get<int>(v.value));
+                                    return v.asDouble();
+                                } else {
+                                    return v.asString();
+                                }
+                            };
+                            if (methodName == "filter") {
+                                if (args.empty()) error("filter requires a callback");
+                                std::remove_reference_t<decltype(*vec)> kept;
+                                for (const auto& item : *vec) {
+                                    std::vector<RuntimeValue> cbArgs = {RuntimeValue(item)};
+                                    RuntimeValue keep = executeCallback(args[0], cbArgs);
+                                    if (!std::holds_alternative<bool>(keep.value)) {
+                                        error("filter callback must return a bool, got " + keep.type);
+                                    }
+                                    if (keep.asBool()) kept.push_back(item);
+                                }
+                                lastValue = RuntimeValue(std::any(kept), leftValue.type);
+                                return true;
+                            }
+                            if (methodName == "reduce") {
+                                // reduce(callback, initial): callback receives (accumulator, item)
+                                if (args.size() < 2) error("reduce requires a callback and an initial value");
+                                RuntimeValue acc = args[1];
+                                for (const auto& item : *vec) {
+                                    std::vector<RuntimeValue> cbArgs = {acc, RuntimeValue(item)};
+                                    acc = executeCallback(args[0], cbArgs);
+                                }
+                                lastValue = acc;
+                                return true;
+                            }
+                            if (methodName == "pop") {
+                                if (vec->empty()) error("pop() called on an empty array");
+                                Elem last = vec->back();
+                                vec->pop_back();
+                                storeBack();
+                                lastValue = RuntimeValue(last);
+                                return true;
+                            }
+                            if (methodName == "push" || methodName == "add") {
+                                if (args.empty()) error(methodName + "() requires a value argument");
+                                vec->push_back(fromValue(args[0]));
+                                storeBack();
+                                lastValue = RuntimeValue(std::any(), "void");
+                                return true;
+                            }
+                            if (methodName == "clear") {
+                                vec->clear();
+                                storeBack();
+                                lastValue = RuntimeValue(std::any(), "void");
+                                return true;
+                            }
+                            return false;
+                        };
+                        if (auto* ints = std::any_cast<std::vector<int>>(anyPtr)) {
+                            if (typedArrayMethod(ints)) return;
+                        } else if (auto* strs = std::any_cast<std::vector<std::string>>(anyPtr)) {
+                            if (typedArrayMethod(strs)) return;
+                        } else if (auto* dbls = std::any_cast<std::vector<double>>(anyPtr)) {
+                            if (typedArrayMethod(dbls)) return;
+                        }
+
                         if (leftValue.type == "array<string>") {
                             try {
                                 auto& vec = std::any_cast<std::vector<std::string>&>(*anyPtr);
@@ -1446,6 +1780,32 @@ void Interpreter::visit(CallExpr& expr) {
                                     }
                                 }
                             }
+                            // Queue is empty: let running goroutines finish, then look once more.
+                            // (Goroutines are joined rather than raced; the interpreter state is shared.)
+                            if (!goroutines.empty() && std::this_thread::get_id() == mainThreadId) {
+                                // Wait for them to run to completion. (joinAllGoroutines() is the
+                                // shutdown path: it makes goroutines that have not started yet exit.)
+                                while (!goroutines.empty()) {
+                                    std::vector<std::thread> pending;
+                                    pending.swap(goroutines);
+                                    for (auto& t : pending) {
+                                        if (t.joinable()) t.join();
+                                    }
+                                }
+                                if (instance->fields.find("__queue") != instance->fields.end()) {
+                                    auto& queueVal2 = instance->fields["__queue"];
+                                    if (auto* anyPtr2 = std::get_if<std::any>(&queueVal2.value)) {
+                                        auto queue2 = std::any_cast<std::vector<RuntimeValue>>(*anyPtr2);
+                                        if (!queue2.empty()) {
+                                            RuntimeValue value2 = queue2.front();
+                                            queue2.erase(queue2.begin());
+                                            instance->fields["__queue"] = RuntimeValue(std::any(queue2), "array<any>");
+                                            lastValue = value2;
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
                             // Return empty/default value if queue is empty
                             lastValue = RuntimeValue();
                             return;
@@ -1838,6 +2198,8 @@ void Interpreter::visit(CallExpr& expr) {
 
                                         // Execute method body
                                         RuntimeValue result;
+                                        size_t deferBase = deferredStatements.size();
+                                        auto frameEnv = currentEnv;
                                         try {
                                             if (funcDecl->body) {
                                                 for (const auto& stmt : *funcDecl->body) {
@@ -1850,6 +2212,7 @@ void Interpreter::visit(CallExpr& expr) {
                                         } catch (ReturnException& ret) {
                                             result = ret.value;
                                         }
+                                        runDeferred(deferBase, frameEnv);
 
                                         exitScope();
 
@@ -1941,6 +2304,14 @@ void Interpreter::visit(CallExpr& expr) {
                     std::string typeName = leftVar->name.lexeme;
 
                     // Result type static methods
+                    if (typeName == "Result" && (methodName == "ok" || methodName == "err")) {
+                        // Result.ok(v) / Result.err(e): same values as Ok(v) / Err(e)
+                        RuntimeValue payload = !args.empty() ? args[0]
+                            : methodName == "ok" ? RuntimeValue(std::any(), "any")
+                                                 : RuntimeValue(std::string("Unknown error"));
+                        lastValue = makeResult(methodName == "ok", payload);
+                        return;
+                    }
                     if (typeName == "Result") {
                         if (methodName == "err") {
                             // Result.err(message) - create error result
@@ -2103,6 +2474,73 @@ void Interpreter::visit(CallExpr& expr) {
     }
 }
 
+// Text form of a value for println and string interpolation. Arrays print as [1, 2, 3]
+// and maps as {key: value}; strings nested inside a collection are quoted.
+static RuntimeValue anyToRuntimeValue(const std::any& v);
+static std::string displayString(const RuntimeValue& v, bool nested = false) {
+    if (auto* s = std::get_if<std::string>(&v.value)) return nested ? "\"" + *s + "\"" : *s;
+    if (auto* i = std::get_if<int>(&v.value)) return std::to_string(*i);
+    if (auto* d = std::get_if<double>(&v.value)) return std::to_string(*d);
+    if (auto* b = std::get_if<bool>(&v.value)) return *b ? "true" : "false";
+    if (auto* c = std::get_if<char>(&v.value)) return std::string(1, *c);
+    if (auto* o = std::get_if<std::shared_ptr<ClassInstance>>(&v.value)) {
+        return *o ? "[" + (*o)->className + "]" : "[object]";
+    }
+    if (auto* a = std::get_if<std::any>(&v.value)) {
+        auto joinVector = [](const auto& vec, auto&& show) {
+            std::string out = "[";
+            bool first = true;
+            for (const auto& item : vec) {
+                if (!first) out += ", ";
+                out += show(item);
+                first = false;
+            }
+            return out + "]";
+        };
+        if (auto* ints = std::any_cast<std::vector<int>>(a)) return joinVector(*ints, [](int x) { return std::to_string(x); });
+        if (auto* dbls = std::any_cast<std::vector<double>>(a)) return joinVector(*dbls, [](double x) { return std::to_string(x); });
+        if (auto* strs = std::any_cast<std::vector<std::string>>(a)) return joinVector(*strs, [](const std::string& x) { return "\"" + x + "\""; });
+        if (auto* vals = std::any_cast<std::vector<RuntimeValue>>(a)) return joinVector(*vals, [](const RuntimeValue& x) { return displayString(x, true); });
+        if (auto* anys = std::any_cast<std::vector<std::any>>(a)) return joinVector(*anys, [](const std::any& x) { return displayString(anyToRuntimeValue(x), true); });
+        auto joinMap = [](const auto& m, auto&& show) {
+            // unordered_map has no stable order; sort keys so output is deterministic
+            std::vector<std::string> keys;
+            for (const auto& entry : m) keys.push_back(entry.first);
+            std::sort(keys.begin(), keys.end());
+            std::string out = "{";
+            bool first = true;
+            for (const auto& key : keys) {
+                if (!first) out += ", ";
+                out += "\"" + key + "\": " + show(m.at(key));
+                first = false;
+            }
+            return out + "}";
+        };
+        if (auto* m = std::any_cast<std::unordered_map<std::string, std::any>>(a)) return joinMap(*m, [](const std::any& x) { return displayString(anyToRuntimeValue(x), true); });
+        if (auto* m = std::any_cast<std::unordered_map<std::string, std::string>>(a)) return joinMap(*m, [](const std::string& x) { return "\"" + x + "\""; });
+    }
+    return "[" + v.type + "]";
+}
+
+// Converts a value stored untyped (map literal entries) back into a RuntimeValue.
+static RuntimeValue anyToRuntimeValue(const std::any& v) {
+    if (!v.has_value()) return RuntimeValue();
+    if (v.type() == typeid(int)) return RuntimeValue(std::any_cast<int>(v));
+    if (v.type() == typeid(double)) return RuntimeValue(std::any_cast<double>(v));
+    if (v.type() == typeid(std::string)) return RuntimeValue(std::any_cast<std::string>(v));
+    if (v.type() == typeid(char)) return RuntimeValue(std::any_cast<char>(v));
+    if (v.type() == typeid(bool)) return RuntimeValue(std::any_cast<bool>(v));
+    if (v.type() == typeid(std::shared_ptr<ClassInstance>)) return RuntimeValue(std::any_cast<std::shared_ptr<ClassInstance>>(v));
+    if (v.type() == typeid(std::vector<int>)) return RuntimeValue(v, "array<int>");
+    if (v.type() == typeid(std::vector<std::string>)) return RuntimeValue(v, "array<string>");
+    if (v.type() == typeid(std::vector<double>)) return RuntimeValue(v, "array<double>");
+    if (v.type() == typeid(std::vector<RuntimeValue>)) return RuntimeValue(v, "array<any>");
+    if (v.type() == typeid(std::unordered_map<std::string, std::any>)) return RuntimeValue(v, "map<string,any>");
+    if (v.type() == typeid(std::unordered_map<std::string, std::string>)) return RuntimeValue(v, "map<string,string>");
+    if (v.type() == typeid(std::shared_ptr<Interpreter::Closure>)) return RuntimeValue(v, "function");
+    return RuntimeValue(v, "any");
+}
+
 void Interpreter::visit(IndexExpr& expr) {
     // Evaluate the object being indexed
     expr.object->accept(*this);
@@ -2111,6 +2549,23 @@ void Interpreter::visit(IndexExpr& expr) {
     // Evaluate the index
     expr.index->accept(*this);
     RuntimeValue indexValue = lastValue;
+
+    indexInto(arrayValue, indexValue);
+}
+
+// Reads container[index] into lastValue.
+void Interpreter::indexInto(RuntimeValue arrayValue, RuntimeValue indexValue) {
+    // s[i] on a string is the character at byte offset i
+    if (arrayValue.type == "string" && std::holds_alternative<std::string>(arrayValue.value)) {
+        if (indexValue.type != "int") error("String index must be an int, got " + indexValue.type);
+        const std::string& text = std::get<std::string>(arrayValue.value);
+        int idx = indexValue.asInt();
+        if (idx < 0 || idx >= static_cast<int>(text.size())) {
+            error("String index out of bounds: " + std::to_string(idx));
+        }
+        lastValue = RuntimeValue(text[idx]);
+        return;
+    }
 
     // Check if this is an array type
     if (arrayValue.type.starts_with("array")) {
@@ -2145,7 +2600,32 @@ void Interpreter::visit(IndexExpr& expr) {
                     error("Internal error: Failed to cast int array value");
                 }
             }
-            // Add more array types here as needed
+            // Other element types
+            auto checkBounds = [&](size_t size) {
+                if (idx < 0 || idx >= static_cast<int>(size)) {
+                    error("Array index out of bounds: " + std::to_string(idx));
+                }
+            };
+            if (auto* doubles = std::any_cast<std::vector<double>>(anyPtr)) {
+                checkBounds(doubles->size());
+                lastValue = RuntimeValue((*doubles)[idx]);
+                return;
+            }
+            if (auto* values = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) {
+                checkBounds(values->size());
+                lastValue = (*values)[idx];
+                return;
+            }
+            if (auto* bools = std::any_cast<std::vector<bool>>(anyPtr)) {
+                checkBounds(bools->size());
+                lastValue = RuntimeValue(static_cast<bool>((*bools)[idx]));
+                return;
+            }
+            if (auto* bytes = std::any_cast<std::vector<uint8_t>>(anyPtr)) {
+                checkBounds(bytes->size());
+                lastValue = RuntimeValue(static_cast<int>((*bytes)[idx]));
+                return;
+            }
         }
     }
 
@@ -2173,7 +2653,12 @@ void Interpreter::visit(IndexExpr& expr) {
                     error("Internal error: Failed to cast map value");
                 }
             }
-            // Add more map types here as needed
+            // Map literals ({"alice": 1}) hold values of any type
+            if (auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
+                auto it = anyMap->find(key);
+                lastValue = it != anyMap->end() ? anyToRuntimeValue(it->second) : RuntimeValue();
+                return;
+            }
         }
     }
 
@@ -2284,9 +2769,39 @@ void Interpreter::visit(CastExpr& expr) {
                 break;
             }
             // Add other types as needed
-            default:
-                error("Unsupported target type for cast: " + expr.typeToken.lexeme);
+            default: {
+                const std::string& target = expr.typeToken.lexeme;
+                if (target == "float" || target == "f32" || target == "f64") {
+                    // `float` is the documented spelling of the floating-point type; same runtime type as double
+                    if (sourceValue.type == "double") lastValue = sourceValue;
+                    else if (sourceValue.type == "int") lastValue = RuntimeValue(static_cast<double>(sourceValue.asInt()));
+                    else if (sourceValue.type == "bool") lastValue = RuntimeValue(sourceValue.asBool() ? 1.0 : 0.0);
+                    else if (sourceValue.type == "char") lastValue = RuntimeValue(static_cast<double>(sourceValue.asChar()));
+                    else if (sourceValue.type == "string") {
+                        try {
+                            lastValue = RuntimeValue(std::stod(sourceValue.asString()));
+                        } catch (...) {
+                            error("Cannot cast string '" + sourceValue.asString() + "' to " + target + ".");
+                        }
+                    } else {
+                        error("Cannot cast " + sourceValue.type + " to " + target + ".");
+                    }
+                } else if (target == "i8" || target == "i16" || target == "i32" || target == "i64" ||
+                           target == "u8" || target == "u16" || target == "u32" || target == "u64" ||
+                           target == "usize" || target == "isize") {
+                    // Sized integers share the interpreter's int representation
+                    if (sourceValue.type == "int") lastValue = sourceValue;
+                    else if (sourceValue.type == "double") lastValue = RuntimeValue(static_cast<int>(sourceValue.asDouble()));
+                    else if (sourceValue.type == "bool") lastValue = RuntimeValue(static_cast<int>(sourceValue.asBool()));
+                    else if (sourceValue.type == "char") lastValue = RuntimeValue(static_cast<int>(sourceValue.asChar()));
+                    else error("Cannot cast " + sourceValue.type + " to " + target + ".");
+                } else if (target == "any") {
+                    lastValue = sourceValue;
+                } else {
+                    error("Unsupported target type for cast: " + expr.typeToken.lexeme);
+                }
                 break;
+            }
         }
     } catch (const std::runtime_error&) {
         if (expr.isSafe) {
@@ -2299,28 +2814,24 @@ void Interpreter::visit(CastExpr& expr) {
     }
 }
 
+// Unwraps a RuntimeValue for storage in a map<string, any>.
+static std::any runtimeValueToAny(const RuntimeValue& v) {
+    if (std::holds_alternative<int>(v.value)) return std::get<int>(v.value);
+    if (std::holds_alternative<double>(v.value)) return std::get<double>(v.value);
+    if (std::holds_alternative<std::string>(v.value)) return std::get<std::string>(v.value);
+    if (std::holds_alternative<char>(v.value)) return std::get<char>(v.value);
+    if (std::holds_alternative<bool>(v.value)) return std::get<bool>(v.value);
+    if (std::holds_alternative<std::shared_ptr<ClassInstance>>(v.value)) return std::get<std::shared_ptr<ClassInstance>>(v.value);
+    if (std::holds_alternative<std::any>(v.value)) return std::get<std::any>(v.value);
+    return std::any();
+}
+
 void Interpreter::visit(MapLiteralExpr& expr) {
     std::unordered_map<std::string, std::any> mapData;
     for (const auto& pair : expr.entries) {
         pair.second->accept(*this);
 
-        // Unwrap RuntimeValue to std::any
-        std::any anyValue;
-        if (std::holds_alternative<int>(lastValue.value)) {
-            anyValue = std::get<int>(lastValue.value);
-        } else if (std::holds_alternative<double>(lastValue.value)) {
-            anyValue = std::get<double>(lastValue.value);
-        } else if (std::holds_alternative<std::string>(lastValue.value)) {
-            anyValue = std::get<std::string>(lastValue.value);
-        } else if (std::holds_alternative<char>(lastValue.value)) {
-            anyValue = std::get<char>(lastValue.value);
-        } else if (std::holds_alternative<bool>(lastValue.value)) {
-            anyValue = std::get<bool>(lastValue.value);
-        } else if (std::holds_alternative<std::shared_ptr<ClassInstance>>(lastValue.value)) {
-            anyValue = std::get<std::shared_ptr<ClassInstance>>(lastValue.value);
-        } else if (std::holds_alternative<std::any>(lastValue.value)) {
-            anyValue = std::get<std::any>(lastValue.value);
-        }
+        std::any anyValue = runtimeValueToAny(lastValue);
 
         mapData[pair.first] = anyValue;
     }
@@ -2436,6 +2947,255 @@ void Interpreter::visit(StructInitExpr& expr) {
     lastValue = RuntimeValue(instance);
 }
 
+bool Interpreter::valuesEqual(const RuntimeValue& a, const RuntimeValue& b) {
+    if (auto* ai = std::get_if<int>(&a.value)) {
+        if (auto* bi = std::get_if<int>(&b.value)) return *ai == *bi;
+        if (auto* bd = std::get_if<double>(&b.value)) return static_cast<double>(*ai) == *bd;
+        return false;
+    }
+    if (auto* ad = std::get_if<double>(&a.value)) {
+        if (auto* bd = std::get_if<double>(&b.value)) return *ad == *bd;
+        if (auto* bi = std::get_if<int>(&b.value)) return *ad == static_cast<double>(*bi);
+        return false;
+    }
+    if (auto* as = std::get_if<std::string>(&a.value)) {
+        if (auto* bs = std::get_if<std::string>(&b.value)) return *as == *bs;
+        if (auto* bc = std::get_if<char>(&b.value)) return as->size() == 1 && (*as)[0] == *bc;
+        return false;
+    }
+    if (auto* ac = std::get_if<char>(&a.value)) {
+        if (auto* bc = std::get_if<char>(&b.value)) return *ac == *bc;
+        if (auto* bs = std::get_if<std::string>(&b.value)) return bs->size() == 1 && (*bs)[0] == *ac;
+        return false;
+    }
+    if (auto* ab = std::get_if<bool>(&a.value)) {
+        if (auto* bb = std::get_if<bool>(&b.value)) return *ab == *bb;
+        return false;
+    }
+    if (auto* ao = std::get_if<std::shared_ptr<ClassInstance>>(&a.value)) {
+        if (auto* bo = std::get_if<std::shared_ptr<ClassInstance>>(&b.value)) return *ao == *bo;
+        return false;
+    }
+    return false;
+}
+
+// One `when` case condition against the subject:
+//   value           equality with the subject (or truthiness when there is no subject)
+//   in low..high    low <= subject <= high (both ends included), or membership in an array
+//   is Type         runtime type test
+RuntimeValue Interpreter::makeOptional(bool hasValue, const RuntimeValue& value) {
+    auto optional = std::make_shared<ClassInstance>();
+    optional->className = "Optional";
+    optional->fields["hasValue"] = RuntimeValue(hasValue);
+    optional->fields["value"] = hasValue ? value : RuntimeValue(std::any(), "any");
+    return RuntimeValue(optional);
+}
+
+// Ok(v) / Err(e). An Err keeps the value it was given in "errorValue" (what an Err(e)
+// pattern binds) and also exposes it as an Error object in "error", so result.error.message
+// works whether the payload was a string or an Error.
+RuntimeValue Interpreter::makeResult(bool isOk, const RuntimeValue& payload) {
+    auto result = std::make_shared<ClassInstance>();
+    result->className = "Result";
+    result->fields["isOk"] = RuntimeValue(isOk);
+    result->fields["value"] = isOk ? payload : RuntimeValue(std::any(), "any");
+    std::shared_ptr<ClassInstance> errorObj;
+    if (!isOk && payload.type == "object" && payload.asObject()->className == "Error") {
+        errorObj = payload.asObject();
+    } else {
+        errorObj = std::make_shared<ClassInstance>();
+        errorObj->className = "Error";
+        errorObj->fields["message"] = (!isOk && payload.type == "string") ? payload : RuntimeValue(std::string(""));
+    }
+    result->fields["error"] = RuntimeValue(errorObj);
+    if (!isOk) result->fields["errorValue"] = payload;
+    return RuntimeValue(result);
+}
+
+// None is either the void value (the `None` literal) or an Optional without a value.
+bool Interpreter::isNoneValue(const RuntimeValue& value) {
+    if (value.type == "void") return true;
+    if (value.type != "object") return false;
+    auto instance = value.asObject();
+    if (!instance || instance->className.rfind("Optional", 0) != 0) return false;
+    auto it = instance->fields.find("hasValue");
+    return it != instance->fields.end() && it->second.type == "bool" && !it->second.asBool();
+}
+
+bool Interpreter::matchPattern(Expr* pattern, const RuntimeValue& subject, bool allowBareName,
+                               PatternBindings& bindings, bool& matched) {
+    // `None ->` matches the None literal and an empty Optional alike
+    if (auto* literal = dynamic_cast<LiteralExpr*>(pattern)) {
+        if (literal->type != TokenType::NONE) return false;
+        matched = isNoneValue(subject);
+        return true;
+    }
+    // In a guarded case, a name that is not a variable names the subject: `n if n > 3 ->`
+    if (auto* name = dynamic_cast<VariableExpr*>(pattern)) {
+        if (!allowBareName) return false;
+        if (name->name.lexeme != "_") {
+            try {
+                currentEnv->get(name->name.lexeme);
+                return false; // an existing variable: compare by value as usual
+            } catch (const std::runtime_error&) {
+            }
+            bindings.emplace_back(name->name.lexeme, subject);
+        }
+        matched = true;
+        return true;
+    }
+
+    auto* call = dynamic_cast<CallExpr*>(pattern);
+    if (!call) return false;
+
+    // What the pattern destructures: the payload values, in declaration order
+    std::vector<RuntimeValue> payload;
+    bool fits = false;
+    std::shared_ptr<ClassInstance> instance = subject.type == "object" ? subject.asObject() : nullptr;
+    auto field = [&](const std::string& name) {
+        auto it = instance->fields.find(name);
+        return it != instance->fields.end() ? it->second : RuntimeValue();
+    };
+
+    if (auto* callee = dynamic_cast<VariableExpr*>(call->callee.get())) {
+        const std::string& n = callee->name.lexeme;
+        if (n != "Some" && n != "Ok" && n != "Err") return false;
+        if (functions.count(n)) return false; // user-defined function of that name
+        if (instance && n == "Some" && instance->className.rfind("Optional", 0) == 0) {
+            fits = field("hasValue").type == "bool" && field("hasValue").asBool();
+            payload.push_back(field("value"));
+        } else if (instance && n != "Some" &&
+                   (instance->className == "Result" || instance->className == "io::Result")) {
+            bool isOk = field("isOk").type == "bool" && field("isOk").asBool();
+            fits = (n == "Ok") == isOk;
+            if (n == "Ok") payload.push_back(field("value"));
+            else payload.push_back(instance->fields.count("errorValue") ? field("errorValue") : field("error"));
+        }
+    } else if (auto* dot = dynamic_cast<BinaryExpr*>(call->callee.get())) {
+        auto* owner = dynamic_cast<VariableExpr*>(dot->left.get());
+        auto* variantName = dynamic_cast<VariableExpr*>(dot->right.get());
+        if (dot->op.type != TokenType::DOT || !owner || !variantName) return false;
+        auto variant = enumVariants.find(owner->name.lexeme + "." + variantName->name.lexeme);
+        if (variant == enumVariants.end()) return false;
+        if (call->arguments.size() != variant->second.fieldNames.size()) {
+            error(variant->first + " has " + std::to_string(variant->second.fieldNames.size()) +
+                  " field(s), but the pattern lists " + std::to_string(call->arguments.size()));
+        }
+        fits = instance && instance->className == variant->first;
+        if (fits) for (const auto& fieldName : variant->second.fieldNames) payload.push_back(field(fieldName));
+    } else {
+        return false;
+    }
+
+    matched = false;
+    if (!fits) return true;
+    if (call->arguments.size() > payload.size()) {
+        error("Pattern lists more values than there are to destructure");
+    }
+    for (size_t i = 0; i < call->arguments.size(); ++i) {
+        Expr* arg = call->arguments[i].get();
+        if (auto* name = dynamic_cast<VariableExpr*>(arg)) {
+            if (name->name.lexeme != "_") bindings.emplace_back(name->name.lexeme, payload[i]);
+            continue;
+        }
+        bool nestedMatched = false;
+        if (matchPattern(arg, payload[i], false, bindings, nestedMatched)) {
+            if (!nestedMatched) return true;
+            continue;
+        }
+        arg->accept(*this); // a literal or expression the payload must equal
+        if (!valuesEqual(payload[i], lastValue)) return true;
+    }
+    matched = true;
+    return true;
+}
+
+bool Interpreter::whenConditionMatches(Expr* condExpr, const RuntimeValue& subject, bool hasSubject) {
+
+    if (auto* unary = dynamic_cast<UnaryExpr*>(condExpr)) {
+        if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "is") {
+            auto* typeExpr = dynamic_cast<VariableExpr*>(unary->right.get());
+            if (!typeExpr || !hasSubject) return false;
+            std::string typeName = typeExpr->name.lexeme;
+            size_t generic = typeName.find('<');
+            std::string baseName = generic == std::string::npos ? typeName : typeName.substr(0, generic);
+            size_t dot = baseName.rfind('.');
+            std::string shortName = dot == std::string::npos ? baseName : baseName.substr(dot + 1);
+
+            if (baseName == "any") return true;
+            if (baseName == "int" || baseName == "i8" || baseName == "i16" || baseName == "i32" || baseName == "i64" ||
+                baseName == "u8" || baseName == "u16" || baseName == "u32" || baseName == "u64" ||
+                baseName == "usize" || baseName == "isize") return subject.type == "int";
+            if (baseName == "float" || baseName == "double" || baseName == "f32" || baseName == "f64") return subject.type == "double";
+            if (baseName == "string") return subject.type == "string";
+            if (baseName == "bool") return subject.type == "bool";
+            if (baseName == "char") return subject.type == "char";
+            if (baseName == "array" || baseName == "Array") return subject.type.starts_with("array");
+            if (baseName == "map" || baseName == "Map") return subject.type.starts_with("map");
+            if (baseName == "void" || baseName == "nil" || baseName == "null" || baseName == "None") return subject.type == "void";
+            if (baseName == "Function" || baseName == "function") return subject.type == "function";
+            if (auto* objPtr = std::get_if<std::shared_ptr<ClassInstance>>(&subject.value)) {
+                if (!*objPtr) return false;
+                const std::string& cls = (*objPtr)->className;
+                if (cls == baseName || cls == shortName) return true;
+                // Enum variant with payload: class name is "Enum.Variant"; `is Enum` matches too
+                if (cls.rfind(baseName + ".", 0) == 0) return true;
+                // Walk declared superclasses
+                std::string current = cls;
+                for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
+                    const std::string& parent = classes[current].superclassName;
+                    if (parent.empty()) break;
+                    if (parent == baseName || parent == shortName) return true;
+                    current = parent;
+                }
+            }
+            return false;
+        }
+        if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "in") {
+            if (!hasSubject) return false;
+            // Range: compare against the bounds without materialising the range
+            if (auto* rangeExpr = dynamic_cast<BinaryExpr*>(unary->right.get())) {
+                if (rangeExpr->op.type == TokenType::DOT_DOT || rangeExpr->op.type == TokenType::DOT_DOT_EQUAL) {
+                    bool inclusive = rangeExpr->op.type == TokenType::DOT_DOT_EQUAL;
+                    rangeExpr->left->accept(*this);
+                    RuntimeValue low = lastValue;
+                    rangeExpr->right->accept(*this);
+                    RuntimeValue high = lastValue;
+                    auto numeric = [](const RuntimeValue& v, double& out) {
+                        if (auto* i = std::get_if<int>(&v.value)) { out = *i; return true; }
+                        if (auto* d = std::get_if<double>(&v.value)) { out = *d; return true; }
+                        if (auto* c = std::get_if<char>(&v.value)) { out = *c; return true; }
+                        return false;
+                    };
+                    double s, l, h;
+                    if (!numeric(subject, s) || !numeric(low, l) || !numeric(high, h)) return false;
+                    return s >= l && (inclusive ? s <= h : s < h);
+                }
+            }
+            // Collection membership
+            unary->right->accept(*this);
+            RuntimeValue collection = lastValue;
+            if (auto* anyPtr = std::get_if<std::any>(&collection.value)) {
+                if (auto* ints = std::any_cast<std::vector<int>>(anyPtr)) {
+                    for (int v : *ints) if (valuesEqual(subject, RuntimeValue(v))) return true;
+                } else if (auto* strs = std::any_cast<std::vector<std::string>>(anyPtr)) {
+                    for (const auto& v : *strs) if (valuesEqual(subject, RuntimeValue(v))) return true;
+                } else if (auto* doubles = std::any_cast<std::vector<double>>(anyPtr)) {
+                    for (double v : *doubles) if (valuesEqual(subject, RuntimeValue(v))) return true;
+                } else if (auto* values = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) {
+                    for (const auto& v : *values) if (valuesEqual(subject, v)) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    condExpr->accept(*this);
+    RuntimeValue condValue = lastValue;
+    if (hasSubject) return valuesEqual(subject, condValue);
+    return isTruthy(condValue);
+}
+
 void Interpreter::visit(WhenExpr& expr) {
     RuntimeValue subjectValue;
     bool hasSubject = false;
@@ -2451,34 +3211,44 @@ void Interpreter::visit(WhenExpr& expr) {
         if (kase.isElse) continue;
 
         bool matchFound = false;
-        
+        PatternBindings bindings;
+
         // Logical OR between multiple conditions in a single case (value1, value2 -> ...)
         for (const auto& condExpr : kase.conditions) {
-            condExpr->accept(*this);
-            RuntimeValue condValue = lastValue;
-            
-            if (hasSubject) {
-                // Equality check
-                if (subjectValue.type == condValue.type) {
-                    if (subjectValue.type == "int") matchFound = (subjectValue.asInt() == condValue.asInt());
-                    else if (subjectValue.type == "double") matchFound = (subjectValue.asDouble() == condValue.asDouble());
-                    else if (subjectValue.type == "string") matchFound = (subjectValue.asString() == condValue.asString());
-                    else if (subjectValue.type == "bool") matchFound = (subjectValue.asBool() == condValue.asBool());
-                }
+            bindings.clear();
+            bool matched = false;
+            if (hasSubject && matchPattern(condExpr.get(), subjectValue, kase.guard != nullptr, bindings, matched)) {
+                matchFound = matched;
             } else {
-                // Truthiness check
-                matchFound = isTruthy(condValue);
+                matchFound = whenConditionMatches(condExpr.get(), subjectValue, hasSubject);
             }
 
             if (matchFound) break; // Found a matching condition for this case
         }
 
         if (matchFound) {
-            if (kase.body) {
-                kase.body->accept(*this);
-            } else {
-                lastValue = RuntimeValue();
+            // Names bound by the pattern are visible in the guard and the body only
+            enterScope();
+            bool guardFailed = false;
+            try {
+                for (const auto& [name, value] : bindings) currentEnv->define(name, value);
+                if (kase.guard) {
+                    kase.guard->accept(*this);
+                    guardFailed = !isTruthy(lastValue);
+                }
+                if (!guardFailed) {
+                    if (kase.body) {
+                        kase.body->accept(*this);
+                    } else {
+                        lastValue = RuntimeValue();
+                    }
+                }
+            } catch (...) {
+                exitScope();
+                throw;
             }
+            exitScope();
+            if (guardFailed) continue; // try the next case
             return; // Exit after executing the first matching case
         }
     }
@@ -2527,7 +3297,7 @@ void Interpreter::visit(InterpolatedStringExpr& expr) {
                     result += "[object]";
                 }
             } else {
-                result += "[" + lastValue.type + "]";
+                result += displayString(lastValue);
             }
         } else {
             // Literal string part
@@ -2625,6 +3395,7 @@ void Interpreter::visit(ClassDecl& stmt) {
     cls.name = stmt.name.lexeme;
     cls.moduleName = currentModuleName;  // Track which module this class belongs to
     cls.methods = std::ref(stmt.methods);  // Safe reference instead of raw pointer
+    if (stmt.superclass) cls.superclassName = stmt.superclass->name.lexeme;
     classes[stmt.name.lexeme] = cls;
 }
 
@@ -2633,6 +3404,17 @@ void Interpreter::visit(EnumDecl& stmt) {
     // Each enum value is stored as EnumName.VALUE = integer index
     for (size_t i = 0; i < stmt.values.size(); ++i) {
         std::string fullName = stmt.name.lexeme + "." + stmt.values[i].lexeme;
+        if (stmt.hasPayload(i)) {
+            // Variant with payload, e.g. Custom(r: int, g: int, b: int): constructed by
+            // calling Color.Custom(1, 2, 3) (see visit(CallExpr))
+            EnumVariant variant;
+            variant.enumName = stmt.name.lexeme;
+            variant.variantName = stmt.values[i].lexeme;
+            variant.ordinal = static_cast<int>(i);
+            for (const auto& field : stmt.payloads[i]) variant.fieldNames.push_back(field.name.lexeme);
+            enumVariants[fullName] = variant;
+            continue;
+        }
         // Store the enum value as an integer (its index)
         RuntimeValue value(std::any(static_cast<int>(i)), "int");
         currentEnv->define(fullName, value);
@@ -2669,6 +3451,11 @@ void Interpreter::visit(UseStmt& stmt) {
     if (moduleName.starts_with("std/")) {
         searchName = moduleName.substr(4); // strip "std/"
         registerName = searchName;
+    }
+    // Nested paths (`use net.http;` -> "net/http") are bound under their last segment
+    {
+        size_t lastSlash = registerName.rfind('/');
+        if (lastSlash != std::string::npos) registerName = registerName.substr(lastSlash + 1);
     }
 
     // First, register the module as a module object in the environment
@@ -2707,15 +3494,19 @@ void Interpreter::visit(UseStmt& stmt) {
     searchPaths.push_back("std/" + searchName);
     searchPaths.push_back("std/encoding/" + searchName);
     searchPaths.push_back("std/net/" + searchName);
+    searchPaths.push_back("std/db/" + searchName);
     searchPaths.push_back("../std/" + searchName);
     searchPaths.push_back("../std/encoding/" + searchName);
     searchPaths.push_back("../std/net/" + searchName);
+    searchPaths.push_back("../std/db/" + searchName);
     searchPaths.push_back("../../std/" + searchName);
     searchPaths.push_back("../../std/encoding/" + searchName);
     searchPaths.push_back("../../std/net/" + searchName);
+    searchPaths.push_back("../../std/db/" + searchName);
     searchPaths.push_back("../../../std/" + searchName);
     searchPaths.push_back("../../../std/encoding/" + searchName);
     searchPaths.push_back("../../../std/net/" + searchName);
+    searchPaths.push_back("../../../std/db/" + searchName);
 
     // Try each search path until we find the module
     for (const auto& modulePath : searchPaths) {
@@ -2785,11 +3576,17 @@ void Interpreter::visit(UseStmt& stmt) {
 }
 
 void Interpreter::visit(BlockStmt& stmt) {
+    auto savedEnv = currentEnv;
     enterScope();
-    for (const auto& s : stmt.statements) {
-        if (s) s->accept(*this);
+    try {
+        for (const auto& s : stmt.statements) {
+            if (s) s->accept(*this);
+        }
+    } catch (...) {
+        currentEnv = savedEnv;
+        throw;
     }
-    exitScope();
+    currentEnv = savedEnv;
 }
 
 void Interpreter::visit(ExpressionStmt& stmt) {
@@ -2988,7 +3785,34 @@ void Interpreter::visit(ForStmt& stmt) {
                     exitScope();
                 }
             } catch (const std::bad_any_cast&) {
-                error("Unsupported array type in for loop: " + iterableValue.type);
+                // Any other element representation (nested arrays, doubles, bools, mixed
+                // values): materialise the elements and iterate over them.
+                std::vector<RuntimeValue> elements;
+                if (auto* values = std::any_cast<std::vector<RuntimeValue>>(&anyValue)) {
+                    elements = *values;
+                } else if (auto* doubles = std::any_cast<std::vector<double>>(&anyValue)) {
+                    for (double d : *doubles) elements.push_back(RuntimeValue(d));
+                } else if (auto* bools = std::any_cast<std::vector<bool>>(&anyValue)) {
+                    for (bool b : *bools) elements.push_back(RuntimeValue(b));
+                } else if (auto* anys = std::any_cast<std::vector<std::any>>(&anyValue)) {
+                    for (const auto& a : *anys) elements.push_back(anyToRuntimeValue(a));
+                } else {
+                    error("Unsupported array type in for loop: " + iterableValue.type);
+                }
+                for (const auto& element : elements) {
+                    enterScope();
+                    currentEnv->define(stmt.variable.lexeme, element);
+                    try {
+                        stmt.body->accept(*this);
+                    } catch (BreakException&) {
+                        exitScope();
+                        break;
+                    } catch (ContinueException&) {
+                        exitScope();
+                        continue;
+                    }
+                    exitScope();
+                }
             }
         }
     }
@@ -3079,15 +3903,8 @@ void Interpreter::visit(ReturnStmt& stmt) {
         value = RuntimeValue(std::any(), "void");
     }
 
-    // Execute deferred statements in LIFO order (Go-style defer)
-    while (!deferredStatements.empty()) {
-        Stmt* deferred = deferredStatements.back();
-        deferredStatements.pop_back();
-        if (deferred) {
-            deferred->accept(*this);
-        }
-    }
-
+    // Deferred statements run when the enclosing function exits (see runDeferred),
+    // whether it leaves through `return` or by reaching the end of its body.
     throw ReturnException(value);
 }
 
@@ -3107,10 +3924,192 @@ void Interpreter::visit(DeferStmt& stmt) {
     }
 }
 
+// Runs the statements deferred since `base` in LIFO order, in the environment of
+// the function that registered them.
+void Interpreter::runDeferred(size_t base, std::shared_ptr<Environment> frameEnv) {
+    while (deferredStatements.size() > base) {
+        Stmt* deferred = deferredStatements.back();
+        deferredStatements.pop_back();
+        if (!deferred) continue;
+        auto saved = currentEnv;
+        RuntimeValue savedLast = lastValue;
+        currentEnv = frameEnv;
+        try {
+            deferred->accept(*this);
+        } catch (...) {
+            currentEnv = saved;
+            deferredStatements.resize(base);
+            throw;
+        }
+        currentEnv = saved;
+        lastValue = savedLast;
+    }
+}
+
+// Builds the object bound by `catch (e)` for a runtime error raised by the interpreter.
+static RuntimeValue makeErrorObject(std::string message) {
+    const std::string prefix = "Runtime error: ";
+    while (message.rfind(prefix, 0) == 0) message = message.substr(prefix.size());
+    auto errorObj = std::make_shared<ClassInstance>();
+    errorObj->className = "Error";
+    errorObj->fields["message"] = RuntimeValue(message);
+    return RuntimeValue(errorObj);
+}
+
+void Interpreter::visit(TryStmt& stmt) {
+    auto savedEnv = currentEnv;
+    std::string savedModule = currentExecutingModule;
+    size_t deferBase = deferredStatements.size();
+
+    auto unwind = [&]() {
+        // Leave the scopes entered inside the try block and run what they deferred
+        runDeferred(deferBase, savedEnv);
+        currentEnv = savedEnv;
+        currentExecutingModule = savedModule;
+    };
+    auto runFinally = [&]() {
+        if (stmt.finallyBlock) {
+            RuntimeValue savedLast = lastValue;
+            stmt.finallyBlock->accept(*this);
+            lastValue = savedLast;
+        }
+    };
+    auto runCatch = [&](const RuntimeValue& caught) {
+        unwind();
+        if (!stmt.catchBlock) return;
+        enterScope();
+        if (!stmt.catchVar.lexeme.empty()) {
+            currentEnv->define(stmt.catchVar.lexeme, caught);
+        }
+        try {
+            stmt.catchBlock->accept(*this);
+        } catch (...) {
+            currentEnv = savedEnv;
+            runFinally();
+            throw;
+        }
+        currentEnv = savedEnv;
+    };
+
+    try {
+        stmt.tryBlock->accept(*this);
+    } catch (ReturnException&) {
+        // Control flow, not an error: run finally and keep unwinding
+        currentEnv = savedEnv;
+        runFinally();
+        throw;
+    } catch (BreakException&) {
+        currentEnv = savedEnv;
+        runFinally();
+        throw;
+    } catch (ContinueException&) {
+        currentEnv = savedEnv;
+        runFinally();
+        throw;
+    } catch (ThrowException& thrown) {
+        if (!stmt.hasCatch) { unwind(); runFinally(); throw; }
+        RuntimeValue caught = thrown.value;
+        runCatch(caught);
+        runFinally();
+        return;
+    } catch (std::exception& e) {
+        if (!stmt.hasCatch) { unwind(); runFinally(); throw; }
+        runCatch(makeErrorObject(e.what()));
+        runFinally();
+        return;
+    }
+    runFinally();
+}
+
+void Interpreter::visit(ExpectExpr& expr) {
+    auto savedEnv = currentEnv;
+    std::string savedModule = currentExecutingModule;
+    size_t deferBase = deferredStatements.size();
+
+    bool failed = false;
+    RuntimeValue value;
+    try {
+        expr.expression->accept(*this);
+        value = lastValue;
+    } catch (ReturnException&) {
+        throw;
+    } catch (BreakException&) {
+        throw;
+    } catch (ContinueException&) {
+        throw;
+    } catch (std::exception&) {
+        // A thrown value or runtime error while evaluating the operand counts as failure
+        runDeferred(deferBase, savedEnv);
+        currentEnv = savedEnv;
+        currentExecutingModule = savedModule;
+        failed = true;
+    }
+
+    if (!failed) {
+        if (value.type == "void") {
+            failed = true; // None / no value
+        } else if (value.type == "object") {
+            auto* objPtr = std::get_if<std::shared_ptr<ClassInstance>>(&value.value);
+            if (!objPtr || !*objPtr) {
+                failed = true;
+            } else {
+                auto& fields = (*objPtr)->fields;
+                auto okIt = fields.find("isOk");
+                auto hasIt = fields.find("hasValue");
+                if (okIt != fields.end() && okIt->second.type == "bool") {
+                    // Result<T, E>
+                    if (okIt->second.asBool()) value = fields.count("value") ? fields["value"] : RuntimeValue();
+                    else failed = true;
+                } else if ((*objPtr)->className == "Optional" && hasIt != fields.end() && hasIt->second.type == "bool") {
+                    if (hasIt->second.asBool()) value = fields.count("value") ? fields["value"] : RuntimeValue();
+                    else failed = true;
+                }
+            }
+        }
+    }
+
+    if (failed) {
+        // The else block normally leaves the function (return) or loop (break/continue).
+        // If it falls through, the expect expression has no value.
+        if (expr.elseBlock) expr.elseBlock->accept(*this);
+        lastValue = RuntimeValue();
+        return;
+    }
+    lastValue = value;
+}
+
 void Interpreter::visit(DestructuringDecl& stmt) {
     // Evaluate the initializer
     stmt.initializer->accept(*this);
     RuntimeValue value = lastValue;
+
+    // Object destructuring: val {name, age} = obj  (binds fields by name)
+    if (stmt.isObject) {
+        if (value.type == "object") {
+            auto instance = value.asObject();
+            for (const auto& name : stmt.names) {
+                auto it = instance->fields.find(name.lexeme);
+                if (it == instance->fields.end()) {
+                    error("Cannot destructure: '" + instance->className + "' has no field '" + name.lexeme + "'");
+                }
+                currentEnv->define(name.lexeme, it->second);
+            }
+            return;
+        }
+        if (value.type.starts_with("map")) {
+            if (auto* anyPtr = std::get_if<std::any>(&value.value)) {
+                if (auto* m = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
+                    for (const auto& name : stmt.names) {
+                        auto it = m->find(name.lexeme);
+                        if (it == m->end()) error("Cannot destructure: map has no key '" + name.lexeme + "'");
+                        currentEnv->define(name.lexeme, anyToRuntimeValue(it->second));
+                    }
+                    return;
+                }
+            }
+        }
+        error("Cannot destructure fields from type: " + value.type);
+    }
 
     // Handle array destructuring
     if (value.type.starts_with("array")) {
@@ -3190,7 +4189,7 @@ void Interpreter::visit(SelectStmt& stmt) {
             selectCase.channel->accept(*this);
             RuntimeValue channelValue = lastValue;
 
-            if (channelValue.type == "Channel" || channelValue.type.find("Channel") != std::string::npos) {
+            if (isChannelValue(channelValue)) {
                 auto channelObj = channelValue.asObject();
                 if (channelObj) {
                     // Check if channel has data (non-blocking)
@@ -3227,7 +4226,7 @@ void Interpreter::visit(SelectStmt& stmt) {
             selectCase.channel->accept(*this);
             RuntimeValue channelValue = lastValue;
 
-            if (channelValue.type == "Channel" || channelValue.type.find("Channel") != std::string::npos) {
+            if (isChannelValue(channelValue)) {
                 auto channelObj = channelValue.asObject();
                 if (channelObj) {
                     // Evaluate the value to send
@@ -3295,6 +4294,10 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
             anyValue = std::get<bool>(arg.value);
         } else if (std::holds_alternative<std::shared_ptr<ClassInstance>>(arg.value)) {
             anyValue = std::get<std::shared_ptr<ClassInstance>>(arg.value);
+        } else if (std::holds_alternative<std::any>(arg.value) && moduleName == "prelude" &&
+                   (arg.type.starts_with("array") || arg.type.starts_with("map"))) {
+            // print/println/printf show collections by content: [1, 2, 3], {"a": 1}
+            anyValue = displayString(arg);
         } else if (std::holds_alternative<std::any>(arg.value)) {
             // Handle arrays and maps (stored as std::any)
             anyValue = std::get<std::any>(arg.value);
@@ -3305,7 +4308,27 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
 
     // Call the native function
     auto nativeFunc = registry.getFunction(moduleName, functionName);
-    std::any result = nativeFunc(nativeArgs);
+
+    // Natives declared with `double` parameters accept ints (math.sqrt(16))
+    if (registry.hasSignature(moduleName, functionName)) {
+        auto sig = registry.getSignature(moduleName, functionName);
+        for (size_t i = 0; i < nativeArgs.size() && i < sig.paramTypes.size(); ++i) {
+            if (sig.paramTypes[i] == "double" && nativeArgs[i].type() == typeid(int)) {
+                nativeArgs[i] = static_cast<double>(std::any_cast<int>(nativeArgs[i]));
+            }
+        }
+    }
+
+    std::any result;
+    try {
+        result = nativeFunc(nativeArgs);
+    } catch (const std::bad_any_cast&) {
+        // A native received an argument of a type it does not handle. Report it as an
+        // ordinary runtime error instead of letting the process abort.
+        error("Type error calling " + moduleName + "." + functionName + "(): argument types do not match what the function accepts");
+    } catch (const std::out_of_range&) {
+        error("Wrong number of arguments calling " + moduleName + "." + functionName + "()");
+    }
 
     // Convert result back to RuntimeValue
     // Use FunctionSignature if available, otherwise infer from module
@@ -3362,6 +4385,14 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
         else if (result.type() == typeid(float)) resultType = "double";
     }
 
+    // Trust the value over the declaration for numbers: math.min(1, 2) yields an int even
+    // though std/math declares the function with double. Class instances are always objects.
+    if (result.has_value()) {
+        if (result.type() == typeid(std::shared_ptr<ClassInstance>)) resultType = "object";
+        if (result.type() == typeid(int) && (resultType == "double" || resultType == "float")) resultType = "int";
+        else if (result.type() == typeid(double) && (resultType == "int" || resultType == "float")) resultType = "double";
+    }
+
     return RuntimeValue(result, resultType);
 }
 
@@ -3396,6 +4427,8 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
 
         enterScope();
 
+        size_t deferBase = deferredStatements.size();
+        auto frameEnv = currentEnv;
         try {
             if (func.body && func.body->get()) {
                 for (const auto& stmt : *func.body->get()) {
@@ -3403,11 +4436,13 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
                 }
             }
         } catch (ReturnException& ret) {
+            runDeferred(deferBase, frameEnv);
             exitScope();
             if (debugEngine_ && debugEngine_->isEnabled()) debugEngine_->popFrame();
             Profiler::instance().exitFunction(name);
             return ret.value;
         }
+        runDeferred(deferBase, frameEnv);
 
         exitScope();
         if (debugEngine_ && debugEngine_->isEnabled()) debugEngine_->popFrame();
@@ -3444,6 +4479,8 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
     }
 
     RuntimeValue result;
+    size_t deferBase = deferredStatements.size();
+    auto frameEnv = currentEnv;
     try {
         if (func.body && func.body->get()) {
             for (const auto& stmt : *func.body->get()) {
@@ -3484,6 +4521,7 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
     } catch (ReturnException& ret) {
         result = ret.value;
     }
+    runDeferred(deferBase, frameEnv);
 
     exitScope();
     if (debugEngine_ && debugEngine_->isEnabled()) debugEngine_->popFrame();
@@ -3536,6 +4574,8 @@ RuntimeValue Interpreter::callModuleFunction(const std::string& moduleName,
 
     // Execute function body
     RuntimeValue result;
+    size_t deferBase = deferredStatements.size();
+    auto frameEnv = currentEnv;
     try {
         if (funcDecl->body && !funcDecl->body->empty()) {
             for (const auto& stmt : *funcDecl->body) {
@@ -3557,6 +4597,7 @@ RuntimeValue Interpreter::callModuleFunction(const std::string& moduleName,
     } catch (ReturnException& ret) {
         result = ret.value;
     }
+    runDeferred(deferBase, frameEnv);
 
     exitScope();
 
@@ -3646,6 +4687,8 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
         }
 
         // Execute constructor body
+        size_t deferBase = deferredStatements.size();
+        auto frameEnv = currentEnv;
         try {
             if (constructor->body) {
                 for (const auto& stmt : *constructor->body) {
@@ -3655,14 +4698,24 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
                 }
             }
         } catch (ReturnException& ret) {
+            runDeferred(deferBase, frameEnv);
             // Constructor shouldn't return, but handle it anyway
         }
+        runDeferred(deferBase, frameEnv);
 
         exitScope();
     }
 
     // Return the instance wrapped in a RuntimeValue
     return RuntimeValue(std::any(instance), "object");
+}
+
+bool Interpreter::isChannelValue(const RuntimeValue& value) {
+    if (value.type == "Channel" || value.type.find("Channel") != std::string::npos) return true;
+    if (auto* objPtr = std::get_if<std::shared_ptr<ClassInstance>>(&value.value)) {
+        return *objPtr && (*objPtr)->className == "Channel";
+    }
+    return false;
 }
 
 bool Interpreter::isTruthy(const RuntimeValue& value) {
@@ -3753,6 +4806,8 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
 
     // Execute body
     RuntimeValue result(std::any(), "void");
+    size_t deferBase = deferredStatements.size();
+    auto frameEnv = currentEnv;
     try {
         if (closure->body) {
             closure->body->accept(*this);
@@ -3760,6 +4815,7 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     } catch (ReturnException& ret) {
         result = ret.value;
     }
+    runDeferred(deferBase, frameEnv);
 
     // Exit parameter scope
     exitScope();
@@ -4033,15 +5089,19 @@ void Interpreter::spawnGoroutine(const RuntimeValue& closureValue) {
         enterScope();
 
         // Execute body
+        size_t deferBase = deferredStatements.size();
+        auto frameEnv = currentEnv;
         try {
             if (closure->body) {
                 closure->body->accept(*this);
             }
         } catch (ReturnException& ret) {
+            runDeferred(deferBase, frameEnv);
             // Ignore return value from goroutine
         } catch (std::exception& e) {
             std::cerr << "Error in goroutine: " << e.what() << std::endl;
         }
+        runDeferred(deferBase, frameEnv);
 
         // Exit parameter scope
         exitScope();

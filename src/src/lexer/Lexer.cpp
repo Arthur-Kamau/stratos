@@ -124,6 +124,7 @@ void Lexer::scanToken() {
         case '.': 
             if (match('.')) {
                 if (match('.')) addToken(TokenType::DOT_DOT_DOT);
+                else if (match('=')) addToken(TokenType::DOT_DOT_EQUAL);
                 else addToken(TokenType::DOT_DOT);
             }
             else addToken(TokenType::DOT); 
@@ -131,16 +132,19 @@ void Lexer::scanToken() {
         case '-': 
             if (match('=')) addToken(TokenType::MINUS_EQUAL);
             else if (match('>')) addToken(TokenType::ARROW);
+            else if (match('-')) addToken(TokenType::MINUS_MINUS);
             else addToken(TokenType::MINUS); 
             break;
         case '+': 
-            addToken(match('=') ? TokenType::PLUS_EQUAL : TokenType::PLUS); 
+            if (match('=')) addToken(TokenType::PLUS_EQUAL);
+            else if (match('+')) addToken(TokenType::PLUS_PLUS);
+            else addToken(TokenType::PLUS);
             break;
         case ';': addToken(TokenType::SEMICOLON); break;
         case '*':
             addToken(match('=') ? TokenType::STAR_EQUAL : TokenType::STAR);
             break;
-        case '%': addToken(TokenType::PERCENT); break;
+        case '%': addToken(match('=') ? TokenType::PERCENT_EQUAL : TokenType::PERCENT); break;
         case ':': 
             addToken(TokenType::COLON); 
             break;
@@ -220,7 +224,20 @@ void Lexer::string() {
     std::string value = "";
     bool hasInterpolation = false;
 
-    while (peek() != '"' && !isAtEnd()) {
+    // """...""" : same escapes and interpolation as a normal string, but it may span
+    // lines and contain unescaped double quotes. Ends at the next """.
+    bool triple = peek() == '"' && peekNext() == '"';
+    if (triple) {
+        advance();
+        advance();
+    }
+    auto atClosingQuote = [&]() {
+        if (peek() != '"') return false;
+        if (!triple) return true;
+        return current + 2 < source.length() && source[current + 1] == '"' && source[current + 2] == '"';
+    };
+
+    while (!atClosingQuote() && !isAtEnd()) {
         if (peek() == '\\') {
             // Handle escape sequence
             advance(); // consume backslash
@@ -252,9 +269,26 @@ void Lexer::string() {
                     // ${expression} - include everything until }
                     value += advance(); // Add the {
                     int braceCount = 1;
-                    while (braceCount > 0 && !isAtEnd() && peek() != '"') {
+                    while (braceCount > 0 && !isAtEnd()) {
+                        if (peek() == '"') {
+                            // A string literal nested inside the interpolated expression,
+                            // e.g. "count: ${store.get("count")}". Copy it through verbatim
+                            // (the expression is lexed again when the interpolation is parsed).
+                            value += advance();
+                            while (!isAtEnd() && peek() != '"') {
+                                if (peek() == '\\' && current + 1 < source.length()) {
+                                    value += advance();
+                                }
+                                if (peek() == '\n') { line++; column = 0; }
+                                value += advance();
+                            }
+                            if (isAtEnd()) break;
+                            value += advance(); // closing quote of the nested literal
+                            continue;
+                        }
                         if (peek() == '{') braceCount++;
                         if (peek() == '}') braceCount--;
+                        if (peek() == '\n') { line++; column = 0; }
                         value += advance();
                     }
                 } else {
@@ -281,6 +315,10 @@ void Lexer::string() {
     }
 
     advance(); // The closing "
+    if (triple) {
+        advance();
+        advance();
+    }
 
     if (hasInterpolation) {
         addToken(TokenType::INTERPOLATED_STRING, value, tokenStartColumn);
@@ -333,19 +371,45 @@ void Lexer::character() {
 
 void Lexer::number() {
     int tokenStartColumn = column - 1;
-    
-    // Check for hex literal
-    // We already consumed the first digit in scanToken
-    if (source[current - 1] == '0' && (peek() == 'x' || peek() == 'X')) {
-        advance(); // consume 'x'
-        
-        while (isHexDigit(peek())) advance();
+
+    // The first digit was consumed by scanToken. '_' may separate digits (1_000) but
+    // only between two digits, so `1_` and `1__0` stop the literal and fail to parse.
+    auto digits = [&](auto isDigitFn) {
+        while (isDigitFn(peek()) || (peek() == '_' && isDigitFn(peekNext()))) advance();
+    };
+    auto isBinDigit = [](char c) { return c == '0' || c == '1'; };
+    auto isOctDigit = [](char c) { return c >= '0' && c <= '7'; };
+    auto isHex = [this](char c) { return isHexDigit(c); };
+    auto isDec = [this](char c) { return isDigit(c); };
+
+    char first = source[current - 1];
+    char marker = peek();
+    if (first == '0' && (marker == 'x' || marker == 'X') && isHexDigit(peekNext())) {
+        advance();
+        digits(isHex);
+    } else if (first == '0' && (marker == 'b' || marker == 'B') && isBinDigit(peekNext())) {
+        advance();
+        digits(isBinDigit);
+    } else if (first == '0' && (marker == 'o' || marker == 'O') && isOctDigit(peekNext())) {
+        advance();
+        digits(isOctDigit);
     } else {
-        while (isDigit(peek())) advance();
+        digits(isDec);
 
         if (peek() == '.' && isDigit(peekNext())) {
             advance(); // Consume .
-            while (isDigit(peek())) advance();
+            digits(isDec);
+        }
+
+        // Exponent: 1e3, 1.5E-3. Only when digits follow, so `2.even()` style member
+        // access and identifiers starting with 'e' after a number are not swallowed.
+        if (peek() == 'e' || peek() == 'E') {
+            size_t look = current + 1;
+            if (look < source.length() && (source[look] == '+' || source[look] == '-')) look++;
+            if (look < source.length() && isDigit(source[look])) {
+                while (current < look) advance();
+                digits(isDec);
+            }
         }
     }
 

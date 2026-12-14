@@ -4,16 +4,25 @@ This document describes how to build the Stratos interpreter with native standar
 
 ## Prerequisites
 
-- CMake 3.20 or higher
 - C++20 compatible compiler (GCC 10+, Clang 12+, MSVC 2019+)
-- Make or Ninja build system
+- CMake 3.20 or higher (only for the CMake build; `build.sh` calls `g++` directly)
+- System libraries: OpenSSL (`libssl-dev`), PostgreSQL client (`libpq-dev`), MySQL client (`libmysqlclient-dev`), hiredis (`libhiredis-dev`), SDL2 (`libsdl2-dev`, `libsdl2-ttf-dev`, `libsdl2-image-dev`)
 
 ## Build Instructions
 
-### Using CMake (Recommended)
+### Using build.sh (Recommended)
 
 ```bash
-cd interpreter/C++/build
+cd src
+bash build.sh          # Linux; use `pwsh build.ps1` on Windows
+```
+
+This produces `src/build/stratos` and `src/build/libstratos_runtime.a`.
+
+### Using CMake
+
+```bash
+cd src/build
 cmake ..
 make -j$(nproc)
 ```
@@ -21,17 +30,17 @@ make -j$(nproc)
 Or with Ninja:
 
 ```bash
-cd interpreter/C++/build
+cd src/build
 cmake -G Ninja ..
 ninja
 ```
 
 ### Manual Build (for Development)
 
-If CMake is not available, you can build manually:
+If CMake is not available, you can build manually (this is a simplified outline; see `build.sh` for the full source list, include paths, and link flags):
 
 ```bash
-cd interpreter/C++
+cd src
 
 # Create build directory
 mkdir -p build
@@ -54,7 +63,7 @@ g++ -std=c++20 -I../include \
 ## Project Structure
 
 ```
-interpreter/C++/
+src/
 ├── include/stratos/          # Header files
 │   ├── NativeRegistry.h      # Native function registry
 │   ├── TypeSystem.h          # Generic type system
@@ -161,7 +170,7 @@ cd build
 ### Test with Standard Library Examples
 
 ```bash
-./stratos ../../../samples/stdlib_examples/01_basic_math.st
+./stratos run ../../examples/stdlib-examples/01_file_processor/
 ```
 
 ## Standard Library Modules
@@ -300,8 +309,8 @@ Output (.ll file)
 
 ## Resources
 
-- [Stratos Language Spec](../../design/language_spec.md)
-- [Standard Library Design](../../design/standard_library.md)
+- [Stratos Grammar](../docs/design/grammar.ebnf)
+- [Standard Library Design](../docs/design/standard-library.md)
 - [LLVM Documentation](https://llvm.org/docs/)
 - [C++20 Features](https://en.cppreference.com/w/cpp/20)
 

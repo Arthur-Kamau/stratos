@@ -1,3 +1,5 @@
+package main;
+
 // WebSocket Client - Interactive Mode
 // Can connect to a running server and send custom messages
 

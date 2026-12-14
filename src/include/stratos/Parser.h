@@ -15,10 +15,21 @@ public:
     std::vector<std::unique_ptr<Stmt>> parse();
     std::unique_ptr<Expr> parseExpression(); // Parse a single expression (for interpolation)
 
+    // True if any syntax error was reported. The returned AST is then incomplete
+    // (the offending statements are dropped) and must not be executed.
+    bool hadError() const { return errorFlag; }
+
 private:
     const std::vector<Token>& tokens;
     int current = 0;
     std::unique_ptr<DocComment> pendingDocComment;  // Track pending doc comment
+    bool errorFlag = false;
+    // Set while parsing the head of if/while/for/when/expect: '{' starts the body there,
+    // not a struct initializer.
+    bool noStructInit = false;
+    // Number of '>' still owed to an enclosing type-argument list after parseType()
+    // consumed a '>>' token.
+    int pendingTypeClose = 0;
 
     // Declarations
     std::unique_ptr<Stmt> declaration();
@@ -30,6 +41,7 @@ private:
     std::unique_ptr<Stmt> typeAliasDeclaration();
     std::unique_ptr<Stmt> packageDeclaration();
     std::unique_ptr<Stmt> useStatement();
+    std::unique_ptr<Stmt> tryStatement();
 
     // Statements
     std::unique_ptr<Stmt> statement();
@@ -63,6 +75,11 @@ private:
     std::unique_ptr<Expr> unary();
     std::unique_ptr<Expr> call(); // Updated
     std::unique_ptr<Expr> finishCall(std::unique_ptr<Expr> callee);
+    std::unique_ptr<Expr> finishStructInit(Token name);
+    std::unique_ptr<Expr> headExpression();
+    bool looksLikeStructInit();
+    bool isAssignmentTarget(Expr* expr);
+    bool structInitName(Expr* expr, Token* out);
     std::unique_ptr<Expr> primary();
     std::unique_ptr<Expr> cast(); // New: Parse cast expressions
     std::unique_ptr<Expr> whenExpression(); // New: Parse when expressions
@@ -80,6 +97,12 @@ private:
     Token peek();
     Token previous();
     Token consume(TokenType type, std::string message);
+    Token consumeMemberName(const std::string& message);
+    bool checkWord(const std::string& word);
+    TokenType peekTypeAt(int offset);
+    bool isTypeStart();
+    bool matchTypeClose();
+    void reportError(const class ParseError& error);
 
     // Documentation
     void consumeDocComment();

@@ -1,273 +1,149 @@
 #!/bin/bash
-# Stratos Comprehensive Test Runner
-# This script rebuilds the interpreter and runs all sample tests
+# Examples suite: runs every project under examples/ and checks it against the status
+# recorded for it in examples/SUITE.txt.
+#
+# examples/SUITE.txt has one line per project: <path under examples/> <status> [# note]
+#   pass    must exit 0 within the timeout
+#   fail    known to fail (the note says why); reported as "known". If it starts
+#           passing, the run fails until the line is changed to `pass`.
+#   gui     opens a window; skipped (needs a display)
+#   server  runs until stopped; skipped
+#   manual  needs setup the suite does not do (network, a compiled library); skipped
+# A project directory that is not listed fails the run, so new examples cannot be
+# forgotten. Projects run from a temporary copy, so they cannot dirty the repository.
+#
+# Usage: scripts/test-all.sh [options]
+#   --no-rebuild     do not run src/build.sh first (implied when STRATOS_BIN is set)
+#   -v, --verbose    print each project's output
+#   --test <name>    run one project
+#   --stop-on-fail   stop at the first unexpected result
+#   --timeout <s>    per-project limit in seconds (default 10)
+#   -h, --help
+#   STRATOS_BIN      binary to test (default: src/build/stratos)
+#
+# The language conformance suite is separate: scripts/test-lang.sh
 
-set -e  # Exit on first error (can be disabled for full test run)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EXAMPLES="$ROOT/examples"
+MANIFEST="$EXAMPLES/SUITE.txt"
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
-
-# Configuration
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"  # Go up one level since we're in scripts/
-
-# Support both old and new directory structures
-if [ -d "$PROJECT_ROOT/src/interpreter" ]; then
-    INTERPRETER_DIR="$PROJECT_ROOT/src/interpreter"
-elif [ -d "$PROJECT_ROOT/src/interpreter/cpp" ]; then
-    INTERPRETER_DIR="$PROJECT_ROOT/src/interpreter/cpp"
-else
-    INTERPRETER_DIR="$PROJECT_ROOT/interpreter/C++"
-fi
-
-BUILD_DIR="$INTERPRETER_DIR/build"
-
-# Support both old (samples) and new (examples) directory names
-if [ -d "$PROJECT_ROOT/examples" ]; then
-    SAMPLES_DIR="$PROJECT_ROOT/examples"
-else
-    SAMPLES_DIR="$PROJECT_ROOT/samples"
-fi
-
-STRATOS_BIN="$BUILD_DIR/stratos"
-
-# Test results
-TESTS_RUN=0
-TESTS_PASSED=0
-TESTS_FAILED=0
-FAILED_TESTS=()
-
-# Parse command line arguments
-REBUILD=true
-VERBOSE=false
-STOP_ON_FAIL=false
-RUN_SPECIFIC=""
+REBUILD=true; VERBOSE=false; STOP_ON_FAIL=false; ONLY=""; TIMEOUT=10
+[ -n "$STRATOS_BIN" ] && REBUILD=false
+BIN="${STRATOS_BIN:-$ROOT/src/build/stratos}"
 
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --no-rebuild)
-            REBUILD=false
-            shift
-            ;;
-        -v|--verbose)
-            VERBOSE=true
-            shift
-            ;;
-        --stop-on-fail)
-            STOP_ON_FAIL=true
-            shift
-            ;;
-        --test)
-            RUN_SPECIFIC="$2"
-            shift 2
-            ;;
-        -h|--help)
-            echo "Usage: $0 [OPTIONS]"
-            echo ""
-            echo "Options:"
-            echo "  --no-rebuild      Skip rebuilding the interpreter"
-            echo "  -v, --verbose     Show detailed output"
-            echo "  --stop-on-fail    Stop on first test failure"
-            echo "  --test <name>     Run only specific test"
-            echo "  -h, --help        Show this help message"
-            exit 0
-            ;;
-        *)
-            echo "Unknown option: $1"
-            exit 1
-            ;;
+        --no-rebuild) REBUILD=false; shift ;;
+        -v|--verbose) VERBOSE=true; shift ;;
+        --stop-on-fail) STOP_ON_FAIL=true; shift ;;
+        --test) ONLY="$2"; shift 2 ;;
+        --timeout) TIMEOUT="$2"; shift 2 ;;
+        -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
 
-# Print header
-echo -e "${BLUE}========================================${NC}"
-echo -e "${BLUE}Stratos Comprehensive Test Suite${NC}"
-echo -e "${BLUE}========================================${NC}"
-echo ""
-
-# Step 1: Rebuild the interpreter
 if [ "$REBUILD" = true ]; then
-    echo -e "${YELLOW}[1/3] Building interpreter...${NC}"
-    cd "$INTERPRETER_DIR"
-    if bash build.sh > /tmp/stratos-build.log 2>&1; then
-        echo -e "${GREEN}✓ Build successful${NC}"
-        if [ "$VERBOSE" = true ]; then
-            tail -5 /tmp/stratos-build.log
-        fi
-    else
-        echo -e "${RED}✗ Build failed${NC}"
-        cat /tmp/stratos-build.log
+    echo "Building interpreter (src/build.sh)..."
+    if ! (cd "$ROOT/src" && bash build.sh) > "${TMPDIR:-/tmp}/stratos-build.log" 2>&1; then
+        echo "Build failed. Last lines of ${TMPDIR:-/tmp}/stratos-build.log:" >&2
+        tail -15 "${TMPDIR:-/tmp}/stratos-build.log" >&2
         exit 1
     fi
-    echo ""
-else
-    echo -e "${YELLOW}[1/3] Skipping rebuild (--no-rebuild)${NC}"
-    echo ""
+fi
+if [ ! -x "$BIN" ]; then
+    echo "stratos binary not found at $BIN (build it, or set STRATOS_BIN)" >&2
+    exit 2
+fi
+if [ ! -f "$MANIFEST" ]; then
+    echo "Missing $MANIFEST" >&2
+    exit 2
 fi
 
-# Step 2: Define test suites
-echo -e "${YELLOW}[2/3] Discovering tests...${NC}"
-
-# Sample projects that should run successfully
-RUNNABLE_SAMPLES=(
-    "hello-world"
-    "dependency-test"
-    "function-definition"
-    "oop-demo"
-    "oop-classes"
-    "loops"
-    "variables"
-    "prelude-demo"
-)
-
-# Sample projects that are expected to fail or have specific requirements
-SKIP_SAMPLES=(
-    "package"                # Filesystem error bug
-    "empty-project"          # No main function
-    "comments_and_documentation"  # Documentation only
-    "app_config_options"     # Config demo only
-    "enum_type"              # May not have main
-    "expect"                 # Test framework demo
-    "interface_demo"         # May not be complete
-    "struct_type"            # May not be complete
-    "stdlib_examples"        # No entry point
-    "threads"                # No entry point
-    "math_lib"               # No entry point - library only
-    "imports"                # May have issues
-    "ffi"                    # FFI tests directory (contains subdirs)
-    "ffi-c-math"             # Requires building .so library first
-    "ffi-cpp-string"         # Requires building .so library first
-    "type_checking_test.st"  # Single file, not a project
-    "test_prelude.st"        # Single file, not a project
-    "PRELUDE_README.md"      # Documentation
-    "update_print_to_println.sh"  # Script, not a sample
-)
-
-if [ -n "$RUN_SPECIFIC" ]; then
-    RUNNABLE_SAMPLES=("$RUN_SPECIFIC")
-    echo -e "${BLUE}Running specific test: $RUN_SPECIFIC${NC}"
-fi
-
-echo -e "${GREEN}Found ${#RUNNABLE_SAMPLES[@]} tests to run${NC}"
-echo ""
-
-# Step 3: Run tests
-echo -e "${YELLOW}[3/3] Running tests...${NC}"
-echo ""
-
-run_test() {
-    local sample=$1
-    local sample_path="$SAMPLES_DIR/$sample"
-
-    # If directory doesn't exist, try converting snake_case to kebab-case
-    if [ ! -d "$sample_path" ]; then
-        local kebab_name=$(echo "$sample" | tr '_' '-')
-        local kebab_path="$SAMPLES_DIR/$kebab_name"
-
-        if [ -d "$kebab_path" ]; then
-            sample_path="$kebab_path"
-            sample="$kebab_name"
-        else
-            echo -e "${RED}✗ $sample - Directory not found${NC}"
-            echo "  Tried: $SAMPLES_DIR/$sample"
-            echo "  Tried: $kebab_path"
-            return 1
-        fi
-    fi
-
-    # Find entry point
-    local entry_point=""
-    if [ -f "$sample_path/src/main.st" ]; then
-        entry_point="$sample_path/src/main.st"
-    elif [ -f "$sample_path/main.st" ]; then
-        entry_point="$sample_path/main.st"
-    else
-        echo -e "${RED}✗ $sample - No entry point found${NC}"
-        return 1
-    fi
-
-    # Run the test
-    TESTS_RUN=$((TESTS_RUN + 1))
-
-    if [ "$VERBOSE" = true ]; then
-        echo -e "${BLUE}Running: $sample${NC}"
-        echo "  Entry: $entry_point"
-    fi
-
-    # Run with timeout to prevent hanging
-    local output
-    local exit_code
-
-    cd "$sample_path"
-    output=$(timeout 10s "$STRATOS_BIN" run "$entry_point" 2>&1)
-    exit_code=$?
-
-    if [ $exit_code -eq 0 ]; then
-        echo -e "${GREEN}✓ $sample${NC}"
-        TESTS_PASSED=$((TESTS_PASSED + 1))
-        if [ "$VERBOSE" = true ]; then
-            echo "$output" | sed 's/^/  /'
-            echo ""
-        fi
-        return 0
-    else
-        echo -e "${RED}✗ $sample (exit code: $exit_code)${NC}"
-        TESTS_FAILED=$((TESTS_FAILED + 1))
-        FAILED_TESTS+=("$sample")
-
-        if [ "$VERBOSE" = true ] || [ "$STOP_ON_FAIL" = true ]; then
-            echo "  Output:"
-            echo "$output" | sed 's/^/    /'
-            echo ""
-        fi
-
-        if [ "$STOP_ON_FAIL" = true ]; then
-            exit 1
-        fi
-        return 1
-    fi
+# A project is a directory with a stratos.conf, or one with src/main.st.
+list_projects() {
+    (
+        cd "$EXAMPLES" || exit 1
+        find . -maxdepth 3 -name stratos.conf -not -path '*/deps/*' -not -path '*/build/*' \
+            | sed 's|^\./||; s|/stratos.conf$||'
+        find . -maxdepth 3 -path '*/src/main.st' -not -path '*/deps/*' \
+            | sed 's|^\./||; s|/src/main.st$||'
+    ) | sort -u
 }
 
-# Run all tests
-for sample in "${RUNNABLE_SAMPLES[@]}"; do
-    run_test "$sample"
-done
+# Work on a copy: examples write files (databases, logs). `use` resolves the standard
+# library relative to the project, so the copy gets a std/ beside examples/.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+cp -r "$EXAMPLES" "$WORK/examples"
+ln -s "$ROOT/std" "$WORK/std"
+[ -d "$ROOT/external" ] && ln -s "$ROOT/external" "$WORK/external"
 
-# Print summary
-echo ""
-echo -e "${BLUE}========================================${NC}"
-echo -e "${BLUE}Test Summary${NC}"
-echo -e "${BLUE}========================================${NC}"
-echo -e "Total tests run:    ${TESTS_RUN}"
-echo -e "${GREEN}Passed:             ${TESTS_PASSED}${NC}"
-echo -e "${RED}Failed:             ${TESTS_FAILED}${NC}"
-echo ""
+pass=0; known=0; skipped=0; bad=0
+problems=()
 
-if [ ${#FAILED_TESTS[@]} -gt 0 ]; then
-    echo -e "${RED}Failed tests:${NC}"
-    for test in "${FAILED_TESTS[@]}"; do
-        echo -e "  ${RED}✗${NC} $test"
-    done
-    echo ""
+report_problem() {
+    bad=$((bad + 1)); problems+=("$1")
+    echo "$1"
+    if [ "$STOP_ON_FAIL" = true ]; then echo; echo "Stopping (--stop-on-fail)."; exit 1; fi
+}
+
+# Unlisted projects, and listed projects that no longer exist
+# A manifest line is "<name> <status> [# note]"; the name may contain spaces.
+entry_name() { sed -E 's/#.*$//; s/[[:space:]]+[a-z]+[[:space:]]*$//' <<<"$1"; }
+entry_status() { sed -E 's/#.*$//' <<<"$1" | awk '{print $NF}'; }
+listed="$(grep -vE '^\s*(#|$)' "$MANIFEST" | while IFS= read -r l; do entry_name "$l"; done | sort -u)"
+if [ -z "$ONLY" ]; then
+    while IFS= read -r project; do
+        grep -qxF "$project" <<<"$listed" || report_problem "UNLISTED  $project  (add it to examples/SUITE.txt)"
+    done < <(list_projects)
 fi
 
-# Calculate pass rate
-if [ $TESTS_RUN -gt 0 ]; then
-    PASS_RATE=$((TESTS_PASSED * 100 / TESTS_RUN))
-    echo -e "Pass rate: ${PASS_RATE}%"
-fi
+while IFS= read -r line; do
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    name="$(entry_name "$line")"
+    status="$(entry_status "$line")"
+    note="$(sed -n 's/^[^#]*#[[:space:]]*//p' <<<"$line")"
+    if [ -n "$ONLY" ] && [ "$name" != "$ONLY" ]; then continue; fi
 
-echo ""
+    if [ ! -d "$WORK/examples/$name" ]; then
+        report_problem "MISSING   $name  (listed in examples/SUITE.txt but not on disk)"
+        continue
+    fi
+    case "$status" in
+        gui|server|manual)
+            skipped=$((skipped + 1))
+            [ "$VERBOSE" = true ] && echo "skip      $name  ($status${note:+: $note})"
+            continue ;;
+        pass|fail) ;;
+        *) report_problem "BADSTATUS $name  (unknown status '$status')"; continue ;;
+    esac
 
-# Exit with appropriate code
-if [ $TESTS_FAILED -eq 0 ]; then
-    echo -e "${GREEN}All tests passed! ✓${NC}"
-    exit 0
-else
-    echo -e "${RED}Some tests failed ✗${NC}"
-    exit 1
-fi
+    log="$WORK/$(tr '/ ' '__' <<<"$name").log"
+    (cd "$WORK/examples/$name" && SDL_VIDEODRIVER=dummy timeout "$TIMEOUT" "$BIN" run . > "$log" 2>&1 < /dev/null)
+    rc=$?
+    [ "$VERBOSE" = true ] && sed 's/^/    | /' "$log"
+
+    if [ $rc -eq 0 ]; then
+        if [ "$status" = pass ]; then
+            pass=$((pass + 1))
+            [ "$VERBOSE" = true ] && echo "ok        $name"
+        else
+            report_problem "FIXED     $name  (marked fail but passes: change it to pass in examples/SUITE.txt)"
+        fi
+    else
+        why="exit $rc"; [ $rc -eq 124 ] && why="timed out after ${TIMEOUT}s"
+        if [ "$status" = fail ]; then
+            known=$((known + 1))
+            [ "$VERBOSE" = true ] && echo "known     $name  ($why${note:+: $note})"
+        else
+            report_problem "FAIL      $name  ($why)"
+            grep -m3 -iE 'error|failed|terminate' "$log" | cut -c1-200 | sed 's/^/            /'
+        fi
+    fi
+done < "$MANIFEST"
+
+echo
+echo "Examples: passed $pass   known failing $known   skipped $skipped   problems $bad"
+[ $bad -gt 0 ] && exit 1
+exit 0

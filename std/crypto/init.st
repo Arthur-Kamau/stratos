@@ -105,50 +105,45 @@ fn quickSHA256(s: string) string {
     return sha256String(s);
 }
 
-// Hash file - simplified version without Result type
-// TODO: Implement proper Result type support
-/*fn hashFile(path: string, algorithm: string) Result<string, Error> {
-    val content = io.readBytes(path);
+// Hash the contents of a file. Supported algorithms: "md5", "sha1", "sha256", "sha512".
+// Returns the lowercase hex digest, or an error if the file cannot be read or the
+// algorithm is unknown.
+fn hashFile(path: string, algorithm: string) Result<string, Error> {
+    val content = io.readFile(path);
 
     if !content.ok() {
-        return io.Result<string, Error> {
-            value: "",
-            error: content.err(),
-            isOk: false
-        };
+        return Result.err(content.err().message);
     }
 
-    val hash = newHash(algorithm);
-    hash.update(content.unwrap());
+    val data: string = content.unwrap();
 
-    return io.Result<string, Error> {
-        value: hash.digestHex(),
-        error: null,
-        isOk: true
-    };
-}*/
+    if algorithm == "md5" {
+        return Result.ok(md5String(data));
+    }
+    if algorithm == "sha1" {
+        return Result.ok(sha1String(data));
+    }
+    if algorithm == "sha256" {
+        return Result.ok(sha256String(data));
+    }
+    if algorithm == "sha512" {
+        return Result.ok(sha512String(data));
+    }
 
-// Checksum verification - simplified version without Result type
-// TODO: Implement proper Result type support
-/*fn verifyChecksum(path: string, expectedHash: string, algorithm: string) Result<bool, Error> {
+    return Result.err("Unsupported hash algorithm: " + algorithm);
+}
+
+// Checksum verification: true if the file's digest equals expectedHash (hex, any case).
+fn verifyChecksum(path: string, expectedHash: string, algorithm: string) Result<bool, Error> {
     val computed = hashFile(path, algorithm);
 
     if !computed.ok() {
-        return io.Result<bool, Error> {
-            value: false,
-            error: computed.err(),
-            isOk: false
-        };
+        return Result.err(computed.err().message);
     }
 
-    val match = computed.unwrap() == expectedHash;
-
-    return io.Result<bool, Error> {
-        value: match,
-        error: null,
-        isOk: true
-    };
-}*/
+    val actual: string = computed.unwrap();
+    return Result.ok(actual == strings.toLower(expectedHash));
+}
 
 // Password hashing
 fn hashPassword(password: string) string {

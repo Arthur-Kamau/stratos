@@ -40,7 +40,7 @@ fn main() {
     println("\n5. String Split");
     println("---------------");
     val parts = regex.split(",", "apple,banana,cherry");
-    println("  Split CSV: " + parts);
+    println("  Split CSV: ${parts.length()} parts: ${parts}");
 
     // 6. Find
     println("\n6. Find Position");
