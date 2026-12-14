@@ -30,6 +30,8 @@
 		});
 
         // Define a simple dark theme
+        // The page calls this when the reader switches theme ('vs' is Monaco's built-in light theme)
+        (window as any).__stratosEditorTheme = (t: string) => monaco.editor.setTheme(t === 'light' ? 'vs' : 'stratos-dark');
         monaco.editor.defineTheme('stratos-dark', {
             base: 'vs-dark',
             inherit: true,
@@ -53,7 +55,7 @@
 		editor = monaco.editor.create(editorElement, {
 			value,
 			language,
-            theme: 'stratos-dark',
+            theme: document.documentElement.dataset.theme === 'light' ? 'vs' : 'stratos-dark',
 			readOnly,
 			minimap: { enabled: false },
 			automaticLayout: true,

@@ -32,3 +32,31 @@
 	background: #f5f5f5;
 	color: #1e1e1e;
 }
+
+/* Light theme: the same scale turned over. White smoke paper, black ink. */
+:root[data-theme='light'] {
+	--color-slate-950: #f5f5f5;
+	--color-slate-900: #ececec;
+	--color-slate-800: #d4d4d4;
+	--color-slate-700: #9a9a9a;
+	--color-slate-600: #8c8c8c;
+	--color-slate-500: #6e6e6e;
+	--color-slate-400: #666666;
+	--color-slate-300: #3a3a3a;
+	--color-slate-200: #1a1a1a;
+	--color-slate-100: #000000;
+
+	--color-teal-200: #000000;
+	--color-teal-300: #000000;
+	--color-teal-400: #000000;
+	--color-teal-500: #000000;
+	--color-teal-600: #000000; /* solid buttons: black with white smoke text */
+
+	--color-white: #000000; /* "brightest" text and hover fills become ink */
+	--color-red-400: #b91c1c;
+}
+
+:root[data-theme='light'] ::selection {
+	background: #000000;
+	color: #f5f5f5;
+}

@@ -78,6 +78,27 @@
 		}
 	}
 
+	// --- Theme ---------------------------------------------------------------
+	// app.html sets data-theme on <html> before first paint (saved choice, else the system
+	// setting); this keeps the button and the editor in step with it.
+	const THEME_KEY = 'stratos-tutorial-theme';
+	let theme: 'light' | 'dark' = 'dark';
+
+	onMount(() => {
+		theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+	});
+
+	function toggleTheme() {
+		theme = theme === 'dark' ? 'light' : 'dark';
+		document.documentElement.dataset.theme = theme;
+		try {
+			localStorage.setItem(THEME_KEY, theme);
+		} catch {
+			// storage unavailable: the choice lasts for this page only
+		}
+		(window as any).__stratosEditorTheme?.(theme);
+	}
+
 	// --- Table of contents -------------------------------------------------
 	// Steps titled "Variables - Immutable (val)" belong to the section "Variables";
 	// consecutive steps with the same prefix are grouped under it.
@@ -235,7 +256,22 @@
 				>
 					<span aria-hidden="true">☰</span> Contents
 				</button>
-				<a href="/step/1" class="text-sm font-bold tracking-[0.14em] text-teal-300 uppercase">Stratos <span class="font-normal text-slate-300">Tutorial</span></a>
+				<a href="/step/1" class="flex items-center gap-2 text-sm font-bold tracking-[0.14em] text-teal-300 uppercase">
+					<svg class="h-7 w-7 shrink-0 text-teal-300" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					  <line x1="21" y1="10" x2="45" y2="34"/>
+					  <line x1="19" y1="20" x2="25" y2="26"/>
+					  <line x1="14" y1="24" x2="44" y2="54"/>
+					  <line x1="30" y1="28" x2="50" y2="48"/>
+					  <line x1="12" y1="34" x2="26" y2="48"/>
+					  <line x1="36" y1="46" x2="40" y2="50"/>
+					  <circle cx="13" cy="13" r="3"/>
+					  <circle cx="49" cy="25" r="3"/>
+					  <circle cx="10" cy="45" r="3"/>
+					  <circle cx="39" cy="59" r="3"/>
+					  <polygon points="40.1,8.4 40.2,12.5 44.0,14.2 40.0,15.6 39.7,19.8 37.1,16.4 33.0,17.4 35.4,13.9 33.3,10.3 37.3,11.5"/>
+					  <polygon points="19.0,48.1 21.1,51.7 25.3,51.2 22.6,54.4 24.3,58.2 20.5,56.6 17.4,59.4 17.7,55.2 14.1,53.2 18.1,52.2"/>
+					</svg>
+					<span>Stratos <span class="font-normal text-slate-300">Tutorial</span></span></a>
 				<p class="hidden min-w-0 flex-1 truncate text-sm text-slate-400 sm:block">
 					{currentSection}{#if step.title !== currentSection}<span class="text-slate-600"> / </span>{step.title.slice(currentSection.length + 3)}{/if}
 				</p>
@@ -245,6 +281,14 @@
 				>
 					Documentation
 				</a>
+				<button
+					class="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs tracking-[0.08em] text-slate-200 uppercase hover:border-teal-400 hover:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-400"
+					onclick={toggleTheme}
+					title="Switch between light and dark"
+					aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+				>
+					{theme === 'dark' ? '☀ Light' : '☾ Dark'}
+				</button>
 				<label class="flex items-center gap-2 text-sm text-slate-400">
 					<span class="hidden md:inline">Jump to</span>
 					<select
