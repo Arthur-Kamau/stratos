@@ -34,6 +34,9 @@
   --code-c-highlight-bg: rgba(0, 0, 0, 0.08);
   --code-c-line-number: var(--ink-mute);
 
+  --stratos-copy-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Crect x='9' y='9' width='11' height='11'/%3E%3Cpath d='M5 15H4V4h11v1'/%3E%3C/svg%3E");
+  --stratos-copied-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='square'%3E%3Cpath d='M4 12.5l5 5L20 6.5'/%3E%3C/svg%3E");
+
   --font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
   --font-family-heading: var(--font-family);
   --font-family-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -472,11 +475,57 @@ input:focus-visible {
       text-transform: uppercase;
     }
 
+    // Copy button. The plugin draws its icon with an unprefixed `mask-image`, which
+    // browsers that only know `-webkit-mask-image` ignore: the icon then shows as a solid
+    // square. So the icon is set here in both spellings, and the button background and
+    // icon colour are always opposites.
     .vp-copy-code-button {
+      display: grid;
+      place-items: center;
+      box-sizing: border-box;
+      width: 2.25rem;
+      height: 2.25rem;
       border: 1px solid var(--rule);
       border-radius: 0;
       background: var(--paper);
-      color: var(--ink);
+
+      &::before {
+        width: 1.15rem;
+        height: 1.15rem;
+        padding: 0;
+        background: var(--ink);
+        -webkit-mask: var(--stratos-copy-icon) center / contain no-repeat;
+        mask: var(--stratos-copy-icon) center / contain no-repeat;
+      }
+
+      &:hover,
+      &:focus-visible,
+      &.copied {
+        background: var(--ink);
+
+        &::before {
+          background: var(--paper);
+        }
+      }
+
+      &.copied::before {
+        -webkit-mask-image: var(--stratos-copied-icon);
+        mask-image: var(--stratos-copied-icon);
+      }
+
+      &.copied::after {
+        top: -1px;
+        height: 2.25rem;
+        box-sizing: border-box;
+        padding: 0 0.7rem;
+        border-radius: 0;
+        background: var(--ink);
+        color: var(--paper);
+        font-size: 0.72rem;
+        letter-spacing: 0.1em;
+        line-height: 2.25rem;
+        text-transform: uppercase;
+      }
     }
   }
 

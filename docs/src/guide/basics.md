@@ -96,6 +96,21 @@ fn main() {
 Stratos has powerful type inference. You don't always need to specify types explicitly - the compiler can figure them out from context.
 :::
 
+## Number Literals
+
+Integers can be written in decimal, hexadecimal, binary, or octal. Underscores may be used
+anywhere between digits to make long numbers readable. Floating-point literals accept an
+exponent.
+
+```stratos
+val mask = 0xFF;             // hexadecimal: 255
+val flags = 0b1010;          // binary: 10
+val perms = 0o755;           // octal: 493
+val population = 1_000_000;  // underscores are ignored: 1000000
+val avogadro = 6.022e23;     // exponent
+val tiny = 1.5e-3;           // 0.0015
+```
+
 ## Arithmetic Operations
 
 Stratos supports standard arithmetic operators:
@@ -136,6 +151,43 @@ fn main() {
 
 ::: warning Integer Division
 Division between two integers performs integer division (truncates the decimal part). Use doubles for precise decimal results.
+:::
+
+## Assignment Operators
+
+A `var` can be updated in place with a compound assignment. Each one is shorthand for
+applying the operator and assigning the result back.
+
+| Operator | Meaning |
+|----------|---------|
+| `x += y` | `x = x + y` |
+| `x -= y` | `x = x - y` |
+| `x *= y` | `x = x * y` |
+| `x /= y` | `x = x / y` |
+| `x %= y` | `x = x % y` |
+| `x++` | `x = x + 1` |
+| `x--` | `x = x - 1` |
+
+```stratos
+var total = 10;
+total += 5;   // 15
+total -= 3;   // 12
+total *= 2;   // 24
+total /= 4;   // 6
+total %= 4;   // 2
+
+var count = 0;
+count++;      // 1
+count--;      // 0
+```
+
+`++` and `--` are statements, not expressions: `count++;` is valid on its own line, but
+`val next = count++;` is not. The left-hand side must be something assignable: a variable,
+a field, or an indexed element.
+
+::: warning
+A `val` is meant to be immutable, but the interpreter does not yet reject an assignment to
+one. Do not rely on that: it will become an error.
 :::
 
 ## String Operations
@@ -181,6 +233,28 @@ fn main() {
     print("Sum: ${x + y}");           // "Sum: 30"
     print("Next year: ${age + 1}");   // "Next year: 31"
 }
+```
+
+### Multi-line Strings
+
+A string wrapped in three double quotes can span several lines. Line breaks are kept as
+written.
+
+```stratos
+val poem = """Roses are red,
+Violets are blue.""";
+println(poem);
+```
+
+### Indexing
+
+A string can be indexed like an array. The index is zero-based and the result is a single
+character.
+
+```stratos
+val word = "stratos";
+println(word[0]);  // s
+println(word[3]);  // a
 ```
 
 ### String Methods

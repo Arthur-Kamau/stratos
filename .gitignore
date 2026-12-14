@@ -29,3 +29,6 @@ gen/
 gen/*/**
 # Per-visitor scratch projects created by the tutorial server
 stratos-tutorial/temp_projects/
+
+# Copied from scripts/install.sh when the docs site starts or builds
+docs/src/.vuepress/public/install.sh

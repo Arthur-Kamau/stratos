@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "description": "Stratos Programming Language Documentation",
   "scripts": {
+    "sync:install": "cp ../scripts/install.sh src/.vuepress/public/install.sh",
+    "predev": "pnpm run sync:install",
+    "predocs:dev": "pnpm run sync:install",
+    "predocs:build": "pnpm run sync:install",
     "dev": "vuepress dev src --port 8001",
     "docs:dev": "vuepress dev src --port 8001",
     "docs:build": "vuepress build src"
