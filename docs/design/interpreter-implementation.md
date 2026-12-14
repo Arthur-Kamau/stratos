@@ -158,7 +158,7 @@ It follows a traditional compiler pipeline:
 
 **Solution:** Modified `SemanticAnalyzer::visit(PackageDecl&)` to not create a symbol for package declarations. Package declarations now only process their contained declarations without creating namespace symbols.
 
-**Location:** `interpreter/C++/src/sema/SemanticAnalyzer.cpp` lines 145-156
+**Location:** `src/src/sema/SemanticAnalyzer.cpp` lines 145-156
 
 ### OOP Segmentation Fault (Fixed)
 **Problem:** The interpreter crashed when processing code with interfaces and method calls.
@@ -170,23 +170,23 @@ It follows a traditional compiler pipeline:
 
 **Solutions:**
 1. **Parser Fix:** Modified `Parser::fnDeclaration()` to detect and handle interface methods (those ending with `;` instead of method body)
-   - Location: `interpreter/C++/src/parser/Parser.cpp` lines 86-91
+   - Location: `src/src/parser/Parser.cpp` lines 86-91
 
 2. **IR Generator - DOT Operator:** Added special handling in `IRGenerator::visit(BinaryExpr&)` to return placeholder values for DOT operations
-   - Location: `interpreter/C++/src/codegen/IRGenerator.cpp` lines 316-322
+   - Location: `src/src/codegen/IRGenerator.cpp` lines 316-322
 
 3. **IR Generator - Method Calls:** Added check in `IRGenerator::visit(CallExpr&)` to detect method calls (CallExpr with BinaryExpr callee) and return placeholder
-   - Location: `interpreter/C++/src/codegen/IRGenerator.cpp` lines 220-225
+   - Location: `src/src/codegen/IRGenerator.cpp` lines 220-225
 
 4. **IR Generator - Constructors:** Added heuristic to detect constructor calls (capitalized function names) and return placeholder values
-   - Location: `interpreter/C++/src/codegen/IRGenerator.cpp` lines 288-293
+   - Location: `src/src/codegen/IRGenerator.cpp` lines 288-293
 
 ### Parser Semicolon Bug (Fixed)
 **Problem:** Package declarations in Go-style (`package main;`) were not consuming the semicolon, leaving it in the token stream and causing parsing errors.
 
 **Solution:** Modified `Parser::packageDeclaration()` to consume the semicolon after package name if present.
 
-**Location:** `interpreter/C++/src/parser/Parser.cpp` lines 148-151
+**Location:** `src/src/parser/Parser.cpp` lines 148-151
 
 ### PrintStmt Format Specifier (Fixed)
 **Problem:** `PrintStmt` was referencing undefined global `@.str_specifier`, causing crashes.
@@ -195,7 +195,7 @@ It follows a traditional compiler pipeline:
 1. Added definition of `@.str_specifier` global in IR generation header
 2. Modified `visit(PrintStmt&)` to use dynamic format string creation based on type (like CallExpr does for `print()` function)
 
-**Location:** `interpreter/C++/src/codegen/IRGenerator.cpp` lines 21-23, 460-476
+**Location:** `src/src/codegen/IRGenerator.cpp` lines 21-23, 460-476
 
 ## Test Results
 

@@ -64,7 +64,7 @@ Exit code: 0 ✅
 ### What's Broken ✗
 
 1. **Memory Management Bug - CRITICAL** ✗
-   - **Location:** `interpreter/C++/src/main.cpp:127-163` and `interpreter/C++/include/stratos/Interpreter.h:116-129`
+   - **Location:** `src/src/main.cpp:127-163` and `src/include/stratos/Interpreter.h:116-129`
    - **Problem:** Main file statements are destroyed while Interpreter holds raw pointers
    - **Impact:** Segmentation fault on program exit (AFTER successful execution)
    - **Affects:** ALL programs, not just dependency system
@@ -137,15 +137,15 @@ Add explicit destructor that doesn't access stored pointers. **NOT RECOMMENDED**
 
 ### Files to Modify
 
-1. **`interpreter/C++/include/stratos/Interpreter.h`**
+1. **`src/include/stratos/Interpreter.h`**
    - Add `std::vector<std::unique_ptr<Stmt>> mainStatements;` field
    - Change `execute()` signature to take rvalue reference: `execute(std::vector<std::unique_ptr<Stmt>>&& statements)`
 
-2. **`interpreter/C++/src/runtime/Interpreter.cpp`**
+2. **`src/src/runtime/Interpreter.cpp`**
    - Modify `execute()` to move statements into `mainStatements`
    - Execute from `mainStatements` instead of parameter
 
-3. **`interpreter/C++/src/main.cpp`**
+3. **`src/src/main.cpp`**
    - Line 130: Change to `interpreter.execute(std::move(statements));`
    - Line 145-150: Update CallExpr creation (mainFunc might be invalidated after move)
 
@@ -195,14 +195,14 @@ Add explicit destructor that doesn't access stored pointers. **NOT RECOMMENDED**
 
 ### Dependency System Files (ALREADY IMPLEMENTED ✅):
 
-1. **`interpreter/C++/include/stratos/Interpreter.h`** ✅
+1. **`src/include/stratos/Interpreter.h`** ✅
    - ✅ `moduleFunctions` registry (line 135)
    - ✅ `currentModuleName` field (line 138)
    - ✅ `currentExecutingModule` field (line 141)
    - ✅ `callModuleFunction()` declaration (line 154-157)
    - ✅ `moduleStatements` storage (line 132)
 
-2. **`interpreter/C++/src/runtime/Interpreter.cpp`** ✅
+2. **`src/src/runtime/Interpreter.cpp`** ✅
    - ✅ `UseStmt::visit()` searches deps (lines 551-614)
    - ✅ `FunctionDecl::visit()` registers module functions (lines 520-534)
    - ✅ `CallExpr::visit()` checks module functions (lines 419-425)
@@ -210,14 +210,14 @@ Add explicit destructor that doesn't access stored pointers. **NOT RECOMMENDED**
 
 ### Files Modified for Memory Fix ✅:
 
-1. **`interpreter/C++/include/stratos/Interpreter.h`** ✅
+1. **`src/include/stratos/Interpreter.h`** ✅
    - ✅ Added `std::vector<std::unique_ptr<Stmt>> mainStatements;` (line 135)
    - ✅ Modified `execute()` signature to take rvalue reference (line 53)
 
-2. **`interpreter/C++/src/runtime/Interpreter.cpp`** ✅
+2. **`src/src/runtime/Interpreter.cpp`** ✅
    - ✅ Modified `execute()` to move statements into `mainStatements` (lines 19-31)
 
-3. **`interpreter/C++/src/main.cpp`** ✅
+3. **`src/src/main.cpp`** ✅
    - ✅ Line 130: Uses `std::move(statements)` when calling execute
    - ✅ Lines 132-148: Simplified main() calling using `callFunction()`
 

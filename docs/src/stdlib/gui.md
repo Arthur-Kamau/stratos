@@ -6,7 +6,7 @@ title: gui
 
 Native GUI framework for Stratos — widgets, layout, reactivity, routing, and state management rendered with SDL2.
 
-For architecture patterns on structuring apps (separating logic from UI, mixing `.st` and `.stui` files), see the [GUI Architecture Patterns](../guides/gui-architecture.md) guide.
+For architecture patterns on structuring apps (separating logic from UI, mixing `.st` and `.stui` files), see the [GUI Architecture Patterns](https://github.com/Arthur-Kamau/stratos/blob/master/docs/guides/gui-architecture.md) guide.
 
 ## Usage
 

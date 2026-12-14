@@ -47,7 +47,7 @@ fn main() {
 
 2. **Run your Stratos program with --devtools** (in terminal 2):
    ```bash
-   ./src/interpreter/cpp/build/stratos run --devtools tests/devtools/live_demo.st
+   ./src/build/stratos run --devtools tests/devtools/live_demo.st
    ```
 
 3. **IMMEDIATELY open your browser** to `http://localhost:8080`
@@ -143,17 +143,17 @@ We provide test programs designed for DevTools testing:
 
 #### Quick Test (finishes in ~10 seconds):
 ```bash
-./src/interpreter/cpp/build/stratos run --devtools tests/devtools/logging_demo.st
+./src/build/stratos run --devtools tests/devtools/logging_demo.st
 ```
 
 #### Long-Running Test (30 seconds with continuous logs):
 ```bash
-./src/interpreter/cpp/build/stratos run --devtools tests/devtools/live_demo.st
+./src/build/stratos run --devtools tests/devtools/live_demo.st
 ```
 
 #### Memory Profiling Test:
 ```bash
-./src/interpreter/cpp/build/stratos run --devtools tests/devtools/memory_demo.st
+./src/build/stratos run --devtools tests/devtools/memory_demo.st
 ```
 
 ### Infinite Loop Programs (For Extended Testing)
@@ -194,7 +194,7 @@ If the Memory tab shows no data:
 2. Click **"Refresh Stats"** to manually update
 3. Run a program that creates many objects:
    ```bash
-   ./src/interpreter/cpp/build/stratos run --devtools tests/devtools/memory_demo.st
+   ./src/build/stratos run --devtools tests/devtools/memory_demo.st
    ```
 
 ### Network Issues
@@ -243,7 +243,7 @@ cd ~/Development/Projects/stratos
 # Navigate to http://localhost:8080
 
 # THEN run program
-./src/interpreter/cpp/build/stratos run --devtools tests/devtools/live_demo.st
+./src/build/stratos run --devtools tests/devtools/live_demo.st
 
 # Watch logs appear in browser!
 ```

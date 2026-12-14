@@ -49,18 +49,13 @@ docs/
 │   │   ├── packages.md
 │   │   ├── async.md
 │   │   ├── error-handling.md
-│   │   └── dependency-management.md
-│   ├── examples/         # Code examples
-│   │   ├── README.md
-│   │   ├── basics.md
-│   │   ├── control-flow.md
-│   │   ├── functions.md
-│   │   ├── null-safety.md
-│   │   ├── oop.md
-│   │   └── packages.md
-│   ├── reference/        # API reference
+│   │   ├── dependency-management.md
+│   │   └── ...           # concurrency, strings, testing, memory-management, stdlib-* guides
+│   ├── reference/        # Reference
 │   │   ├── cli.md
 │   │   └── stdlib.md
+│   ├── stdlib/           # Generated standard library API pages
+│   ├── community/        # Contributing, help, license
 │   └── .vuepress/        # VuePress configuration
 │       ├── config.js     # Site configuration
 │       └── public/       # Static assets
@@ -119,7 +114,7 @@ Use relative paths to link between documentation pages:
 
 ```markdown
 [Getting Started](/guide/getting-started)
-[Examples](/examples/)
+[Standard Library](/stdlib/)
 [CLI Reference](/reference/cli)
 ```
 

@@ -294,11 +294,10 @@ void process_string(const char* str) {
 
 ## Examples
 
-See the `samples/ffi/` directory for complete examples:
+See the `examples/` directory for complete examples:
 
-- `samples/ffi/c_math/` - C library with math functions
-- `samples/ffi/cpp_string/` - C++ library with string operations
-- `samples/ffi/rust_calc/` - Rust library (requires Rust toolchain)
+- `examples/ffi_c_math/` - C library with math functions
+- `examples/ffi_cpp_string/` - C++ library with string operations
 
 ## Troubleshooting
 
@@ -368,5 +367,5 @@ Planned features:
 
 ## See Also
 
-- [Samples](../samples/ffi/) - Complete working examples
-- [Building Stratos](../BUILD.md) - How to build the interpreter with FFI support
+- [Examples](../../examples/) - Complete working examples (`ffi_c_math`, `ffi_cpp_string`)
+- [Building Stratos](../../src/BUILD.md) - How to build the interpreter with FFI support

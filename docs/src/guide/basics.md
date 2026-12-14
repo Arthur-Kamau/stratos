@@ -448,7 +448,7 @@ fn main() {
     val numbers = [1, 2, 3, 4, 5];
     var total = 0;
 
-    for (num in numbers) {
+    for num in numbers {
         total = total + num;
     }
 
@@ -555,5 +555,5 @@ When parsing user input or handling potentially invalid data, use `as?` (safe ca
 
 - [Functions](/guide/functions) - Learn about function definitions and lambdas
 - [Control Flow](/guide/control-flow) - Conditionals and loops
-- [Collections](/guide/collections) - Working with arrays, maps, and sets
+- [Collections](/stdlib/collections) - Working with arrays, maps, and sets
 - [Object-Oriented Programming](/guide/oop) - Classes and interfaces

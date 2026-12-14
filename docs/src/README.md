@@ -50,7 +50,7 @@ fn main() {
     }
 
     // Pipe operator for function composition
-    val result = 5 |> square() |> double();
+    val result = 5 |> square() |> twice();
     print("Result: $result");
 }
 ```

@@ -123,19 +123,19 @@ square(8) =
 
 ### File Structure
 
-**Header**: `interpreter/C++/include/stratos/Interpreter.h`
+**Header**: `src/include/stratos/Interpreter.h`
 - `Interpreter` class (AST Visitor)
 - `RuntimeValue` struct for value representation
 - `Environment` struct for variable storage
 - `ReturnException` for function returns
 
-**Implementation**: `interpreter/C++/src/runtime/Interpreter.cpp`
+**Implementation**: `src/src/runtime/Interpreter.cpp`
 - All visitor methods for expressions and statements
 - Native function call integration
 - Environment management
 - Helper methods
 
-**Integration**: `interpreter/C++/src/main.cpp`
+**Integration**: `src/src/main.cpp`
 - `handleRun()` function for execution
 - Modified `compileFile()` with `run` parameter
 - Main function routing for `run` command

@@ -23,10 +23,14 @@ stratos --version
 |---------|-------------|
 | `stratos <file.st>` | Compile a single file |
 | `stratos run <file.st>` | Execute a program directly |
+| `stratos check <file\|dir>` | Parse and analyze without code generation |
+| `stratos fmt <file\|dir> [-w]` | Format source code |
 | `stratos build` | Build project from stratos.conf |
 | `stratos new <name>` | Create new project |
 | `stratos get` | Fetch dependencies |
 | `stratos test` | Run test suite |
+| `stratos doc generate` | Generate documentation (HTML, Markdown, JSON) |
+| `stratos generate-ir <file\|dir>` | Generate LLVM IR (`.ll`) |
 
 ## Commands
 
@@ -67,16 +71,15 @@ Execute a Stratos program directly without explicit compilation step.
 
 **Usage:**
 ```bash
-stratos run <file.st> [args...]
+stratos run <file.st> [options]
+stratos run <directory> [options]  # Uses stratos.conf
+stratos run [options]              # Uses stratos.conf in current dir
 ```
 
 **Examples:**
 ```bash
 # Run a simple program
 stratos run hello.st
-
-# Run with arguments
-stratos run calculator.st 10 20
 
 # Run with verbose output
 stratos run -v server.st
@@ -136,15 +139,21 @@ my-app/
 ├── stratos.conf
 ├── src/
 │   └── main.st
-└── README.md
+├── build/
+├── libs/
+├── tests/
+├── README.md
+└── .gitignore
 ```
 
 **Generated stratos.conf:**
 ```hocon
 project {
   name = my-app
-  version = "0.1.0"
-  type = executable
+  version = "1.0.0"
+  description = "A new Stratos project"
+  authors = ["Your Name"]
+  license = "MIT"
 }
 
 build {
@@ -152,7 +161,13 @@ build {
   output = build/my-app
 }
 
-dependencies = []
+dependencies = [
+  # {
+  #   name = "example"
+  #   url = "https://github.com/example/lib"
+  #   tag = "v1.0.0"
+  # }
+]
 ```
 
 ### stratos get
@@ -228,7 +243,7 @@ dependencies = [
 ]
 ```
 
-See [Dependency Management](/docs/v1.0.0/dependency-management) for full details.
+See [Dependency Management](/guide/dependency-management) for full details.
 
 ### stratos test
 
@@ -241,7 +256,6 @@ stratos test [options]
 
 **Options:**
 - `-v, --verbose` - Show detailed test output
-- `--filter <pattern>` - Run tests matching pattern
 
 **Examples:**
 ```bash
@@ -250,9 +264,6 @@ stratos test
 
 # Run with verbose output
 stratos test --verbose
-
-# Run specific tests
-stratos test --filter 01_basics
 ```
 
 **Test File Structure:**
@@ -297,18 +308,15 @@ These options work with most commands:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STRATOS_HOME` | Stratos installation directory | `/usr/local/stratos` |
 | `STRATOS_CACHE` | Dependency cache directory | `~/.stratos/cache` |
-| `STRATOS_PATH` | Module search path | `./std:./deps` |
+| `STRATOS_INSTALL_DIR` | Installation directory (used by `scripts/install.sh`) | `~/.stratos` |
 
 ## Exit Codes
 
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Compilation/runtime error |
-| 2 | Invalid arguments |
-| 127 | Command not found |
+| 1 | Error (compilation, runtime, validation failure, or invalid arguments) |
 
 ## Configuration File
 
@@ -408,6 +416,5 @@ stratos get --verify
 
 ## See Also
 
-- [Getting Started Guide](/docs/v1.0.0/getting-started)
-- [Dependency Management](/docs/v1.0.0/dependency-management)
-- [Project Configuration](/docs/v1.0.0/configuration)
+- [Getting Started Guide](/guide/getting-started)
+- [Dependency Management](/guide/dependency-management)

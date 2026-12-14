@@ -70,7 +70,11 @@ my-project/
 ├── stratos.conf       # Project configuration
 ├── src/
 │   └── main.st       # Entry point
-└── README.md
+├── build/             # Build output
+├── libs/              # Libraries
+├── tests/             # Tests
+├── README.md
+└── .gitignore
 ```
 
 ### Project Configuration
@@ -80,8 +84,8 @@ The `stratos.conf` file uses HOCON format:
 ```hocon
 project {
   name = my-project
-  version = "0.1.0"
-  type = executable
+  version = "1.0.0"
+  description = "A new Stratos project"
 }
 
 build {
@@ -89,7 +93,9 @@ build {
   output = build/my-project
 }
 
-dependencies = []
+dependencies = [
+  # { name = "example", url = "https://github.com/example/lib", tag = "v1.0.0" }
+]
 ```
 
 ### Build the Project
@@ -138,7 +144,7 @@ fn main() {
 Now that you have Stratos installed:
 
 - Learn the [Language Basics](/guide/basics)
-- Explore [Code Examples](/examples/)
+- Explore [Code Examples](https://github.com/Arthur-Kamau/stratos/tree/master/examples)
 - Read the [CLI Reference](/reference/cli)
 - Browse the [Standard Library](/reference/stdlib)
 
@@ -150,5 +156,5 @@ Now that you have Stratos installed:
 - 🐦 [Twitter](https://twitter.com/stratoslang) - Latest updates
 
 ::: tip
-Start with simple programs and gradually explore more advanced features. The [examples section](/examples/) is a great place to learn by doing.
+Start with simple programs and gradually explore more advanced features. The [examples section](https://github.com/Arthur-Kamau/stratos/tree/master/examples) is a great place to learn by doing.
 :::

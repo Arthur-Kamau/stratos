@@ -41,7 +41,7 @@ A comprehensive terminal control API with:
 - `printColor()`, `printBold()`, `printError()`, `printSuccess()`, `printWarning()`
 - `drawProgress()`, `confirm()`, `colored()`, `coloredBg()`
 
-### 2. Native Implementation (`src/interpreter/cpp/src/runtime/NativeRegistry.cpp`)
+### 2. Native Implementation (`src/src/runtime/NativeRegistry.cpp`)
 
 Over 30 native C++ functions implementing:
 - ANSI escape sequence generation
@@ -102,8 +102,8 @@ Successfully tested on Linux:
   - `README.md`
 
 ### Modified:
-- `src/interpreter/cpp/include/stratos/NativeRegistry.h` (added initTerminal())
-- `src/interpreter/cpp/src/runtime/NativeRegistry.cpp` (added 440+ lines of implementation)
+- `src/include/stratos/NativeRegistry.h` (added initTerminal())
+- `src/src/runtime/NativeRegistry.cpp` (added 440+ lines of implementation)
 - `std/README.md` (updated module listing)
 - `examples/README.md` (added terminal-demo entry)
 

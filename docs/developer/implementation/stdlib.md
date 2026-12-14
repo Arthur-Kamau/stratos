@@ -177,7 +177,7 @@ Created comprehensive examples demonstrating all major features:
 
 - ✅ Standard Library Design (design/standard_library.md)
 - ✅ Module READMEs (std/README.md, samples/stdlib_examples/README.md)
-- ✅ Build Documentation (interpreter/C++/BUILD.md)
+- ✅ Build Documentation (src/BUILD.md)
 - ✅ Implementation Summary (this document)
 
 ## Architecture
@@ -268,7 +268,7 @@ stratos/
 │   ├── crypto/init.st                # Cryptography
 │   └── testing/init.st               # Testing framework
 │
-├── interpreter/C++/                  # C++ Interpreter
+├── src/                  # C++ Interpreter
 │   ├── include/stratos/
 │   │   ├── NativeRegistry.h          # Native function system
 │   │   ├── TypeSystem.h              # Generic type system

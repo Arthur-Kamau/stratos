@@ -101,7 +101,7 @@ Both keyword and symbolic syntaxes are tokenized:
 - Keywords: `and`, `or`, `not` → `TokenType::AND`, `TokenType::OR`, `TokenType::NOT`
 - Symbols: `&&`, `||`, `!` → same token types
 
-**File**: `src/interpreter/cpp/src/lexer/Lexer.cpp`
+**File**: `src/src/lexer/Lexer.cpp`
 
 ```cpp
 // Keywords mapping
@@ -127,7 +127,7 @@ Logical operators are parsed with proper precedence:
 3. Equality (`==`, `!=`)
 4. Comparison (`<`, `>`, `<=`, `>=`)
 
-**File**: `src/interpreter/cpp/src/parser/Parser.cpp`
+**File**: `src/src/parser/Parser.cpp`
 
 ```cpp
 std::unique_ptr<Expr> Parser::logicOr() {
@@ -155,7 +155,7 @@ std::unique_ptr<Expr> Parser::logicAnd() {
 
 Short-circuit evaluation is implemented in the interpreter:
 
-**File**: `src/interpreter/cpp/src/runtime/Interpreter.cpp`
+**File**: `src/src/runtime/Interpreter.cpp`
 
 ```cpp
 // Handle logical operators with short-circuit evaluation
@@ -206,7 +206,7 @@ Tests cover:
 Run tests:
 ```bash
 cd examples
-../src/interpreter/cpp/build/stratos run test-logical-ops.st
+../src/build/stratos run test-logical-ops.st
 ```
 
 ## Style Guide

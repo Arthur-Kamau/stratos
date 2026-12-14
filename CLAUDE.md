@@ -18,6 +18,7 @@ stratos/
 │   │   ├── config/             # Project config, deps, cache, lock files
 │   │   ├── devtools/           # Logger, DevToolsServer, MemoryProfiler, DebugEngine
 │   │   ├── formatter/          # Code formatter (Formatter.cpp)
+│   │   ├── stui/               # STUI declarative UI lexer, parser, transpiler, formatter
 │   │   ├── doc/                # Doc generation (HTML, Markdown, JSON)
 │   │   └── main.cpp            # Entry point
 │   ├── libs/sqlite/            # SQLite amalgamation (vendored)
@@ -35,6 +36,8 @@ stratos/
 │   ├── encoding/               # JSON, base64, CSV, XML, YAML
 │   ├── ffi/                    # Foreign function interface
 │   ├── fs/                     # File system operations
+│   ├── greeting/               # Greeting utilities (demo module)
+│   ├── gui/                    # Native GUI widgets, signals, router, store
 │   ├── io/                     # I/O operations
 │   ├── log/                    # Structured logging
 │   ├── math/                   # Math functions
@@ -54,18 +57,20 @@ stratos/
 │   ├── stratos-colors/         # Terminal colors package
 │   ├── stratos-linq/           # LINQ-style queries
 │   └── stratos-valid/          # Validation library
-├── docs/                       # Documentation site (VitePress)
+├── docs/                       # Documentation site (VuePress)
 ├── stratos-tutorial/           # Interactive tutorial (SvelteKit + Monaco)
 ├── devtools/                   # Chrome-style DevTools UI
 ├── tooling/                    # IDE extensions
 │   ├── vscode/                 # VS Code extension
 │   └── intellij/               # IntelliJ plugin
 ├── tests/                      # Test infrastructure
+│   ├── lang/                   # Conformance cases (.st + .expected / .error)
 │   ├── devtools/               # DevTools tests
 │   └── memory/                 # Memory/GC tests
 ├── scripts/                    # Utility scripts
 │   ├── install.sh              # Installation script
-│   └── test-all.sh             # Automated test runner
+│   ├── test-all.sh             # Examples suite (statuses in examples/SUITE.txt)
+│   └── test-lang.sh            # Language conformance suite (tests/lang/)
 └── .github/                    # CI/CD workflows
 ```
 
@@ -74,7 +79,7 @@ stratos/
 ### Prerequisites
 - C++20 compiler (GCC 10+, Clang 12+)
 - CMake 3.20+
-- System libraries: pthread, dl, ssl, crypto, pq (PostgreSQL), mysqlclient, hiredis
+- System libraries: pthread, dl, ssl, crypto, pq (PostgreSQL), mysqlclient, hiredis, SDL2 (sdl2, SDL2_ttf, SDL2_image)
 
 ### Build Commands
 ```bash
@@ -103,9 +108,9 @@ The `stratos` binary supports these commands:
 | `stratos check <file/dir>` | Syntax/semantic validation (no codegen) |
 | `stratos fmt <file/dir> [-w]` | Format code (`-w` writes in-place) |
 | `stratos test` | Run tests |
-| `stratos doc <file>` | Generate documentation |
-| `stratos compile <dir> [-v]` | Compile to binary |
-| `stratos deps` | Manage dependencies |
+| `stratos doc generate [-s <dir>] [-f html\|md\|json]` | Generate documentation |
+| `stratos compile <file/dir> [-v]` | Compile to binary |
+| `stratos get [url] [--update\|--verify]` | Fetch and manage dependencies |
 
 ## Stratos Language Quick Reference
 
@@ -134,11 +139,9 @@ dependencies {
 ```stratos
 package main;
 
-import "std/math";
-import "std/strings";
-import "std/io" as fileio;
-
-// Alternative short form:
+use math;
+use strings;
+use io;
 use collections;
 use async;
 use db;
@@ -167,7 +170,7 @@ fn add(a: int, b: int) int {
 fn greet(name: string) string => "Hello, ${name}!";  // expression body
 
 // Lambda / closures
-val double = fn(x: int) int => x * 2;
+val twice = fn(x: int) int => x * 2;
 ```
 
 ### Control Flow
@@ -182,7 +185,7 @@ if condition {
 }
 
 // When (pattern matching, like Kotlin's when)
-when value {
+when (value) {
     1 -> println("one");
     2, 3 -> println("two or three");
     in 4..10 -> println("four to ten");
@@ -198,9 +201,12 @@ loop { break; }  // infinite loop
 
 // Select (Go-style channel select)
 select {
-    case msg = <-channel1 -> handle(msg);
-    case <-channel2 -> handleOther();
-    default -> println("no message");
+    case msg <- channel1:
+        handle(msg);
+    case other <- channel2:
+        handleOther();
+    else:
+        println("no message");
 }
 ```
 
@@ -317,7 +323,7 @@ async fn fetchData(url: string) string {
 
 ### Concurrency (Go-style)
 ```stratos
-import "std/concurrent";
+use concurrent;
 
 val ch = Channel<int>();
 go fn() { ch.send(42); };
@@ -379,9 +385,11 @@ For interpretation: AST → Interpreter (AST-walking)
 ## Testing
 
 ```bash
-cd scripts && bash test-all.sh           # Run all example tests
-bash test-all.sh -v                       # Verbose
-bash test-all.sh --test hello-world       # Specific test
+scripts/test-lang.sh                     # Language conformance suite (tests/lang/)
+scripts/test-lang.sh --fmt               # ...and check `stratos fmt` round-trips
+scripts/test-all.sh                      # Examples suite (rebuilds first; --no-rebuild to skip)
+scripts/test-all.sh -v                   # Verbose
+scripts/test-all.sh --test hello-world   # One example
 stratos check src/main.st                 # Quick syntax validation
 ```
 

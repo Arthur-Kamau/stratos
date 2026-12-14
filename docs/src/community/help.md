@@ -27,7 +27,7 @@ If you encounter a problem, issue, or mistake with Stratos, there are several wa
    - Review closed issues for solutions
 
 3. **Try the examples**
-   - Review the [examples section](/examples/)
+   - Review the [examples section](https://github.com/Arthur-Kamau/stratos/tree/master/examples)
    - Look at the sample projects in the repository
    - Test with minimal code to isolate the problem
 

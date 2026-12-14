@@ -543,8 +543,8 @@ component App {
 
 ### 8.2 — Gesture Detection
 
-- [ ] `GestureDetector` wrapper widget — catches gesture events on children
-- [ ] Supported gestures:
+- [x] `GestureDetector` wrapper widget — catches gesture events on children
+- [x] Supported gestures (all below except `onPinch`):
   - `onTap` — single tap (already have onClick)
   - `onDoubleTap` — double tap
   - `onLongPress` — press and hold
@@ -552,7 +552,7 @@ component App {
   - `onSwipe(direction)` — swipe left/right/up/down
   - `onPinch` — pinch-to-zoom (if multi-touch available)
 - [ ] C++ Event.h: add gesture recognizer state machine
-- [ ] Native functions: `__gui_gesture_create()`, `__gui_gesture_set_on_*`
+- [x] Native functions: `__gui_gesture_detector_create()`, `__gui_gesture_set_on_*`
 - [ ] Stratos API: `GestureDetector(child, { onDoubleTap: fn() { ... } })`
 
 ### 8.3 — Missing Widgets
@@ -585,19 +585,19 @@ Implementation for each:
 
 ### 8.4 — Error Boundaries
 
-- [ ] `ErrorBoundary` widget — catches errors in child widget tree rendering
-- [ ] `fallback` widget shown when error occurs
+- [x] `ErrorBoundary` widget — catches errors in child widget tree rendering
+- [x] `fallback` widget shown when error occurs (`ErrorBoundaryWithFallback`)
 - [ ] Error propagation: child error → ErrorBoundary catches → shows fallback
-- [ ] `onError(fn(error))` callback for logging
+- [x] `onError(fn(error))` callback for logging
 - [ ] STUI syntax: `ErrorBoundary { ... } fallback { Text("Something went wrong") }`
 
 ### 8.5 — Responsive / MediaQuery
 
-- [ ] `MediaQuery` — provides screen size info to children
+- [x] `MediaQuery` — provides screen size info to children
   - `width`, `height` of window
   - `orientation` (portrait/landscape)
   - `breakpoint` (mobile/tablet/desktop thresholds)
-- [ ] `Responsive` widget — renders different children based on breakpoints
+- [x] `Responsive` widget — renders different children based on breakpoints
   ```stratos
   Responsive({
       mobile: fn() int => MobileLayout(),
@@ -629,20 +629,20 @@ Implementation for each:
 
 ### 9.3 — Transition Animations
 
-- [ ] `AnimatedContainer` — smoothly animates size, color, border changes
-- [ ] `FadeTransition` — opacity animation
-- [ ] `SlideTransition` — slide in/out
-- [ ] `ScaleTransition` — scale up/down
+- [x] `AnimatedContainer` — smoothly animates size, color, border changes
+- [x] `FadeTransition` — opacity animation
+- [x] `SlideTransition` — slide in/out
+- [x] `ScaleTransition` — scale up/down
 - [ ] Route transitions — animate between pages on navigation
 - [ ] Hero animations — shared element transitions between routes
 
 ### 9.4 — Remaining Infrastructure
 
 - [ ] `stratos serve <dir>` — dev server with hot reload for web target
-- [ ] `stratos fmt` for `.stui` files
+- [x] `stratos fmt` for `.stui` files
 - [ ] `stratos build` — detect and compile `.stui` files in project
-- [ ] `stui` block in `stratos.conf`
-- [ ] Web examples: hello, counter, todo, canvas, dashboard
+- [x] `stui` block in `stratos.conf`
+- [x] Web examples: hello, counter, todo, canvas, dashboard
 
 ---
 
@@ -681,10 +681,10 @@ Phase 7    Global State & Context                    MOSTLY COMPLETE
   ↓
 Phase 8    Lifecycle, Gestures & Missing Widgets      MOSTLY COMPLETE
   8.1  Lifecycle hooks (onMount, onDestroy, onUpdate)  ✅
-  8.2  Gesture detection (drag, swipe, long press)     ⬜ TODO
+  8.2  Gesture detection (drag, swipe, long press)     ✅
   8.3  Missing widgets (13 new widgets)                ✅
-  8.4  Error boundaries                                ⬜ TODO
-  8.5  Responsive / MediaQuery                         ⬜ TODO
+  8.4  Error boundaries                                ✅
+  8.5  Responsive / MediaQuery                         ✅
   ↓
 Phase 9    Polish & DX
   9.1  Form system

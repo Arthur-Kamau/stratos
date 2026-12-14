@@ -26,11 +26,11 @@ To run a specific example:
 
 ```bash
 # From project root
-./src/interpreter/cpp/build/stratos.exe run examples/<example-name>/src/main.st
+./src/build/stratos.exe run examples/<example-name>/src/main.st
 
 # Examples:
-./src/interpreter/cpp/build/stratos.exe run examples/callbacks/src/main.st
-./src/interpreter/cpp/build/stratos.exe run examples/stdlib-examples/07_strings/src/main.st
+./src/build/stratos.exe run examples/callbacks/src/main.st
+./src/build/stratos.exe run examples/stdlib-examples/07_strings/src/main.st
 ```
 
 ## Example Categories

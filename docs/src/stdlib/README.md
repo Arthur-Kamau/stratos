@@ -49,10 +49,9 @@ The Stratos Standard Library provides a comprehensive set of packages for common
 To use a standard library package, import it at the top of your Stratos file:
 
 ```stratos
-use io;
 use strings;
 
 fn main() {
-    io.println(strings.toUpper("hello world"));
+    println(strings.toUpper("hello world"));
 }
 ```

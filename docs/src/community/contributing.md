@@ -105,7 +105,7 @@ Resolves #123
 
 ### Compiler
 
-Located in `interpreter/C++/` - the Stratos compiler implementation.
+Located in `src/` - the Stratos compiler implementation.
 
 **Contribute by:**
 - Fixing compiler bugs

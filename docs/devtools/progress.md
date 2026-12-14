@@ -34,8 +34,8 @@
 - [x] Integration with NativeRegistry for Stratos code
 
 **Files Created:**
-- `interpreter/C++/include/stratos/Logger.h`
-- `interpreter/C++/src/devtools/Logger.cpp`
+- `src/include/stratos/Logger.h`
+- `src/src/devtools/Logger.cpp`
 
 **API Available in Stratos:**
 ```stratos
@@ -68,8 +68,8 @@ STRATOS_LOG_FATAL("Message");
 - [x] Integration with main.cpp (--devtools flag)
 
 **Files Created:**
-- `interpreter/C++/include/stratos/DevToolsServer.h`
-- `interpreter/C++/src/devtools/DevToolsServer.cpp`
+- `src/include/stratos/DevToolsServer.h`
+- `src/src/devtools/DevToolsServer.cpp`
 
 **Registered Handlers:**
 - Runtime.getVersion - Returns server version info
@@ -78,8 +78,8 @@ STRATOS_LOG_FATAL("Message");
 - Log.clear - Clear log buffer
 
 **Integration:**
-- Modified `interpreter/C++/src/main.cpp` to add --devtools flag support
-- Modified `interpreter/C++/build.sh` to compile DevTools server
+- Modified `src/src/main.cpp` to add --devtools flag support
+- Modified `src/build.sh` to compile DevTools server
 - Server starts on port 9222 when --devtools flag is present
 
 ### 4. DevTools UI (Web-based)
@@ -188,7 +188,7 @@ http://localhost:8080
 **3. Run Stratos Program with DevTools:**
 ```bash
 cd /home/kamau/Development/Projects/stratos
-./interpreter/C++/build/stratos run --devtools tests/devtools/devtools_demo.st
+./src/build/stratos run --devtools tests/devtools/devtools_demo.st
 ```
 
 **What You'll See:**
@@ -243,9 +243,9 @@ Browser UI:
   - 2 test files (.st)
 
 ### Files Modified
-- `interpreter/C++/src/main.cpp` - Added --devtools flag support
-- `interpreter/C++/src/runtime/NativeRegistry.cpp` - Integrated Logger
-- `interpreter/C++/build.sh` - Added DevTools compilation
+- `src/src/main.cpp` - Added --devtools flag support
+- `src/src/runtime/NativeRegistry.cpp` - Integrated Logger
+- `src/build.sh` - Added DevTools compilation
 
 ### Build
 - Binary size: 3.6M (with DevTools support)
@@ -341,7 +341,7 @@ Tasks:
 
 3. **Run your Stratos program with DevTools** (in another terminal):
    ```bash
-   ./interpreter/C++/build/stratos run --devtools your_program.st
+   ./src/build/stratos run --devtools your_program.st
    ```
 
 4. **Watch real-time logs** appear in the browser!

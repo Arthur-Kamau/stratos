@@ -40,7 +40,7 @@ Want to contribute to Stratos?
 
 ### Learning
 
-- [Examples](/examples/) - Code examples demonstrating language features
+- [Examples](https://github.com/Arthur-Kamau/stratos/tree/master/examples) - Code examples demonstrating language features
 - [GitHub Repository](https://github.com/stratos-lang/stratos) - Browse the source code
 - Sample Projects - See real-world Stratos applications
 
@@ -55,10 +55,10 @@ Want to contribute to Stratos?
 
 The Stratos repository contains:
 
-- **Compiler** (`interpreter/C++/`) - The Stratos compiler implementation
+- **Compiler** (`src/`) - The Stratos compiler implementation
 - **Standard Library** (`std/`) - Core functionality and modules
-- **Design Documents** (`design/`) - Language specifications and design decisions
-- **Samples** (`samples/`) - Example projects and templates
+- **Design Documents** (`docs/design/`) - Language specifications and design decisions
+- **Examples** (`examples/`) - Example projects and templates
 - **Tooling** (`tooling/`) - IDE plugins and development tools
 - **Documentation** (`docs/`) - This documentation site
 

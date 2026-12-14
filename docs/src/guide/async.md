@@ -154,7 +154,7 @@ async fn main() {
     ]);
     
     log.info("All tasks completed");
-    for (result in results) {
+    for result in results {
         log.info("Result: " + result);
     }
 }
@@ -191,7 +191,7 @@ async fn main() {
     
     val responses = await async.all(futures);
     
-    for (response in responses) {
+    for response in responses {
         print(response.text());
     }
 }
@@ -551,4 +551,4 @@ async fn fetchWithFallback(primaryUrl: string, fallbackUrl: string) Future<strin
 - [Error Handling](/guide/error-handling) - Deep dive into Result and error handling
 - [Standard Library - async](/reference/stdlib#async) - Full async module API reference
 - [Standard Library - net](/reference/stdlib#net) - Network operations
-- [Pattern Matching](/guide/pattern-matching) - Learn more about match expressions
+- [Pattern Matching](/guide/control-flow#pattern-matching-when) - Learn more about match expressions

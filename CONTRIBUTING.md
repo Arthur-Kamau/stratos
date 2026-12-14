@@ -20,22 +20,24 @@ Thank you for your interest in contributing to Stratos! This guide will help you
 
 Make sure you have the following installed:
 
-- **C++ compiler** (g++ 9+ or clang 10+)
-- **CMake** 3.15 or later
-- **LLVM** 14 or later
+- **C++20 compiler** (g++ 10+ or clang 12+)
+- **CMake** 3.20 or later (only for the CMake build; `build.sh` calls `g++` directly)
+- **System libraries**: OpenSSL, PostgreSQL client, MySQL client, hiredis, SDL2 (with SDL2_ttf and SDL2_image)
 - **Git**
 
 #### Ubuntu/Debian
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential cmake g++ git
+sudo apt-get install build-essential cmake g++ git \
+    libssl-dev libpq-dev libmysqlclient-dev libhiredis-dev \
+    libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
 ```
 
 #### macOS
 
 ```bash
-brew install cmake llvm@14
+brew install cmake openssl libpq mysql-client hiredis sdl2 sdl2_ttf sdl2_image
 # Xcode command line tools
 xcode-select --install
 ```
@@ -66,8 +68,8 @@ This creates the `stratos` binary at `src/build/stratos`.
 
 You should see output like:
 ```
-Stratos Compiler v0.1.0
-LLVM Backend
+Stratos Interpreter v0.3.0-dev
+Tree-walking Interpreter
 Built: Dec 28 2025 17:57:24
 ```
 
@@ -138,33 +140,37 @@ We have an automated test suite that runs all sample projects:
 
 ```bash
 # From project root
-./test-all.sh
+bash scripts/test-all.sh
 ```
 
 ### Test Options
 
 ```bash
 # Verbose output
-./test-all.sh -v
+scripts/test-all.sh -v
 
 # Skip rebuild (faster when binary hasn't changed)
-./test-all.sh --no-rebuild
+scripts/test-all.sh --no-rebuild
 
-# Run specific test
-./test-all.sh --test hello_world
+# Run specific example
+scripts/test-all.sh --test hello-world
 
 # Stop on first failure
-./test-all.sh --stop-on-fail
+scripts/test-all.sh --stop-on-fail
+
+# Language conformance suite (tests/lang/), optionally with the formatter round-trip check
+scripts/test-lang.sh
+scripts/test-lang.sh --fmt
 ```
 
 ### Running Individual Tests
 
 ```bash
 # Run a specific project
-stratos run samples/hello_world/src/main.st
+stratos run examples/hello-world/src/main.st
 
 # Run with verbose output
-stratos run samples/dependency_test/src/main.st -v
+stratos run examples/dependency-test/src/main.st -v
 ```
 
 ### Quick Validation with Check Command
@@ -230,15 +236,15 @@ stratos fmt . --check || {
 
 To add a new test:
 
-1. Create a project in `samples/`:
+1. Create a project in `examples/`:
    ```bash
-   mkdir -p samples/my_test/src
+   mkdir -p examples/my-test/src
    ```
 
-2. Create `samples/my_test/stratos.conf`:
+2. Create `examples/my-test/stratos.conf`:
    ```hocon
    project {
-     name = my_test
+     name = my-test
      version = "1.0.0"
      type = executable
    }
@@ -248,16 +254,17 @@ To add a new test:
    }
    ```
 
-3. Add your test code in `samples/my_test/src/main.st`
+3. Add your test code in `examples/my-test/src/main.st`
 
-4. Add the test name to `test-all.sh`:
-   ```bash
-   RUNNABLE_SAMPLES=(
-       "hello_world"
-       "my_test"  # Add here
-       # ... other tests
-   )
+4. Add a line for it to `examples/SUITE.txt` (the suite fails on unlisted examples):
    ```
+   my-test    pass
+   ```
+
+For a language feature or bug fix, add a conformance case instead: a small program
+`tests/lang/<area>/<name>.st` with its exact output in `<name>.expected` (or, for a program
+that must be rejected, text from the error in `<name>.error`). Run it with
+`scripts/test-lang.sh <name>`.
 
 ## Git Hooks
 
@@ -313,7 +320,7 @@ git commit --no-verify -m "Emergency fix"
    cd src
    bash build.sh
    cd ../..
-   ./test-all.sh
+   bash scripts/test-all.sh
    ```
 
 4. **Commit your changes**:
@@ -334,7 +341,7 @@ git commit --no-verify -m "Emergency fix"
 
 1. Plan the feature (update documentation if needed)
 2. Implement in appropriate source files
-3. Add test cases in `samples/`
+3. Add test cases in `examples/`
 4. Run tests to verify
 5. Commit changes
 
@@ -363,7 +370,7 @@ Files to modify:
 
 ### Pull Request Guidelines
 
-1. **Ensure all tests pass**: Run `./test-all.sh` before submitting
+1. **Ensure all tests pass**: Run `bash scripts/test-all.sh` before submitting
 2. **Write clear commit messages**:
    - First line: Brief summary (50 chars or less)
    - Blank line
@@ -385,7 +392,7 @@ Files to modify:
 ### PR Checklist
 
 - [ ] Code builds successfully
-- [ ] All tests pass (`./test-all.sh`)
+- [ ] All tests pass (`bash scripts/test-all.sh`)
 - [ ] New features have tests
 - [ ] Documentation updated if needed
 - [ ] Commit messages are clear
@@ -443,29 +450,29 @@ stratos/
 │   ├── build/                # Build output (gitignored)
 │   └── build.sh              # Build script
 ├── examples/                 # Example projects and tests
-│   ├── hello_world/
-│   ├── dependency_test/
-│   ├── oop_demo/
+│   ├── hello-world/
+│   ├── dependency-test/
+│   ├── oop-demo/
 │   └── ...
 ├── docs/                     # Documentation
 ├── tooling/vscode/           # VS Code extension
-├── test-all.sh               # Automated test runner
-├── install.sh                # Installation script
+├── scripts/test-all.sh       # Automated test runner
+├── scripts/install.sh        # Installation script
 └── .git/hooks/pre-commit     # Git hooks
 
 Key Files:
 ├── README.md                 # Project overview
 ├── CONTRIBUTING.md           # This file
-├── install.md                # Installation system docs
-├── TESTING_PLAN.md           # Testing strategy
-└── GIT_HOOKS_SETUP.md        # Git hooks documentation
+├── docs/user/installation.md # Installation system docs
+├── docs/developer/testing.md # Testing strategy
+└── docs/developer/git-hooks.md # Git hooks documentation
 ```
 
 ### Important Directories
 
 - **src/src/**: All C++ source code
 - **src/include/stratos/**: All header files
-- **samples/**: Example programs and test cases
+- **examples/**: Example programs and test cases
 - **docs/**: User-facing documentation
 
 ## Getting Help
@@ -491,8 +498,8 @@ bash build.sh
 ### Tests Fail After Changes
 
 1. Check if your changes broke existing functionality
-2. Run specific test to isolate: `./test-all.sh --test <name>`
-3. Run with verbose: `./test-all.sh -v`
+2. Run specific test to isolate: `bash scripts/test-all.sh --test <name>`
+3. Run with verbose: `bash scripts/test-all.sh -v`
 4. Check test output for error messages
 
 ### Symlink Not Working

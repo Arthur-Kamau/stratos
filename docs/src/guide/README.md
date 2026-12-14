@@ -137,48 +137,48 @@ stratos compile example.st -o example
 
 Learn Stratos through practical, runnable examples. Each section demonstrates key language features with complete, working code.
 
-### [Basics](/examples/basics)
+### [Basics](/guide/basics)
 Variables, types, and basic operations
 - Variable declarations (`val` and `var`)
 - Primitive types (int, double, string, bool)
 - Arithmetic and logical operators
 - Type conversions and casting
 
-### [Control Flow](/examples/control-flow)
+### [Control Flow](/guide/control-flow)
 If statements, loops, and pattern matching
 - If expressions and ternary operators
 - While and for loops
 - Pattern matching with `when`
 - Guards and multiple conditions
 
-### [Functions](/examples/functions)
+### [Functions](/guide/functions)
 Function declarations, lambdas, and pipe operators
 - Basic function syntax
 - Lambda expressions with `=>`
 - Higher-order functions
 - Pipe operator for function composition
 
-### [Null Safety](/examples/null-safety)
+### [Null Safety](/guide/null-safety)
 Optional types and safe navigation
 - `Option<T>` type with `Some` and `None`
 - Pattern matching with Option
 - Safe navigation and unwrapping
 
-### [Object-Oriented](/examples/oop)
+### [Object-Oriented](/guide/oop)
 Classes, interfaces, and inheritance
 - Class definitions and constructors
 - Interfaces and implementation
 - Inheritance with `super`
 - Encapsulation with private members
 
-### [Packages](/examples/packages)
+### [Packages](/guide/packages)
 Module system and imports
 - Package declarations
 - Importing and using modules
 - Dependency management
 - Multi-file projects
 
-### [Asynchronous Programming](/examples/async)
+### [Asynchronous Programming](/guide/async)
 Futures, async/await, and concurrent operations
 - Async functions and Futures
 - Using `await` keyword

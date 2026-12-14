@@ -32,12 +32,12 @@ std::vector<std::unique_ptr<Environment>> environments;
 
 **Key Components:**
 
-1. **AST Nodes** (`interpreter/C++/include/stratos/AST.h`)
+1. **AST Nodes** (`src/include/stratos/AST.h`)
    - All expressions/statements use `std::unique_ptr`
    - Automatic cleanup when AST is destroyed
    - Transfer semantics prevent double-free
 
-2. **Runtime Values** (`interpreter/C++/include/stratos/Interpreter.h:21-38`)
+2. **Runtime Values** (`src/include/stratos/Interpreter.h:21-38`)
    ```cpp
    struct RuntimeValue {
        std::any value;  // Type-erased storage
@@ -95,7 +95,7 @@ std::vector<std::unique_ptr<Environment>> environments;
 
 ### Issue #1: Dangling Pointers in Function/Class Structs ⚠️ CRITICAL
 
-**Location:** `interpreter/C++/include/stratos/Interpreter.h:116-128`
+**Location:** `src/include/stratos/Interpreter.h:116-128`
 
 ```cpp
 struct Function {
@@ -137,7 +137,7 @@ std::unique_ptr<std::vector<std::unique_ptr<Stmt>>> body;
 
 ### Issue #2: Raw Pointers in Module Functions ⚠️ CRITICAL
 
-**Location:** `interpreter/C++/include/stratos/Interpreter.h:138`
+**Location:** `src/include/stratos/Interpreter.h:138`
 
 ```cpp
 std::unordered_map<std::string, std::unordered_map<std::string, FunctionDecl*>> moduleFunctions;
@@ -209,7 +209,7 @@ Both objects keep each other alive forever
 
 ### Issue #4: Unguarded any_cast Operations ⚠️ HIGH
 
-**Location:** `interpreter/C++/include/stratos/Interpreter.h:30-37`
+**Location:** `src/include/stratos/Interpreter.h:30-37`
 
 ```cpp
 int asInt() const { return std::any_cast<int>(value); }  // Throws!
@@ -245,7 +245,7 @@ std::string asString() const {
 
 ### Issue #5: Environment Pointer Safety ⚠️ MEDIUM
 
-**Location:** `interpreter/C++/include/stratos/Interpreter.h:81-113`
+**Location:** `src/include/stratos/Interpreter.h:81-113`
 
 ```cpp
 struct Environment {
@@ -413,7 +413,7 @@ If exception handling doesn't properly unwind environments, resources leak.
 
 ### Priority 1: Fix Dangling Pointers (CRITICAL)
 
-**File:** `interpreter/C++/include/stratos/Interpreter.h`
+**File:** `src/include/stratos/Interpreter.h`
 
 ```cpp
 // BEFORE
@@ -565,10 +565,10 @@ The interpreter has a solid foundation with smart pointers, but needs critical f
 ## References
 
 - Analyzed Files:
-  - `interpreter/C++/include/stratos/Interpreter.h`
-  - `interpreter/C++/src/runtime/Interpreter.cpp`
-  - `interpreter/C++/include/stratos/AST.h`
-  - `interpreter/C++/src/runtime/NativeRegistry.cpp`
+  - `src/include/stratos/Interpreter.h`
+  - `src/src/runtime/Interpreter.cpp`
+  - `src/include/stratos/AST.h`
+  - `src/src/runtime/NativeRegistry.cpp`
 
 - Analysis Date: 2025-12-29
 - Analyzer: Claude Sonnet 4.5

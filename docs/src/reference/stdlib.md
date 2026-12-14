@@ -114,7 +114,7 @@ fn main() {
 
     // Splitting
     val parts = strings.split("apple,banana,orange", ",");
-    for (fruit in parts) {
+    for fruit in parts {
         print(fruit);
     }
 
@@ -150,7 +150,7 @@ io.readFile(path: string) string
 io.writeFile(path: string, content: string) bool
 io.appendFile(path: string, content: string) bool
 io.exists(path: string) bool
-io.delete(path: string) bool
+io.remove(path: string) bool
 ```
 
 ### Example
@@ -188,7 +188,7 @@ fn main() {
 JSON encoding and decoding.
 
 ```stratos
-use encoding/json;
+use json;
 
 fn main() {
     // Encode to JSON
@@ -211,7 +211,7 @@ fn main() {
 Base64 encoding and decoding.
 
 ```stratos
-use encoding/base64;
+use base64;
 
 fn main() {
     val original = "Hello, Stratos!";
@@ -231,14 +231,14 @@ fn main() {
 CSV parsing and generation.
 
 ```stratos
-use encoding/csv;
+use csv;
 
 fn main() {
     val csvData = "name,age,city\nAlice,30,NYC\nBob,25,LA";
 
     // Parse CSV
     val rows = csv.parse(csvData);
-    for (row in rows) {
+    for row in rows {
         print(row[0]);  // Print names
     }
 }
@@ -311,7 +311,7 @@ fn main() async {
 
     val users = await async.all(promises);
 
-    for (user in users) {
+    for user in users {
         log.info("Loaded: " + user.name);
     }
 }
@@ -333,26 +333,26 @@ use crypto;
 ### Hashing
 
 ```stratos
-crypto.sha256(data: string) string
-crypto.sha512(data: string) string
-crypto.md5(data: string) string
-crypto.blake2b(data: string) string
+crypto.sha256String(s: string) string
+crypto.sha512String(s: string) string
+crypto.sha1String(s: string) string
+crypto.md5String(s: string) string
 ```
 
 ### Random
 
 ```stratos
 crypto.randomBytes(length: int) Array<byte>
-crypto.randomInt(min: int, max: int) int
-crypto.randomString(length: int) string
+crypto.randomHex(length: int) string
+crypto.randomBase64(length: int) string
 crypto.uuid() string                       // Generate UUID v4
 ```
 
 ### Encryption (Symmetric)
 
 ```stratos
-crypto.aesEncrypt(data: string, key: string) string
-crypto.aesDecrypt(encrypted: string, key: string) string
+crypto.aesEncrypt(plaintext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>
+crypto.aesDecrypt(ciphertext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>
 ```
 
 ### Password Hashing
@@ -371,15 +371,15 @@ use log;
 fn main() {
     // Hash data
     val data = "Hello, Stratos!";
-    val hash = crypto.sha256(data);
+    val hash = crypto.sha256String(data);
     log.info("SHA-256: " + hash);
 
     // Generate random values
     val uuid = crypto.uuid();
     log.info("UUID: " + uuid);
 
-    val randomNum = crypto.randomInt(1, 100);
-    log.info("Random number: " + randomNum);
+    val token = crypto.randomHex(16);
+    log.info("Random token: " + token);
 
     // Password hashing
     val password = "secure_password";
@@ -408,18 +408,19 @@ use os;
 ### File System
 
 ```stratos
-os.readFile(path: string) string
-os.writeFile(path: string, content: string) bool
-os.appendFile(path: string, content: string) bool
-os.deleteFile(path: string) bool
-os.exists(path: string) bool
-os.isFile(path: string) bool
-os.isDir(path: string) bool
-os.mkdir(path: string) bool
-os.mkdirAll(path: string) bool              // Create with parents
-os.readDir(path: string) Array<string>
-os.rename(oldPath: string, newPath: string) bool
-os.copy(src: string, dest: string) bool
+// File operations live in the `io` module (use io;)
+io.readFile(path: string) string
+io.writeFile(path: string, content: string) bool
+io.appendFile(path: string, content: string) bool
+io.remove(path: string) bool
+io.exists(path: string) bool
+io.isFile(path: string) bool
+io.isDirectory(path: string) bool
+io.mkdir(path: string) bool
+io.mkdirAll(path: string) bool              // Create with parents
+io.readDir(path: string) Array<string>
+io.rename(oldPath: string, newPath: string) bool
+io.copy(src: string, dest: string) bool
 ```
 
 ### Process Management
@@ -437,7 +438,7 @@ os.getpid() int
 os.getenv(name: string) string?
 os.setenv(name: string, value: string) bool
 os.environ() Map<string, string>
-os.cwd() string                             // Current working directory
+os.getcwd() string                          // Current working directory
 os.chdir(path: string) bool                 // Change directory
 os.homedir() string
 os.tmpdir() string
@@ -455,15 +456,16 @@ os.hostname() string
 
 ```stratos
 use os;
+use io;
 use log;
 
 fn main() {
     // File operations
     val filename = "data.txt";
-    os.writeFile(filename, "Hello, Stratos!");
+    io.writeFile(filename, "Hello, Stratos!");
 
-    if (os.exists(filename)) {
-        val content = os.readFile(filename);
+    if (io.exists(filename)) {
+        val content = io.readFile(filename);
         log.info("Content: " + content);
     }
 
@@ -621,6 +623,6 @@ use strings.{trim, split};
 
 ## See Also
 
-- [Language Guide](/docs/v1.0.0/language/basics) - Learn Stratos language features
-- [Examples](/docs/v1.0.0/examples) - Practical code examples
-- [API Reference](/docs/v1.0.0/api) - Complete API documentation
+- [Language Guide](/guide/basics) - Learn Stratos language features
+- [Examples](https://github.com/Arthur-Kamau/stratos/tree/master/examples) - Practical code examples
+- [API Reference](/stdlib/) - Complete API documentation

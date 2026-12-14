@@ -20,7 +20,7 @@ use concurrent;
 
 fn main() {
     // Launch a goroutine with concurrent.go()
-    concurrent.go(|| {
+    concurrent.go(() => {
         print("Hello from goroutine!");
     });
 
@@ -48,7 +48,7 @@ fn worker(id: int) {
 fn main() {
     // Launch multiple workers
     for val i in 1..6 {
-        concurrent.go(|| {
+        concurrent.go(() => {
             worker(i);
         });
     }
@@ -132,8 +132,8 @@ fn consumer(ch: Channel<int>) {
 fn main() {
     val ch = concurrent.newChannel<int>(2);
 
-    concurrent.go(|| producer(ch));
-    concurrent.go(|| consumer(ch));
+    concurrent.go(() => producer(ch));
+    concurrent.go(() => consumer(ch));
 
     concurrent.sleep(500);
 }
@@ -181,7 +181,7 @@ fn main() {
 
     for val i in 1..6 {
         wg.add(1);
-        concurrent.go(|| {
+        concurrent.go(() => {
             worker(i, wg);
         });
     }
@@ -210,7 +210,7 @@ fn main() {
 
     for val i in 1..4 {
         wg.add(1);
-        concurrent.go(|| worker(i, wg));
+        concurrent.go(() => worker(i, wg));
     }
 
     wg.wait();
@@ -243,9 +243,9 @@ fn main() {
     val mutex = concurrent.newMutex();
 
     // Launch concurrent incrementers
-    concurrent.go(|| increment(mutex, 1000));
-    concurrent.go(|| increment(mutex, 1000));
-    concurrent.go(|| increment(mutex, 1000));
+    concurrent.go(() => increment(mutex, 1000));
+    concurrent.go(() => increment(mutex, 1000));
+    concurrent.go(() => increment(mutex, 1000));
 
     concurrent.sleep(500);
     print("Counter: " + counter);  // Should be 3000
@@ -308,7 +308,7 @@ fn main() {
 
     // Start workers
     for val w in 1..numWorkers + 1 {
-        concurrent.go(|| worker(w, jobs, results));
+        concurrent.go(() => worker(w, jobs, results));
     }
 
     // Send jobs
@@ -362,8 +362,8 @@ fn main() {
     val naturals = concurrent.newChannel<int>(10);
     val squares = concurrent.newChannel<int>(10);
 
-    concurrent.go(|| generate(naturals));
-    concurrent.go(|| square(naturals, squares));
+    concurrent.go(() => generate(naturals));
+    concurrent.go(() => square(naturals, squares));
 
     print_values(squares);
 }
@@ -382,26 +382,24 @@ fn main() {
     val ch1 = concurrent.newChannel<int>(1);
     val ch2 = concurrent.newChannel<string>(1);
 
-    concurrent.go(|| {
+    concurrent.go(() => {
         concurrent.sleep(100);
         ch1.send(42);
     });
 
-    concurrent.go(|| {
+    concurrent.go(() => {
         concurrent.sleep(50);
         ch2.send("hello");
     });
 
     // Wait for first available
     select {
-        case receive ch1:
-            val v = ch1.receive();
-            print("Received int: " + v)
-        case receive ch2:
-            val s = ch2.receive();
-            print("Received string: " + s)
-        default:
-            print("No channel ready")
+        case v <- ch1:
+            print("Received int: " + v);
+        case s <- ch2:
+            print("Received string: " + s);
+        else:
+            print("No channel ready");
     }
 }
 ```
@@ -419,11 +417,10 @@ fn main() {
     val timeout = time.after(1000);  // 1 second timeout
 
     select {
-        case receive ch:
-            val v = ch.receive();
-            print("Received: " + v)
-        case receive timeout:
-            print("Timed out!")
+        case v <- ch:
+            print("Received: " + v);
+        case t <- timeout:
+            print("Timed out!");
     }
 }
 ```
@@ -588,7 +585,7 @@ fn main() {
     val numWorkers = 3;
     for val i in 0..numWorkers {
         wg.add(1);
-        concurrent.go(|| fetcher(urls, results, wg));
+        concurrent.go(() => fetcher(urls, results, wg));
     }
 
     // Send URLs
@@ -598,7 +595,7 @@ fn main() {
     urls.close();
 
     // Collect results in separate goroutine
-    concurrent.go(|| {
+    concurrent.go(() => {
         wg.wait();
         results.close();
     });

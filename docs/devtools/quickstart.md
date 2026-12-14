@@ -27,7 +27,7 @@ You should see the DevTools interface with tabs. It will show "Disconnected" unt
 **In a new terminal:**
 ```bash
 cd /home/kamau/Development/Projects/stratos
-./interpreter/C++/build/stratos run --devtools tests/devtools/logging_demo.st
+./src/build/stratos run --devtools tests/devtools/logging_demo.st
 ```
 
 This will:
@@ -261,10 +261,10 @@ Events:  http://localhost:9222/events
 ## Files You Created
 
 ### C++ Backend
-- `interpreter/C++/include/stratos/Logger.h`
-- `interpreter/C++/src/devtools/Logger.cpp`
-- `interpreter/C++/include/stratos/DevToolsServer.h`
-- `interpreter/C++/src/devtools/DevToolsServer.cpp`
+- `src/include/stratos/Logger.h`
+- `src/src/devtools/Logger.cpp`
+- `src/include/stratos/DevToolsServer.h`
+- `src/src/devtools/DevToolsServer.cpp`
 
 ### Web UI
 - `devtools/ui/index.html`

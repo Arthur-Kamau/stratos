@@ -338,7 +338,7 @@ fn main() {
 ```stratos
 val numbers: Array<Optional<int>> = [Some(1), None, Some(3), None, Some(5)];
 
-for (num in numbers) {
+for num in numbers {
     val value = num ?? 0;
     print(value);
 }
@@ -349,7 +349,7 @@ for (num in numbers) {
 
 ```stratos
 fn firstPositive(numbers: Array<int>) Optional<int> {
-    for (num in numbers) {
+    for num in numbers {
         if num > 0 {
             return Some(num);
         }

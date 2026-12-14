@@ -104,23 +104,25 @@ stratos --version
 You should see output like:
 
 ```
-Stratos 0.1.0
+Stratos Interpreter v0.3.0-dev
+Tree-walking Interpreter
+Built: Mar 16 2026 11:47:17
 ```
 
 ## Building from Source
 
 ### Prerequisites
 
-- C++ compiler (g++ or clang)
-- CMake 3.15 or later
-- LLVM 14 or later
+- C++20 compiler (g++ 10+ or clang 12+)
+- CMake 3.20 or later (only for the CMake build)
+- System libraries: OpenSSL, PostgreSQL client, MySQL client, hiredis, SDL2 (with SDL2_ttf and SDL2_image)
 - Git
 
 ### Clone and Build
 
 ```bash
 git clone https://github.com/Arthur-Kamau/stratos.git
-cd stratos/interpreter/C++
+cd stratos/src
 bash build.sh
 ```
 
@@ -163,12 +165,11 @@ Configure Stratos with environment variables:
 | `STRATOS_INSTALL_DIR` | Installation directory (install script) | `~/.stratos` |
 | `STRATOS_VERSION` | Version to install (install script) | `latest` |
 | `STRATOS_CACHE` | Dependency cache | `~/.stratos/cache` |
-| `STRATOS_PATH` | Module search path | `./std:./deps` |
 
 Example:
 
 ```bash
-export STRATOS_HOME=/opt/stratos
+export STRATOS_INSTALL_DIR=/opt/stratos
 export STRATOS_CACHE=~/.cache/stratos
 ```
 
@@ -265,10 +266,10 @@ When building from source, ensure you have all dependencies:
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install build-essential cmake llvm-14 llvm-14-dev
+sudo apt-get install build-essential cmake libssl-dev libpq-dev libmysqlclient-dev libhiredis-dev libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
 
 # macOS
-brew install cmake llvm@14
+brew install cmake openssl libpq mysql-client hiredis sdl2 sdl2_ttf sdl2_image
 ```
 
 ## Next Steps

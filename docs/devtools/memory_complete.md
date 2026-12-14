@@ -84,7 +84,7 @@ python3 -m http.server 8080
 
 ### 2. Run Program with DevTools
 ```bash
-./src/interpreter/cpp/build/stratos run --devtools <your-program.st>
+./src/build/stratos run --devtools <your-program.st>
 ```
 
 ### 3. Open DevTools UI
@@ -143,19 +143,19 @@ fn main() {
 ## Files Created/Modified
 
 ### New Files (8)
-1. `src/interpreter/cpp/include/stratos/MemoryProfiler.h`
-2. `src/interpreter/cpp/src/devtools/MemoryProfiler.cpp`
+1. `src/include/stratos/MemoryProfiler.h`
+2. `src/src/devtools/MemoryProfiler.cpp`
 3. `src/devtools/ui/css/memory.css`
 4. `src/devtools/ui/js/memory.js`
 5. `tests/devtools/memory_demo.st`
 6. `docs/devtools/memory_complete.md` (this file)
 
 ### Modified Files (6)
-1. `src/interpreter/cpp/src/devtools/DevToolsServer.cpp` - Added Memory domain handlers
-2. `src/interpreter/cpp/src/runtime/Interpreter.cpp` - Added GC timing and MemoryProfiler integration
-3. `src/interpreter/cpp/src/main.cpp` - Connected MemoryProfiler to DevToolsServer
-4. `src/interpreter/cpp/build.sh` - Added MemoryProfiler.cpp to build
-5. `src/interpreter/cpp/CMakeLists.txt` - Added src/devtools/*.cpp to sources
+1. `src/src/devtools/DevToolsServer.cpp` - Added Memory domain handlers
+2. `src/src/runtime/Interpreter.cpp` - Added GC timing and MemoryProfiler integration
+3. `src/src/main.cpp` - Connected MemoryProfiler to DevToolsServer
+4. `src/build.sh` - Added MemoryProfiler.cpp to build
+5. `src/CMakeLists.txt` - Added src/devtools/*.cpp to sources
 6. `src/devtools/ui/index.html` - Linked memory.css and memory.js
 
 ## Statistics

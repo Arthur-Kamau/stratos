@@ -610,7 +610,7 @@ fn unique<T>(arr: Array<T>) Array<T> {
     val seen = Set<T>();
     val result = Array<T>();
 
-    for (item in arr) {
+    for item in arr {
         if (!seen.contains(item)) {
             seen.add(item);
             result.push(item);
@@ -653,7 +653,7 @@ class UserService {
     }
 
     fn findById(id: int) Option<models.User> {
-        for (user in this.users) {
+        for user in this.users {
             if (user.id == id) {
                 return Some(user);
             }
@@ -695,4 +695,4 @@ fn fromEnv() AppConfig {
 - [Object-Oriented Programming](/guide/oop) - Learn about classes and interfaces
 - [Error Handling](/guide/error-handling) - Work with Result and Option types
 - [Testing](/guide/testing) - Write tests for your packages
-- [Build System](/guide/build) - Advanced build configuration
+- [CLI Reference](/reference/cli) - Build commands and project configuration

@@ -116,7 +116,7 @@ The pipe operator allows you to chain function calls in a readable, left-to-righ
 ```stratos
 package main;
 
-fn double(x: int) int {
+fn twice(x: int) int {
     return x * 2;
 }
 
@@ -126,14 +126,14 @@ fn square(x: int) int {
 
 fn main() {
     // Without pipe operator
-    val result1 = square(double(5));
+    val result1 = square(twice(5));
     print(result1);  // 100
 
     // With pipe operator (more readable)
-    val result2 = 5 |> double() |> square();
+    val result2 = 5 |> twice() |> square();
     print(result2);  // 100
 
-    // Equivalent to: square(double(5))
+    // Equivalent to: square(twice(5))
 }
 ```
 
@@ -143,14 +143,14 @@ fn main() {
 package main;
 
 fn increment(x: int) int = x + 1;
-fn double(x: int) int = x * 2;
+fn twice(x: int) int = x * 2;
 fn square(x: int) int = x * x;
 
 fn main() {
     // Chain multiple operations
     val result = 3
         |> increment()  // 4
-        |> double()     // 8
+        |> twice()     // 8
         |> square();    // 64
 
     print(result);  // 64
@@ -192,7 +192,7 @@ package main;
 
 fn main() {
     // Single parameter
-    val double = (x) => x * 2;
+    val twice = (x) => x * 2;
 
     // Multiple parameters
     val add = (a, b) => a + b;
@@ -203,7 +203,7 @@ fn main() {
         return result;
     };
 
-    print(double(5));      // 10
+    print(twice(5));      // 10
     print(add(5, 3));      // 8
     print(multiply(4, 5)); // 20
 }
@@ -277,12 +277,12 @@ fn apply(x: int, operation: Function) int {
     return operation(x);
 }
 
-fn double(x: int) int = x * 2;
+fn twice(x: int) int = x * 2;
 fn square(x: int) int = x * x;
 
 fn main() {
     // Pass named functions
-    val doubled = apply(5, double);
+    val doubled = apply(5, twice);
     print(doubled);  // 10
 
     val squared = apply(5, square);
@@ -630,7 +630,7 @@ fn divide(a: int, b: int) int = a / b;
 // Utility functions
 fn square(x: int) int = x * x;
 fn cube(x: int) int = x * x * x;
-fn double(x: int) int = x * 2;
+fn twice(x: int) int = x * 2;
 fn increment(x: int) int = x + 1;
 
 // Higher-level functions
@@ -660,7 +660,7 @@ fn isPrime(n: int) bool {
 fn processNumber(x: int) int {
     return x
         |> increment()   // x + 1
-        |> double()      // (x + 1) * 2
+        |> twice()      // (x + 1) * 2
         |> square();     // ((x + 1) * 2)^2
 }
 
@@ -785,9 +785,9 @@ Recursive functions without tail-call optimization can cause stack overflow for 
 |---------|--------|---------|
 | Basic function | `fn name() { ... }` | `fn greet() { print("Hi"); }` |
 | With parameters | `fn name(param: Type)` | `fn add(a: int, b: int)` |
-| With return type | `fn name() Type` | `fn double(x: int) int` |
+| With return type | `fn name() Type` | `fn twice(x: int) int` |
 | Single expression | `fn name() Type = expr` | `fn square(x: int) int = x * x` |
-| Pipe operator | `value \|> func()` | `5 \|> double() \|> square()` |
+| Pipe operator | `value \|> func()` | `5 \|> twice() \|> square()` |
 | Lambda (single expr) | `(params) => expr` | `(x) => x * 2` |
 | Lambda (block) | `(params) => { ... }` | `(x) => { return x * 2; }` |
 | Higher-order function | `fn name(f: Function) Type` | `fn apply(x: int, f: Function) int` |

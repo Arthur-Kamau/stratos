@@ -63,7 +63,7 @@ The `.github/workflows/release.yml` workflow automates the release process:
 **Process**:
 1. Checks out code
 2. Sets up build tools (g++, cmake, etc.)
-3. Runs `interpreter/C++/build.sh`
+3. Runs `src/build.sh`
 4. Verifies build output
 5. Creates tar.gz archives
 6. Uploads binaries to GitHub Release
@@ -218,8 +218,8 @@ Test on multiple platforms:
 **Symptoms**: GitHub Actions workflow fails at "Build Stratos" step
 
 **Solutions**:
-1. Check if `interpreter/C++/build.sh` exists and is executable
-2. Verify build.sh works locally: `cd interpreter/C++ && bash build.sh`
+1. Check if `src/build.sh` exists and is executable
+2. Verify build.sh works locally: `cd src && bash build.sh`
 3. Check build dependencies in workflow (g++, cmake versions)
 
 ### Binary download fails, falls back to source build
@@ -274,7 +274,7 @@ Before pushing changes, test the installation script locally:
 
 ```bash
 # Simulate a local "release"
-cd interpreter/C++
+cd src
 bash build.sh
 mkdir -p /tmp/fake-release
 cp build/stratos /tmp/fake-release/stratos-linux-x86_64

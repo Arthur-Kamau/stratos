@@ -619,5 +619,4 @@ fn main() {
 
 - [Functions](/guide/functions) - Learn about function definitions and lambdas
 - [Error Handling](/guide/error-handling) - Work with Result and Option types
-- [Pattern Matching](/guide/pattern-matching) - Deep dive into advanced patterns
-- [Collections](/guide/collections) - Working with arrays, maps, and sets
+- [Collections](/stdlib/collections) - Working with arrays, maps, and sets

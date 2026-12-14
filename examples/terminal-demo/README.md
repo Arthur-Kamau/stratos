@@ -235,5 +235,5 @@ fn main() {
 
 ## See Also
 
-- [Terminal Module Documentation](../../docs/stdlib/terminal.md)
+- [Terminal Module Documentation](../../docs/src/stdlib/terminal.md)
 - [Standard Library Documentation](../../std/README.md)

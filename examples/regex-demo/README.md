@@ -265,6 +265,6 @@ val parts = strings.split(positions, ";");
 
 ## See Also
 
-- [Regex Module Documentation](../../docs/stdlib/regex.md)
+- [Regex Module Documentation](../../docs/src/stdlib/regex.md)
 - [Standard Library Documentation](../../std/README.md)
-- [Strings Module](../../docs/stdlib/strings.md)
+- [Strings Module](../../docs/src/stdlib/strings.md)

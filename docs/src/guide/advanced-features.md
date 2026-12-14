@@ -311,24 +311,24 @@ fn main() {
     val ch2 = concurrent.newChannel<string>(1);
 
     // Send values in separate goroutines
-    concurrent.go(|| {
+    concurrent.go(() => {
         concurrent.sleep(100);
         ch1.send(42);
     });
 
-    concurrent.go(|| {
+    concurrent.go(() => {
         concurrent.sleep(50);
         ch2.send("hello");
     });
 
     // Select waits on multiple channels
     select {
-        case receive ch1:
-            print("Received from ch1")
-        case receive ch2:
-            print("Received from ch2")
-        default:
-            print("No channel ready")
+        case v <- ch1:
+            print("Received from ch1");
+        case s <- ch2:
+            print("Received from ch2");
+        else:
+            print("No channel ready");
     }
 }
 ```

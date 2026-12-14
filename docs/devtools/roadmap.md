@@ -46,8 +46,8 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - WebSocket server using libwebsockets or similar
   - Message routing and handler registration
   - Connection management (multiple clients)
-  - File: `interpreter/C++/include/stratos/DevToolsServer.h`
-  - File: `interpreter/C++/src/devtools/DevToolsServer.cpp`
+  - File: `src/include/stratos/DevToolsServer.h`
+  - File: `src/src/devtools/DevToolsServer.cpp`
 
 - [ ] **DevTools UI Scaffold**
   - HTML/CSS/JavaScript single-page app
@@ -65,7 +65,7 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - Log levels: DEBUG, INFO, WARN, ERROR, FATAL
   - Structured log entries (timestamp, level, message, source location)
   - Thread-safe logging queue
-  - File: `interpreter/C++/include/stratos/Logger.h`
+  - File: `src/include/stratos/Logger.h`
 
 - [ ] **Logging View UI**
   - Real-time log stream display
@@ -86,7 +86,7 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - Line-based breakpoints
   - Conditional breakpoints
   - Breakpoint hit counts
-  - File: `interpreter/C++/include/stratos/DebugEngine.h`
+  - File: `src/include/stratos/DebugEngine.h`
 
 - [ ] **Execution Control**
   - Pause/Resume execution
@@ -157,7 +157,7 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - Track total allocations/deallocations
   - Monitor heap size over time
   - Object count by type
-  - File: `interpreter/C++/include/stratos/MemoryProfiler.h`
+  - File: `src/include/stratos/MemoryProfiler.h`
 
 - [ ] **GC Statistics**
   - Collection count and timing
@@ -207,7 +207,7 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - Intercept HTTP requests/responses
   - Record timing (DNS, connect, send, wait, receive)
   - Capture headers and body
-  - File: `interpreter/C++/include/stratos/NetworkMonitor.h`
+  - File: `src/include/stratos/NetworkMonitor.h`
 
 - [ ] **WebSocket Monitoring**
   - Track connections/disconnections
@@ -246,7 +246,7 @@ Inspired by [Dart DevTools](https://dart.dev/tools/dart-devtools), this roadmap 
   - Sample-based profiling
   - Function execution time
   - Call count tracking
-  - File: `interpreter/C++/include/stratos/Profiler.h`
+  - File: `src/include/stratos/Profiler.h`
 
 - [ ] **Timeline Recording**
   - Event markers
@@ -434,7 +434,7 @@ stratos/
 │   │       ├── codemirror/
 │   │       └── d3.js
 │   └── protocol.md
-├── interpreter/C++/
+├── src/
 │   ├── include/stratos/
 │   │   ├── DevToolsServer.h
 │   │   ├── DebugEngine.h

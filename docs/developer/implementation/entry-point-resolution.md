@@ -340,7 +340,7 @@ Searched for:
 A simple build script has been created for convenience:
 
 ```bash
-cd interpreter/C++
+cd src
 ./build.sh
 ```
 

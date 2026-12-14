@@ -403,7 +403,7 @@ fn circleArea(radius: double) double {
 
 Usage:
 ```stratos
-import math;
+use math;
 
 fn main() {
     print("PI = " + math.PI);
@@ -665,7 +665,7 @@ Use interfaces to define contracts. This makes your code more testable and allow
 
 ## Next Steps
 
-- [Pattern Matching](/guide/pattern-matching) - Work with complex data types
+- [Pattern Matching](/guide/control-flow#pattern-matching-when) - Work with complex data types
 - [Error Handling](/guide/error-handling) - Handle errors with Result types
-- [Generics](/guide/generics) - Write reusable code with type parameters
+- [Generics](/guide/advanced-features) - Write reusable code with type parameters
 - [Standard Library](/reference/stdlib) - Explore built-in types and utilities

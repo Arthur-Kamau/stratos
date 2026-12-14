@@ -23,7 +23,7 @@ A fast, type-safe, compiled (currently interpreted), and fun-to-write programmin
 
 The **Stratos C++ Interpreter** is the primary implementation, featuring a handwritten recursive descent parser and AST-walking interpreter. It supports a growing Standard Library including File I/O, JSON, HTTP, SQLite/PostgreSQL/MySQL/Redis database support, regex, crypto, and more.
 
-The **Stratos Package Manager** is integrated, allowing project creation (`stratos new`), building (`stratos build`), dependency management (`stratos deps`), and code formatting (`stratos fmt`).
+The **Stratos Package Manager** is integrated, allowing project creation (`stratos new`), building (`stratos build`), dependency management (`stratos get`), and code formatting (`stratos fmt`).
 
 **Tooling** includes a VS Code extension, IntelliJ plugin, Chrome-style DevTools (debugger, profiler, network monitor, memory inspector), an interactive web tutorial, and a documentation site.
 
@@ -32,8 +32,8 @@ The **Stratos Package Manager** is integrated, allowing project creation (`strat
 ```stratos
 package main;
 
-import "std/strings";
-import "std/math";
+use strings;
+use math;
 
 struct Point {
     x: float;
@@ -64,7 +64,7 @@ fn main() {
 
 - C++20 compiler (GCC 10+, Clang 12+)
 - CMake 3.20+
-- System libraries: `libssl-dev libpq-dev libmysqlclient-dev libhiredis-dev`
+- System libraries: `libssl-dev libpq-dev libmysqlclient-dev libhiredis-dev libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev`
 
 ### Build
 
@@ -110,9 +110,9 @@ stratos run ./examples/async-demo/
 | `stratos check <file\|dir>` | Syntax/semantic validation (no codegen) |
 | `stratos fmt <file\|dir> [-w]` | Format code (`-w` writes in-place) |
 | `stratos test` | Run tests |
-| `stratos doc <file>` | Generate documentation |
-| `stratos compile <dir>` | Compile to binary |
-| `stratos deps` | Manage dependencies |
+| `stratos doc generate` | Generate documentation (HTML, Markdown, or JSON) |
+| `stratos compile <file\|dir>` | Compile to binary |
+| `stratos get [url]` | Fetch and manage dependencies |
 
 ## Project Structure
 
@@ -123,7 +123,7 @@ stratos/
 │   ├── src/                    # Implementation (lexer, parser, runtime, etc.)
 │   ├── build.sh                # Linux build script
 │   └── CMakeLists.txt          # CMake configuration
-├── std/                        # Standard library (23 modules)
+├── std/                        # Standard library (24 modules)
 ├── examples/                   # 70+ example projects
 ├── external/                   # External packages (cli-args, colors, linq, valid)
 ├── docs/                       # Documentation site
@@ -161,6 +161,7 @@ stratos/
 | `std/convert` | Type conversions |
 | `std/zip` | Archive compression |
 | `std/greeting` | Greeting utilities |
+| `std/gui` | Native GUI widgets, signals, routing, stores |
 
 ## Important Disclaimer
 
@@ -189,11 +190,11 @@ We welcome contributions! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for:
 - Running tests and using git hooks
 - Code style guidelines and PR submission process
 
-All code should follow the [Stratos Style Guide](STYLE_GUIDE.md). Use `stratos fmt . -w` to format your code before submitting PRs.
+All code should follow the [Stratos Style Guide](docs/user/style-guide.md). Use `stratos fmt . -w` to format your code before submitting PRs.
 
 ## License
 
-Stratos is distributed under the terms of the Apache License (Version 2.0) and MIT license depending on the submodule. See `license` folder for details.
+Stratos is distributed under the terms of the Apache License (Version 2.0) and MIT license depending on the submodule. See `src/LICENCE.md` for details.
 
 ## Roadmap
 

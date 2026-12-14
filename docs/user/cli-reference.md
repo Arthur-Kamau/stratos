@@ -88,17 +88,14 @@ stratos run [options]              # Uses stratos.conf in current dir
 stratos run hello.st
 
 # Run project directory (automatically detects stratos.conf)
-stratos run samples/oop_demo/
+stratos run examples/oop-classes/
 
 # Run from inside project directory
-cd samples/oop_demo
+cd examples/oop-classes
 stratos run  # Uses stratos.conf entry point
 
 # Run with verbose output
 stratos run -v server.st
-
-# Run with arguments
-stratos run calculator.st 10 20
 ```
 
 **How it works:**
@@ -642,4 +639,4 @@ stratos --help
 stratos --version
 ```
 
-For more information, visit the [documentation](docs/).
+For more information, visit the [documentation](../README.md).

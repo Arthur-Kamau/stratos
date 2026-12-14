@@ -600,13 +600,13 @@ Generate docs automatically on each commit:
 
 ## Examples
 
-See the `examples/doc-example/` directory for a complete, well-documented example project demonstrating all documentation features.
+See the `examples/comments-and-documentation/` directory for a complete, well-documented example project demonstrating all documentation features.
 
 ## Learn More
 
 - [Implementation Guide](../developer/implementation/doc-generator.md) - Technical implementation details
-- [Example Project](../../examples/doc-example/) - Complete documented example
-- [Standard Library Docs](../../stdlib-docs/) - Generated standard library documentation
+- [Example Project](../../examples/comments-and-documentation/) - Complete documented example
+- [Standard Library Docs](../src/stdlib/README.md) - Generated standard library documentation
 
 ## Feedback
 

@@ -11,7 +11,7 @@ The Stratos project uses different licenses for different components:
 
 **License:** Apache License 2.0
 
-The Stratos compiler (located in `interpreter/C++/` and `compiler/`) is licensed under the Apache License, Version 2.0.
+The Stratos compiler (located in `src/` and `compiler/`) is licensed under the Apache License, Version 2.0.
 
 - ✓ Commercial use allowed
 - ✓ Modification allowed
@@ -38,7 +38,7 @@ The Stratos standard library (located in `std/`) is licensed under the MIT Licen
 
 **License:** MIT License
 
-All example code and samples (located in `samples/` and `examples/`) are licensed under the MIT License.
+All example code and samples (located in `examples/`) are licensed under the MIT License.
 
 - ✓ Free to use in your projects
 - ✓ Free to modify

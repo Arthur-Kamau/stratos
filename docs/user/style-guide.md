@@ -70,7 +70,7 @@ Always put a space after control flow keywords:
 // ✓ Correct
 if (condition) { }
 while (condition) { }
-for (item in list) { }
+for item in list { }
 
 // ✗ Incorrect
 if(condition) { }
@@ -379,7 +379,7 @@ while (count < 10) {
 #### For Loops (if supported)
 
 ```stratos
-for (item in collection) {
+for item in collection {
     println(item);
 }
 ```

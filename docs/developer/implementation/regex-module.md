@@ -238,8 +238,8 @@ val formatted = regex.replace("([0-9]{3})([0-9]{3})([0-9]{4})",
   - `README.md`
 
 ### Modified:
-- `src/interpreter/cpp/include/stratos/NativeRegistry.h` (added initRegex())
-- `src/interpreter/cpp/src/runtime/NativeRegistry.cpp` (added 230+ lines of implementation)
+- `src/include/stratos/NativeRegistry.h` (added initRegex())
+- `src/src/runtime/NativeRegistry.cpp` (added 230+ lines of implementation)
 - `std/README.md` (updated module listing)
 
 ## Performance Characteristics

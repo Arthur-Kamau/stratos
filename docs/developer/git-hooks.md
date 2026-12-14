@@ -213,7 +213,7 @@ git commit -m "Your changes"
 ./test-all.sh -v
 
 # Fix the issue
-vim interpreter/C++/src/...
+vim src/src/...
 
 # Rebuild and test
 ./test-all.sh
@@ -275,10 +275,10 @@ rm .git/hooks/pre-commit
 
 ```bash
 # 1. Make changes
-vim interpreter/C++/src/runtime/Interpreter.cpp
+vim src/src/runtime/Interpreter.cpp
 
 # 2. Build
-cd interpreter/C++
+cd src
 bash build.sh
 
 # 3. Test manually (optional but recommended)
@@ -286,7 +286,7 @@ cd ../..
 ./test-all.sh
 
 # 4. Stage changes
-git add interpreter/C++/src/runtime/Interpreter.cpp
+git add src/src/runtime/Interpreter.cpp
 
 # 5. Commit (hook runs automatically)
 git commit -m "Fix: Improve module loading
@@ -305,10 +305,10 @@ git push
 
 ```bash
 # 1. Make changes
-vim interpreter/C++/src/runtime/Interpreter.cpp
+vim src/src/runtime/Interpreter.cpp
 
 # 2. Build
-cd interpreter/C++
+cd src
 bash build.sh
 cd ../..
 

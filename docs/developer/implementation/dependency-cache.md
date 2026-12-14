@@ -317,7 +317,7 @@ Benefits:
 
 #### Lock File Management
 
-**File**: `interpreter/C++/src/config/LockFile.cpp`
+**File**: `src/src/config/LockFile.cpp`
 
 **Class**: `LockFileManager`
 
@@ -340,7 +340,7 @@ bool generate(const std::string& projectRoot);
 
 #### Cache Management
 
-**File**: `interpreter/C++/src/config/CacheManager.cpp`
+**File**: `src/src/config/CacheManager.cpp`
 
 **Class**: `CacheManager`
 
@@ -366,7 +366,7 @@ CacheStats getStats();
 
 #### Dependency Manager Integration
 
-**File**: `interpreter/C++/src/config/DependencyManager.cpp`
+**File**: `src/src/config/DependencyManager.cpp`
 
 The `DependencyManager` integrates both lock files and cache:
 

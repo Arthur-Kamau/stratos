@@ -70,9 +70,9 @@ The documentation generator is a complete documentation system that:
 ### Phase 1: Lexer Enhancement
 
 **Files Modified:**
-- `src/interpreter/cpp/include/stratos/Token.h`
-- `src/interpreter/cpp/include/stratos/Lexer.h`
-- `src/interpreter/cpp/src/lexer/Lexer.cpp`
+- `src/include/stratos/Token.h`
+- `src/include/stratos/Lexer.h`
+- `src/src/lexer/Lexer.cpp`
 
 **Changes:**
 
@@ -109,10 +109,10 @@ The documentation generator is a complete documentation system that:
 ### Phase 2: AST Enhancement
 
 **Files Created:**
-- `src/interpreter/cpp/include/stratos/DocComment.h`
+- `src/include/stratos/DocComment.h`
 
 **Files Modified:**
-- `src/interpreter/cpp/include/stratos/AST.h`
+- `src/include/stratos/AST.h`
 
 **Data Structures:**
 
@@ -146,8 +146,8 @@ struct DocComment {
 ### Phase 3: Parser Enhancement
 
 **Files Modified:**
-- `src/interpreter/cpp/include/stratos/Parser.h`
-- `src/interpreter/cpp/src/parser/Parser.cpp`
+- `src/include/stratos/Parser.h`
+- `src/src/parser/Parser.cpp`
 
 **Key Methods:**
 
@@ -177,9 +177,9 @@ struct DocComment {
 ### Phase 4: Documentation Model
 
 **Files Created:**
-- `src/interpreter/cpp/include/stratos/DocModel.h`
-- `src/interpreter/cpp/include/stratos/DocExtractor.h`
-- `src/interpreter/cpp/src/doc/DocExtractor.cpp`
+- `src/include/stratos/DocModel.h`
+- `src/include/stratos/DocExtractor.h`
+- `src/src/doc/DocExtractor.cpp`
 
 **Documentation Model Structure:**
 
@@ -241,12 +241,12 @@ public:
 ### Phase 5: Output Generators
 
 **Files Created:**
-- `src/interpreter/cpp/include/stratos/HTMLDocGenerator.h`
-- `src/interpreter/cpp/src/doc/HTMLDocGenerator.cpp`
-- `src/interpreter/cpp/include/stratos/MarkdownDocGenerator.h`
-- `src/interpreter/cpp/src/doc/MarkdownDocGenerator.cpp`
-- `src/interpreter/cpp/include/stratos/JSONDocGenerator.h`
-- `src/interpreter/cpp/src/doc/JSONDocGenerator.cpp`
+- `src/include/stratos/HTMLDocGenerator.h`
+- `src/src/doc/HTMLDocGenerator.cpp`
+- `src/include/stratos/MarkdownDocGenerator.h`
+- `src/src/doc/MarkdownDocGenerator.cpp`
+- `src/include/stratos/JSONDocGenerator.h`
+- `src/src/doc/JSONDocGenerator.cpp`
 
 #### HTML Generator
 
@@ -317,7 +317,7 @@ Generates structured JSON for tooling/API documentation:
 ### Phase 6: CLI Integration
 
 **Files Modified:**
-- `src/interpreter/cpp/src/main.cpp`
+- `src/src/main.cpp`
 
 **Added Functions:**
 - `handleDoc(int argc, char* argv[])` - Main doc command handler
@@ -352,8 +352,8 @@ Options:
 ### Phase 7: Build Configuration
 
 **Files Modified:**
-- `src/interpreter/cpp/CMakeLists.txt` - Added doc/*.cpp to glob
-- `src/interpreter/cpp/build.sh` - Added explicit doc source files
+- `src/CMakeLists.txt` - Added doc/*.cpp to glob
+- `src/build.sh` - Added explicit doc source files
 
 ## Doc Comment Syntax
 
@@ -500,6 +500,6 @@ The documentation generator was tested with:
 
 ## See Also
 
-- Example project: `examples/doc-example/`
+- Example project: `examples/comments-and-documentation/`
 - Generated stdlib docs: `stdlib-docs/`
 - Implementation plan: `/home/kamau/.claude/plans/mighty-shimmying-harbor.md`

@@ -325,14 +325,14 @@ Track regressions over time.
 
 ```bash
 cd samples/failing_test
-../../interpreter/C++/build/stratos run src/main.st -v
+../../src/build/stratos run src/main.st -v
 ```
 
 ### 3. Check Build Artifacts
 
 ```bash
 # Verify binary was rebuilt
-ls -lh interpreter/C++/build/stratos
+ls -lh src/build/stratos
 
 # Check build logs
 cat /tmp/stratos-build.log
@@ -342,7 +342,7 @@ cat /tmp/stratos-build.log
 
 ```bash
 cd samples/failing_test
-gdb ../../interpreter/C++/build/stratos
+gdb ../../src/build/stratos
 
 # In GDB:
 (gdb) run run src/main.st
