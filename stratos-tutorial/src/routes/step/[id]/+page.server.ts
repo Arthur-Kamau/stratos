@@ -1,49 +1,24 @@
 import type { PageServerLoad } from './$types';
 import { error, redirect } from '@sveltejs/kit';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-import { exec } from 'node:child_process';
+import { PROJECT_ID_PATTERN, createProject } from '$lib/server/runner';
 import { tutorialSteps } from '$lib/tutorial-steps';
-
-const execAsync = promisify(exec);
-
-const TEMP_PROJECTS_DIR = resolve(process.cwd(), 'temp_projects');
-// The interpreter built by src/build.sh (build.ps1 on Windows). Set STRATOS_BIN to use another binary.
-const STRATOS_EXECUTABLE_PATH = process.env.STRATOS_BIN
-    ?? resolve(process.cwd(), process.platform === 'win32' ? '../src/build/stratos.exe' : '../src/build/stratos');
 
 export const load: PageServerLoad = async ({ cookies, params }) => {
     // 1. Handle Project ID (Session)
+    // The id comes back from a cookie, which a visitor can edit: accept only ids of the
+    // shape this page issues, and replace anything else with a fresh one.
     let projectId = cookies.get('project_id');
-
-    if (!projectId) {
+    if (!projectId || !PROJECT_ID_PATTERN.test(projectId)) {
         projectId = `user_project_${randomBytes(8).toString('hex')}`;
-        cookies.set('project_id', projectId, { path: '/', maxAge: 60 * 60 * 24 * 30 }); // 30 days
-        
-        try {
-            const projectPath = join(TEMP_PROJECTS_DIR, projectId);
-            if (!existsSync(projectPath)) {
-                await execAsync(`"${STRATOS_EXECUTABLE_PATH}" new "${projectId}"`, {
-                    cwd: TEMP_PROJECTS_DIR
-                });
-            }
-        } catch (e: any) {
-            console.error('Failed to create dummy project:', e);
-            throw error(500, 'Failed to initialize user project.');
-        }
-    } else {
-        const projectPath = join(TEMP_PROJECTS_DIR, projectId);
-        if (!existsSync(projectPath)) {
-            try {
-                await execAsync(`"${STRATOS_EXECUTABLE_PATH}" new "${projectId}"`, {
-                    cwd: TEMP_PROJECTS_DIR
-                });
-            } catch (e: any) {
-                console.error(`Failed to recreate project ${projectId}:`, e);
-            }
-        }
+        cookies.set('project_id', projectId, { path: '/', maxAge: 60 * 60 * 24 * 30, sameSite: 'lax', httpOnly: true });
+    }
+    try {
+        // creates it on a first visit, or again if it was cleared out for being unused
+        await createProject(projectId);
+    } catch (e: any) {
+        console.error(`Failed to create project ${projectId}:`, e);
+        throw error(500, 'Failed to initialize user project.');
     }
 
     // 2. Handle Step Data

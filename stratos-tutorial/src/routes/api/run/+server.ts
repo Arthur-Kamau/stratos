@@ -1,18 +1,16 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { execFile } from 'node:child_process';
-import { writeFile, rm, mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
-
-// Path to the Stratos executable
-// The interpreter built by src/build.sh (build.ps1 on Windows). Set STRATOS_BIN to use another binary.
-const STRATOS_EXECUTABLE_PATH = process.env.STRATOS_BIN
-    ?? resolve(process.cwd(), process.platform === 'win32' ? '../src/build/stratos.exe' : '../src/build/stratos');
-// Path to the temp_projects directory inside stratos-tutorial
-const TEMP_PROJECTS_DIR = resolve(process.cwd(), 'temp_projects');
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+    PROJECT_ID_PATTERN,
+    TEMP_PROJECTS_DIR,
+    allowRun,
+    execFileAsync,
+    removeOldProjects,
+    runCommand,
+    sandboxRequiredButMissing
+} from '$lib/server/runner';
 
 // Limits on a run. Anyone who can reach this endpoint can submit any program, including
 // one that never ends, so every run is bounded in time, output and number.
@@ -20,13 +18,11 @@ const RUN_TIMEOUT_MS = 5_000;           // wall-clock limit; the process is kill
 const MAX_OUTPUT_BYTES = 256 * 1024;    // stdout or stderr beyond this kills the process
 const MAX_CODE_BYTES = 64 * 1024;       // largest program accepted
 const MAX_CONCURRENT_RUNS = 4;          // across all visitors
-// Ids are made by +page.server.ts. Anything else is refused: the id is used as a folder name.
-const PROJECT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 let activeRuns = 0;
 const runningProjects = new Set<string>();
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, getClientAddress }) => {
     try {
         const { code, projectId } = await request.json();
 
@@ -34,6 +30,18 @@ export const POST: RequestHandler = async ({ request }) => {
             return json({ error: 'Invalid request body: code and projectId must be strings' }, { status: 400 });
         }
 
+        if (sandboxRequiredButMissing) {
+            return json({ error: 'Running code is switched off: the server\'s sandbox is unavailable.' }, { status: 503 });
+        }
+        let address = 'unknown';
+        try {
+            address = getClientAddress();
+        } catch {
+            // no address available (some adapters): everyone shares one allowance
+        }
+        if (!allowRun(address)) {
+            return json({ error: 'Too many runs. Wait a minute and try again.' }, { status: 429 });
+        }
         if (!PROJECT_ID_PATTERN.test(projectId)) {
             return json({ error: 'Invalid project id' }, { status: 400 });
         }
@@ -62,8 +70,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
             // execFile runs the interpreter directly, with no shell, so nothing in the
             // request can be interpreted as a command.
-            const result = await execFileAsync(STRATOS_EXECUTABLE_PATH, ['run', projectId], {
+            const command = runCommand(projectId);
+            const result = await execFileAsync(command.file, command.args, {
                 cwd: TEMP_PROJECTS_DIR,
+                env: command.env,
                 timeout: RUN_TIMEOUT_MS,
                 killSignal: 'SIGKILL',
                 maxBuffer: MAX_OUTPUT_BYTES
@@ -86,6 +96,8 @@ export const POST: RequestHandler = async ({ request }) => {
         } finally {
             activeRuns--;
             runningProjects.delete(projectId);
+            // housekeeping; never delays or fails the response
+            removeOldProjects(projectId).catch(() => {});
         }
 
         return json({ stdout, stderr, exitCode });
