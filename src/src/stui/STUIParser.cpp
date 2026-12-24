@@ -128,6 +128,21 @@ ComponentDecl STUIParser::parseComponent() {
             component.computeds.push_back(parseComputedDecl());
         } else if (check(STUITokenType::PROP)) {
             component.props.push_back(parsePropDecl());
+        } else if (check(STUITokenType::IDENTIFIER) && peek().lexeme == "props") {
+            // props { name: type; other: type = default; }  (several `prop` declarations)
+            advance();
+            consume(STUITokenType::LEFT_BRACE, "Expected '{' after 'props'");
+            while (!check(STUITokenType::RIGHT_BRACE) && !isAtEnd()) {
+                int line = peek().line;
+                std::string name = consume(STUITokenType::IDENTIFIER, "Expected prop name").lexeme;
+                consume(STUITokenType::COLON, "Expected ':' after prop name");
+                std::string typeName = parseTypeName();
+                std::unique_ptr<STUIExpr> defaultValue;
+                if (match(STUITokenType::EQUAL)) defaultValue = parseExpression();
+                consume(STUITokenType::SEMICOLON, "Expected ';' after prop declaration");
+                component.props.push_back(PropDecl(name, typeName, std::move(defaultValue), line));
+            }
+            consume(STUITokenType::RIGHT_BRACE, "Expected '}' after props");
         } else if (check(STUITokenType::VIEW)) {
             component.viewRoot = parseViewBlock();
         } else if (check(STUITokenType::FN)) {
@@ -160,7 +175,7 @@ ComponentDecl STUIParser::parseComponent() {
             // Store function name -> "raw" (reconstruction happens in transpiler)
             component.functions.push_back({fnName, ""});
         } else {
-            throw error(peek(), "Expected 'state', 'computed', 'prop', 'view', or 'fn' inside component");
+            throw error(peek(), "Expected 'state', 'computed', 'prop', 'props', 'view', or 'fn' inside component");
         }
     }
 
@@ -325,6 +340,24 @@ void STUIParser::parseWidgetBody(WidgetNode& widget) {
     }
 }
 
+// A token as source text: the lexer strips the quotes of a string literal, so they
+// (and the escapes) are put back.
+static std::string tokenSource(const STUIToken& token) {
+    if (token.type != STUITokenType::STRING) return token.lexeme;
+    std::string out = "\"";
+    for (char c : token.lexeme) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\t': out += "\\t"; break;
+            case '$': out += "\\$"; break;
+            default: out += c;
+        }
+    }
+    return out + "\"";
+}
+
 EventHandler STUIParser::parseEventHandler(const std::string& name, int line) {
     std::unique_ptr<STUIExpr> handler;
 
@@ -342,7 +375,7 @@ EventHandler STUIParser::parseEventHandler(const std::string& name, int line) {
                 braceDepth--;
                 if (braceDepth == 0) break;
             }
-            bodySource += peek().lexeme + " ";
+            bodySource += tokenSource(peek()) + " ";
             advance();
         }
         consume(STUITokenType::RIGHT_BRACE, "Expected '}' to close event handler");
@@ -373,7 +406,7 @@ EventHandler STUIParser::parseEventHandler(const std::string& name, int line) {
                 braceDepth--;
                 if (braceDepth == 0) break;
             }
-            bodySource += peek().lexeme + " ";
+            bodySource += tokenSource(peek()) + " ";
             advance();
         }
         consume(STUITokenType::RIGHT_BRACE, "Expected '}' to close lambda");
@@ -594,7 +627,7 @@ std::unique_ptr<STUIExpr> STUIParser::parsePrimary() {
                     braceDepth--;
                     if (braceDepth == 0) break;
                 }
-                bodySource += peek().lexeme + " ";
+                bodySource += tokenSource(peek()) + " ";
                 advance();
             }
             consume(STUITokenType::RIGHT_BRACE, "Expected '}' to close lambda");

@@ -25,6 +25,9 @@ fn toLower(s: string) string;
 fn trim(s: string) string;
 fn split(s: string, delimiter: string) Array<string>;
 fn replace(s: string, old: string, new: string) string;
+fn replaceFirst(s: string, old: string, new: string) string;
+fn charCodeAt(s: string, index: int) int;
+fn codePointAt(s: string, index: int) int;
 fn replaceAll(s: string, old: string, new: string) string;
 fn repeat(s: string, count: int) string;
 

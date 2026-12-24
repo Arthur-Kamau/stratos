@@ -10,6 +10,7 @@
 #include <optional>
 #include <variant>
 #include <string>
+#include <fstream>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -317,6 +318,8 @@ public:
         // A method read off an instance (`val f = obj.method;`)
         FunctionDecl* method = nullptr;
         std::shared_ptr<ClassInstance> receiver;
+        // A function the runtime provides (the `next` handed to HTTP middleware)
+        std::function<RuntimeValue(const std::vector<RuntimeValue>&)> native;
     };
 
     // Execute a closure with arguments (public for GUI callback dispatch)
@@ -339,6 +342,7 @@ private:
         // Valid as long as the owning FunctionDecl exists in mainStatements or moduleStatements
         // Uses std::optional<std::reference_wrapper<>> for safe non-owning semantics
         std::optional<std::reference_wrapper<std::unique_ptr<std::vector<std::unique_ptr<Stmt>>>>> body;
+        bool isAsync = false;
     };
     std::unordered_map<std::string, Function> functions;
 
@@ -346,7 +350,8 @@ private:
     struct Class {
         std::string name;
         std::string moduleName;  // Module this class belongs to (for native function resolution)
-        std::string superclassName; // Declared superclass or interface ("" if none)
+        std::string superclassName; // First declared parent ("" if none)
+        std::vector<std::string> parentNames; // Superclass and interfaces, as written
         bool isStruct = false;      // Declared with `struct`: compared and printed by content
         // LIFETIME: Non-owning reference to ClassDecl::methods (stored in AST)
         // SAFETY: The AST in mainStatements/moduleStatements keeps the referenced methods alive
@@ -413,6 +418,8 @@ private:
     bool matchPattern(Expr* pattern, const RuntimeValue& subject, bool allowBareName,
                       PatternBindings& bindings, bool& matched);
     static RuntimeValue makeOptional(bool hasValue, const RuntimeValue& value);
+    static bool hasIntKeys(const RuntimeValue& map);
+    static RuntimeValue mapKey(const RuntimeValue& map, const std::string& key);
     static RuntimeValue makeResult(bool isOk, const RuntimeValue& payload);
     static bool isNoneValue(const RuntimeValue& value);
     bool valuesEqual(const RuntimeValue& a, const RuntimeValue& b, int depth = 0);
@@ -430,6 +437,7 @@ private:
     static RuntimeValue makeArray(const std::vector<RuntimeValue>& elements, const std::string& typeHint = "");
     static bool mapEntries(const RuntimeValue& value, std::vector<std::pair<std::string, RuntimeValue>>& out);
     std::vector<std::string> declaredFields(const std::string& className);
+    std::vector<std::string> lineage(const std::string& className);
     FunctionDecl* findMethod(const std::string& className, const std::string& methodName,
                              std::string* owner = nullptr);
     RuntimeValue callMethod(const std::shared_ptr<ClassInstance>& instance, FunctionDecl* method,
@@ -519,6 +527,45 @@ private:
 
     // Concurrency support
     void spawnGoroutine(const RuntimeValue& closureValue);
+
+    // Tasks: a started async function and the Future that stands for it
+    struct TaskState {
+        bool started = false;
+        bool done = false;
+        bool failed = false;
+        bool thrown = false;      // failed with a thrown value (in `value`), not a runtime error
+        bool observed = false;
+        RuntimeValue value;
+        std::string errorText;
+        std::vector<RuntimeValue> roots;
+        std::weak_ptr<ClassInstance> future;
+    };
+    std::unordered_map<int, std::shared_ptr<TaskState>> tasks;
+    std::vector<std::thread::id> finishedTaskThreads;
+    int nextTaskId = 1;
+    bool asyncDirect = false; // The next call of an async function runs its body (set by its task)
+    std::shared_ptr<TaskState> taskOf(const RuntimeValue& value);
+    RuntimeValue spawnTask(std::function<RuntimeValue()> body, std::vector<RuntimeValue> keep, bool daemon = false);
+    RuntimeValue awaitTask(const RuntimeValue& value);
+    void reportLostFailure(TaskState& state);
+    RuntimeValue toTask(const RuntimeValue& item);
+    bool callFutureMethod(const RuntimeValue& future, const std::string& method, const std::vector<RuntimeValue>& args);
+    bool callAsyncModule(const std::string& function, const std::vector<RuntimeValue>& args);
+    RuntimeValue timeAfter(const RuntimeValue& duration);
+
+    // std modules implemented here: time, synchronisation, files, processes, JsonValue
+    bool callStdModule(const std::string& module, const std::string& function, const std::vector<RuntimeValue>& args);
+    bool callStdObjectMethod(const std::shared_ptr<ClassInstance>& instance, const std::string& method,
+                             const std::vector<RuntimeValue>& args);
+    long long durationMillis(const RuntimeValue& value, const std::string& what);
+    std::string bytesOf(const RuntimeValue& value, const std::string& what);
+    bool sleepSliced(long long ms, const std::function<bool()>& stopped);
+    void sleepFor(long long ms);
+    RuntimeValue startTimer(long long ms, bool repeat, const std::shared_ptr<ClassInstance>& owner);
+    void dispatchSignals();
+    std::unordered_map<int, RuntimeValue> signalHandlers;
+    std::unordered_map<int, std::shared_ptr<std::fstream>> openFiles;
+    int nextFileHandle = 1;
     RuntimeValue createWorkerPool(int numWorkers, const RuntimeValue& workerFunc);
     RuntimeValue createPipeline(const RuntimeValue& inputChannel, const std::vector<RuntimeValue>& stages);
     void joinAllGoroutines();

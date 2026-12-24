@@ -150,7 +150,11 @@ std::unique_ptr<Stmt> Parser::declaration() {
             consume(TokenType::FN, "Expect 'fn' after 'async'.");
             return fnDeclaration("function", true, true);
         }
-        if (match({TokenType::FN})) return fnDeclaration("function", true); // Top level functions are public by default (exported)
+        // `fn name(...)` declares a function; `fn(...) { ... }` is a function value
+        if (check(TokenType::FN) && peekTypeAt(1) != TokenType::LEFT_PAREN) {
+            advance();
+            return fnDeclaration("function", true); // Top level functions are public by default (exported)
+        }
         if (match({TokenType::CLASS, TokenType::INTERFACE})) return classDeclaration();
         if (match({TokenType::STRUCT})) return structDeclaration();
         if (match({TokenType::ENUM})) return enumDeclaration();
@@ -347,9 +351,14 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
     }
 
     std::unique_ptr<VariableExpr> superclass = nullptr;
+    std::vector<Token> interfaces;
     if (match({TokenType::COLON})) {
         consume(TokenType::IDENTIFIER, "Expect superclass name.");
         superclass = std::make_unique<VariableExpr>(previous());
+        // class C : Base, P, Q   (at most one of them a class, the rest interfaces)
+        while (match({TokenType::COMMA})) {
+            interfaces.push_back(consume(TokenType::IDENTIFIER, "Expect interface name after ','."));
+        }
     }
 
     consume(TokenType::LEFT_BRACE, "Expect '{' before class body.");
@@ -417,6 +426,7 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
     consume(TokenType::RIGHT_BRACE, "Expect '}' after class body.");
 
     auto cls = std::make_unique<ClassDecl>(name, std::move(superclass), std::move(methods));
+    cls->interfaces = std::move(interfaces);
     cls->isInterface = isInterface;
     cls->documentation = takePendingDoc();
     return cls;
@@ -1131,15 +1141,55 @@ bool Parser::isAssignmentTarget(Expr* expr) {
     return false;
 }
 
+// Builds a call of a parser intrinsic (`__elvis`, `__safe_nav`, `__range`, ...)
+static std::unique_ptr<Expr> intrinsicCall(const std::string& name, const Token& at,
+                                           std::vector<std::unique_ptr<Expr>> args) {
+    return std::make_unique<CallExpr>(
+        std::make_unique<VariableExpr>(Token{TokenType::IDENTIFIER, name, at.line, at.column, at.file}),
+        Token{TokenType::RIGHT_PAREN, ")", at.line, at.column, at.file},
+        std::move(args));
+}
+
 std::unique_ptr<Expr> Parser::range() {
     std::unique_ptr<Expr> expr = pipe();
-    // a..b excludes b, a..=b includes it
+    // a..b excludes b, a..=b includes it; `a downTo b` counts down and includes b.
+    // Any of them may be followed by `step n` (n > 0).
+    bool isRange = false, inclusive = false, descending = false;
+    Token op = peek();
+    std::unique_ptr<Expr> right;
     if (match({TokenType::DOT_DOT, TokenType::DOT_DOT_EQUAL})) {
-        Token op = previous();
-        std::unique_ptr<Expr> right = pipe();
-        expr = std::make_unique<BinaryExpr>(std::move(expr), op, std::move(right));
+        op = previous();
+        inclusive = op.type == TokenType::DOT_DOT_EQUAL;
+        right = pipe();
+        isRange = true;
+    } else if (checkWord("downTo")) {
+        op = advance();
+        inclusive = true;
+        descending = true;
+        right = pipe();
+        isRange = true;
     }
-    return expr;
+    if (!isRange) return expr;
+
+    std::unique_ptr<Expr> step;
+    if (checkWord("step")) {
+        advance();
+        step = pipe();
+    }
+    if (!descending && !step) {
+        return std::make_unique<BinaryExpr>(std::move(expr), op, std::move(right));
+    }
+    // Lowered to __range(from, to, inclusive, step, descending)
+    if (!step) step = std::make_unique<LiteralExpr>("1", TokenType::NUMBER);
+    std::vector<std::unique_ptr<Expr>> args;
+    args.push_back(std::move(expr));
+    args.push_back(std::move(right));
+    args.push_back(inclusive ? std::make_unique<LiteralExpr>("true", TokenType::TRUE)
+                             : std::make_unique<LiteralExpr>("false", TokenType::FALSE));
+    args.push_back(std::move(step));
+    args.push_back(descending ? std::make_unique<LiteralExpr>("true", TokenType::TRUE)
+                              : std::make_unique<LiteralExpr>("false", TokenType::FALSE));
+    return intrinsicCall("__range", op, std::move(args));
 }
 
 std::unique_ptr<Expr> Parser::pipe() {
@@ -1222,22 +1272,41 @@ std::unique_ptr<Expr> Parser::comparison() {
     return expr;
 }
 
-// Builds a call of a parser intrinsic (`__elvis`, `__safe_nav`, ...)
-static std::unique_ptr<Expr> intrinsicCall(const std::string& name, const Token& at,
-                                           std::vector<std::unique_ptr<Expr>> args) {
-    return std::make_unique<CallExpr>(
-        std::make_unique<VariableExpr>(Token{TokenType::IDENTIFIER, name, at.line, at.column, at.file}),
-        Token{TokenType::RIGHT_PAREN, ")", at.line, at.column, at.file},
-        std::move(args));
-}
-
 // a ?: b  is a when it has a value (unwrapped if it is Some), otherwise b. Binds tighter
 // than comparison and looser than arithmetic; b is evaluated only when needed.
 std::unique_ptr<Expr> Parser::elvis() {
     std::unique_ptr<Expr> expr = bitwiseShift();
     if (match({TokenType::ELVIS})) {
         Token op = previous();
-        std::unique_ptr<Expr> fallback = elvis(); // right-associative
+        std::unique_ptr<Expr> fallback;
+        // a ?: return x / throw e / break / continue  leaves instead of giving a value.
+        // The jump is carried as the only branch of a subject-less `when`.
+        std::unique_ptr<Stmt> jump;
+        if (match({TokenType::RETURN})) {
+            Token keyword = previous();
+            std::unique_ptr<Expr> value;
+            if (!check(TokenType::SEMICOLON) && !check(TokenType::RIGHT_PAREN) && !check(TokenType::RIGHT_BRACE) &&
+                !check(TokenType::COMMA)) {
+                value = expression();
+            }
+            jump = std::make_unique<ReturnStmt>(keyword, std::move(value));
+        } else if (match({TokenType::BREAK})) {
+            jump = std::make_unique<BreakStmt>(previous());
+        } else if (match({TokenType::CONTINUE})) {
+            jump = std::make_unique<ContinueStmt>(previous());
+        } else if (checkWord("throw")) {
+            Token keyword = advance();
+            std::vector<std::unique_ptr<Expr>> thrown;
+            thrown.push_back(expression());
+            fallback = intrinsicCall("__throw", keyword, std::move(thrown));
+        } else {
+            fallback = elvis(); // right-associative
+        }
+        if (jump) {
+            std::vector<WhenCase> cases;
+            cases.emplace_back(std::vector<std::unique_ptr<Expr>>{}, std::move(jump), true);
+            fallback = std::make_unique<WhenExpr>(nullptr, std::move(cases));
+        }
         std::vector<std::unique_ptr<Expr>> args;
         args.push_back(std::move(expr));
         args.push_back(std::move(fallback));
@@ -1791,6 +1860,10 @@ std::unique_ptr<Expr> Parser::primary() {
                 }
             } while (match({TokenType::COMMA}));
             consume(TokenType::RIGHT_PAREN, "Expect ')' after lambda parameters.");
+            // Optional return type: (a: int, b: int) int => a + b
+            if (!check(TokenType::ARROW) && isTypeStart()) {
+                parseType();
+            }
             consume(TokenType::ARROW, "Expect '=>' after lambda parameters.");
             std::unique_ptr<Stmt> body = parseLambdaBody();
             return std::make_unique<LambdaExpr>(std::move(params), std::move(body));
@@ -1856,8 +1929,10 @@ std::unique_ptr<Expr> Parser::primary() {
     // Handle map/object literals: { key: value, ... }
     if (match({TokenType::LEFT_BRACE})) {
         std::vector<std::pair<std::string, std::unique_ptr<Expr>>> entries;
+        bool intKeys = true;
         if (!check(TokenType::RIGHT_BRACE)) {
             do {
+                intKeys = intKeys && check(TokenType::NUMBER);
                 // Accept both identifier and string literal as map keys
                 std::string keyStr;
                 if (check(TokenType::IDENTIFIER)) {
@@ -1878,7 +1953,9 @@ std::unique_ptr<Expr> Parser::primary() {
             } while (match({TokenType::COMMA}));
         }
         consume(TokenType::RIGHT_BRACE, "Expect '}' after map literal.");
-        return std::make_unique<MapLiteralExpr>(std::move(entries));
+        auto literal = std::make_unique<MapLiteralExpr>(std::move(entries));
+        literal->intKeys = intKeys;
+        return literal;
     }
 
     throw ParseError("Expect expression. Found: " + peek().lexeme, peek().line, peek().column);

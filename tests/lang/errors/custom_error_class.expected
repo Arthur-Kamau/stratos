@@ -1,0 +1,6 @@
+NotFound: not found: a.txt (a.txt)
+Error: not found: b.txt
+Timeout: timed out
+any: not found: c.txt
+plain
+plain caught: plain

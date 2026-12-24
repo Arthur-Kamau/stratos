@@ -1,0 +1,14 @@
+"a,b","c""d""e","two
+lines"
+1," padded ",3
+2
+a,b
+c"d"e
+two
+lines
+[ padded ]
+<p t="&quot;x&quot; &amp; &quot;y&quot; &lt;&apos;z&apos;&gt;">&lt;a&gt; &amp; &lt;b&gt; &lt;/p&gt;&lt;script&gt;</p>
+
+<a> & <b> </p><script>
+"x" & "y" <'z'>
+"a\"b\"c\\d\\e"

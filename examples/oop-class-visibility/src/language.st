@@ -1,19 +1,20 @@
 package main;
 
-class VisibilityTest {
-    fn privateMethod() {
-        println("Private method");
+// A second class in the same package (main.st uses it). Methods without `pub` are
+// private: only the class's own methods may call them.
+class Counter {
+    var count: int;
+
+    constructor() {
+        this.count = 0;
     }
 
-    pub fn publicMethod() {
-        println("Public method");
+    fn bump() {
+        this.count = this.count + 1;
     }
 
-    fn privateMethodInternalCall() {
-        println("Private method internal call");
-    }
-
-    pub fn callPrivate() {
-        this.privateMethod(); // Should work
+    pub fn increment() int {
+        this.bump(); // private, called from inside the class
+        return this.count;
     }
 }

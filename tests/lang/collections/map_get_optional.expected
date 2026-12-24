@@ -1,0 +1,17 @@
+None
+true
+d
+Some(1)
+1
+9
+1
+has 2
+none
+36
+None
+a b c 
+a=1 b=2 c=3 
+Some(Pair { first: "a", second: 1 })
+Some(Pair { first: "c", second: 3 })
+None
+true

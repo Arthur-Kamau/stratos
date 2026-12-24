@@ -1,6 +1,13 @@
 #!/bin/bash
 # Stratos Programming Language Installer
 # Usage: curl -sSL https://get.stratos-lang.org | sh
+#
+# Installs <prefix>/bin/stratos and the standard library in <prefix>/lib/stratos/std
+# (the binary looks for std there). The prefix is $STRATOS_INSTALL_DIR, default ~/.stratos.
+#
+#   scripts/install.sh --local     install from this checkout (no download): the binary
+#                                  $STRATOS_LOCAL_BINARY (default src/build/stratos) and std/
+#   STRATOS_NO_MODIFY_PATH=1       do not add the bin directory to the shell configuration
 
 set -e
 
@@ -15,6 +22,8 @@ NC='\033[0m' # No Color
 STRATOS_VERSION="${STRATOS_VERSION:-latest}"
 INSTALL_DIR="${STRATOS_INSTALL_DIR:-$HOME/.stratos}"
 BIN_DIR="$INSTALL_DIR/bin"
+STD_DIR="$INSTALL_DIR/lib/stratos/std"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 GITHUB_REPO="Arthur-Kamau/stratos"
 BINARY_NAME="stratos"
 
@@ -108,6 +117,62 @@ download_binary() {
     chmod +x "$BIN_DIR/$BINARY_NAME"
 
     echo -e "${GREEN}✓ Binary installed to $BIN_DIR/$BINARY_NAME${NC}"
+
+    download_std
+}
+
+# Copy the standard library from a source tree ($1 holds std/) to $STD_DIR
+install_std() {
+    local source_root="$1"
+    if [ ! -d "$source_root/std" ]; then
+        echo -e "${RED}Error: no std directory in $source_root${NC}"
+        exit 1
+    fi
+    rm -rf "$STD_DIR"
+    mkdir -p "$STD_DIR"
+    cp -R "$source_root/std/." "$STD_DIR/"
+    echo -e "${GREEN}✓ Standard library installed to $STD_DIR${NC}"
+}
+
+# Fetch the standard library that belongs to the downloaded binary
+download_std() {
+    local archive_url="https://github.com/$GITHUB_REPO/archive/refs/tags/$STRATOS_VERSION.tar.gz"
+    local work_dir
+    work_dir="$(mktemp -d)"
+    echo -e "${BLUE}Downloading the standard library from: $archive_url${NC}"
+    if command -v curl >/dev/null 2>&1; then
+        curl -sSL -f "$archive_url" -o "$work_dir/source.tar.gz"
+    else
+        wget -q "$archive_url" -O "$work_dir/source.tar.gz"
+    fi || {
+        rm -rf "$work_dir"
+        echo -e "${RED}Error: Failed to download the standard library${NC}"
+        echo -e "${YELLOW}Without it 'use math;' and the other std modules cannot be found.${NC}"
+        echo -e "${YELLOW}Copy std/ from the repository to $STD_DIR, or set STRATOS_STD.${NC}"
+        exit 1
+    }
+    tar -xzf "$work_dir/source.tar.gz" -C "$work_dir"
+    local source_root
+    source_root="$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    install_std "$source_root"
+    rm -rf "$work_dir"
+}
+
+# Install the binary and std of the checkout this script is in
+install_local() {
+    local repo_root
+    repo_root="$(cd "$SCRIPT_DIR/.." && pwd)"
+    local binary="${STRATOS_LOCAL_BINARY:-$repo_root/src/build/$BINARY_NAME}"
+    if [ ! -x "$binary" ]; then
+        echo -e "${RED}Error: no binary at $binary${NC}"
+        echo -e "${YELLOW}Build it first (cd src && bash build.sh) or set STRATOS_LOCAL_BINARY.${NC}"
+        exit 1
+    fi
+    mkdir -p "$BIN_DIR"
+    cp "$binary" "$BIN_DIR/$BINARY_NAME"
+    chmod +x "$BIN_DIR/$BINARY_NAME"
+    echo -e "${GREEN}✓ Binary installed to $BIN_DIR/$BINARY_NAME${NC}"
+    install_std "$repo_root"
 }
 
 # Build from source (fallback)
@@ -137,7 +202,7 @@ build_from_source() {
     }
 
     # Build
-    cd "$repo_dir/src/interpreter/cpp"
+    cd "$repo_dir/src"
     echo -e "${BLUE}Building...${NC}"
     bash build.sh || {
         echo -e "${RED}Error: Build failed${NC}"
@@ -148,8 +213,10 @@ build_from_source() {
     mkdir -p "$BIN_DIR"
     cp build/stratos "$BIN_DIR/$BINARY_NAME"
     chmod +x "$BIN_DIR/$BINARY_NAME"
+    install_std "$repo_dir"
 
     # Cleanup
+    cd /
     rm -rf "$repo_dir"
 
     echo -e "${GREEN}✓ Built and installed from source${NC}"
@@ -157,6 +224,10 @@ build_from_source() {
 
 # Setup PATH
 setup_path() {
+    if [ "${STRATOS_NO_MODIFY_PATH:-0}" = "1" ]; then
+        echo -e "${YELLOW}PATH not changed (STRATOS_NO_MODIFY_PATH=1). Add $BIN_DIR to it yourself.${NC}"
+        return
+    fi
     local shell_rc=""
     local shell_name="$(basename "$SHELL")"
 
@@ -197,11 +268,12 @@ setup_path() {
 
 # Verify installation
 verify_installation() {
-    if [ -x "$BIN_DIR/$BINARY_NAME" ]; then
+    if [ -x "$BIN_DIR/$BINARY_NAME" ] && [ -d "$STD_DIR" ]; then
         echo ""
         echo -e "${GREEN}✓ Stratos installed successfully!${NC}"
         echo ""
         echo -e "${BLUE}Installation location:${NC} $BIN_DIR/$BINARY_NAME"
+        echo -e "${BLUE}Standard library:${NC} $STD_DIR"
 
         # Try to run and show version
         if echo "$PATH" | grep -q "$BIN_DIR"; then
@@ -243,11 +315,15 @@ main() {
     echo ""
 
     detect_platform
-    get_latest_version
-    download_binary
+    if [ "${1:-}" = "--local" ]; then
+        install_local
+    else
+        get_latest_version
+        download_binary
+    fi
     setup_path
     verify_installation
 }
 
 # Run main function
-main
+main "$@"

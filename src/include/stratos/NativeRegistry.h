@@ -45,6 +45,11 @@ class NativeRegistry {
 public:
     static NativeRegistry& getInstance();
 
+    // The program's own command-line arguments (os.args()): what follows `--` in
+    // `stratos run file.st -- a b`, or every argument of a built executable
+    static void setProgramArgs(const std::vector<std::string>& args);
+    static const std::vector<std::string>& programArgs();
+
     // Register a native function with its implementation
     void registerFunction(const std::string& moduleName, const std::string& functionName, NativeFunction func);
 
@@ -95,6 +100,7 @@ private:
     void initNet();
     void initHTTP();
     void initOS();
+    void initExtras();
     void initCrypto();
     void initZip();
     void initTesting();

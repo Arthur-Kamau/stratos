@@ -1,87 +1,56 @@
 #ifndef STRATOS_FORMATTER_H
 #define STRATOS_FORMATTER_H
 
-#include "stratos/AST.h"
 #include <string>
-#include <sstream>
 #include <vector>
-#include <memory>
 
 namespace stratos {
 
 /**
- * Formats Stratos source code according to standard style
+ * Formats Stratos source code.
  *
- * Style Guidelines:
- * - 4 spaces for indentation (no tabs)
- * - Opening braces on same line
- * - Space after keywords (if, while, for, fn, class)
- * - No space before opening parenthesis in function calls
- * - Space around operators (=, +, -, *, /, ==, !=, etc.)
- * - Blank line between top-level declarations
+ * The formatter works on the source text, not on the AST: the parser lowers several
+ * constructs (`?:`, `?.`, ranges, `throw`, string interpolation) and drops comments, so
+ * a printer of the AST cannot reproduce a program. Working on the text keeps every token
+ * and every comment by construction; only white space changes.
+ *
+ * What it does:
+ * - 4 spaces of indentation per open `{`, `(` or `[` (no tabs); bodies of `case x:` and
+ *   continuation lines (a line starting with `.`, or following a line that ends in an
+ *   operator) are indented one level more
+ * - one space around `=`, `==`, `+`, `&&`, `->`, `=>`, `?:` and the like, after `,`, `;`
+ *   and `:`, before `{`, and after keywords such as `if` and `while`
+ * - no space inside `(...)` and `[...]`, before `,` and `;`, around `.` and `..`, or
+ *   between a function name and `(`
+ * - where a symbol has more than one meaning (`<`, `>`, `*`, `&`, `?`, `!`), the spacing
+ *   in the source is kept
+ * - line breaks are kept; runs of blank lines become one; trailing white space goes;
+ *   the file ends with one newline
+ * - string literals and comments are copied as they are (a block comment that spans
+ *   lines moves with the line it starts on)
+ *
+ * Formatting is idempotent: format(format(x)) == format(x).
  */
-class Formatter : public ASTVisitor {
+class Formatter {
 public:
-    Formatter();
-
-    /**
-     * Format a list of statements
-     * @param statements AST statements to format
-     * @return Formatted source code
-     */
-    std::string format(const std::vector<std::unique_ptr<Stmt>>& statements);
-
-    // Expression visitors
-    void visit(BinaryExpr& expr) override;
-    void visit(UnaryExpr& expr) override;
-    void visit(LiteralExpr& expr) override;
-    void visit(VariableExpr& expr) override;
-    void visit(CallExpr& expr) override;
-    void visit(IndexExpr& expr) override;
-    void visit(GroupingExpr& expr) override;
-    void visit(CastExpr& expr) override;
-    void visit(MapLiteralExpr& expr) override;
-    void visit(ArrayLiteralExpr& expr) override;
-    void visit(LambdaExpr& expr) override;
-    void visit(AwaitExpr& expr) override;
-    void visit(StructInitExpr& expr) override;
-    void visit(WhenExpr& expr) override;
-    void visit(InterpolatedStringExpr& expr) override;
-
-    // Statement visitors
-    void visit(VarDecl& stmt) override;
-    void visit(FunctionDecl& stmt) override;
-    void visit(ClassDecl& stmt) override;
-    void visit(EnumDecl& stmt) override;
-    void visit(TypeAliasDecl& stmt) override;
-    void visit(PackageDecl& stmt) override;
-    void visit(UseStmt& stmt) override;
-    void visit(BlockStmt& stmt) override;
-    void visit(ExpressionStmt& stmt) override;
-    void visit(PrintStmt& stmt) override;
-    void visit(IfStmt& stmt) override;
-    void visit(WhileStmt& stmt) override;
-    void visit(ForStmt& stmt) override;
-    void visit(ReturnStmt& stmt) override;
-    void visit(BreakStmt& stmt) override;
-    void visit(ContinueStmt& stmt) override;
-    void visit(DeferStmt& stmt) override;
-    void visit(DestructuringDecl& stmt) override;
-    void visit(SelectStmt& stmt) override;
-    void visit(TryStmt& stmt) override;
-    void visit(ExpectExpr& expr) override;
+    std::string format(const std::string& source);
 
 private:
-    std::ostringstream output_;
-    int indentLevel_;
-    bool needsBlankLine_;
+    enum class Kind { Word, Number, String, Char, LineComment, BlockComment, Punct };
 
-    void indent();
-    void newline();
-    void space();
-    void write(const std::string& text);
-    void formatBlock(const std::vector<std::unique_ptr<Stmt>>& statements, bool addBraces = true);
-    void formatArguments(const std::vector<std::unique_ptr<Expr>>& args);
+    struct Piece {
+        Kind kind;
+        std::string text;
+        bool spaceBefore = false;   // white space before it on the same line
+        int newlinesBefore = 0;     // line breaks between the previous piece and this one
+        int column = 0;             // width of the white space that led its line in the source
+    };
+
+    static std::vector<Piece> scan(const std::string& source);
+    static bool isControlKeyword(const std::string& word);
+    static bool endsOperand(const Piece& piece);
+    static bool wantsSpace(const std::vector<Piece>& pieces, size_t next);
+    static bool spaceBetween(const std::vector<Piece>& pieces, size_t next);
 };
 
 } // namespace stratos

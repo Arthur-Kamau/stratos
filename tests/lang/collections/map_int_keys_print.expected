@@ -1,0 +1,9 @@
+{1: "one", 2: "two", 10: "ten"}
+[1, 2, 10]
+2
+3
+11
+ten
+Some(Pair { first: 1, second: "one" })
+{3: 30, 7: 70}
+{"1": "text key"}

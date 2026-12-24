@@ -1,0 +1,42 @@
+# std functions declared without a body that the interpreter implements itself (they
+# need its scheduler or its values) rather than NativeRegistry. One `module.function`
+# per line. Read by scripts/std-natives.py and, through the list of the same name in
+# SemanticAnalyzer.cpp (implementedByInterpreter), by `stratos check`.
+concurrent.go
+concurrent.newWorkerPool
+concurrent.pipeline
+concurrent.newSemaphore
+concurrent.newRWMutex
+concurrent.newOnce
+concurrent.newBufferedChannel
+concurrent.goWithArgs
+concurrent.getThreadCount
+async.run
+async.spawn
+async.all
+async.race
+async.timeout
+time.now
+time.unix
+time.fromMillis
+time.sleep
+time.milliseconds
+time.seconds
+time.minutes
+time.hours
+time.days
+time.date
+time.dateTime
+time.parse
+time.sleepUntil
+time.after
+time.tick
+time.newTimer
+time.newTicker
+io.open
+io.create
+io.tempFile
+os.signal
+os.spawn
+crypto.newHash
+crypto.newHMAC

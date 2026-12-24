@@ -69,13 +69,13 @@ fn main() {
         val unsafeStr = "hello";
         val safeInt = unsafeStr as? int;
         
-        // Check if result is void/null (simplified check for now)
-        // In Stratos, void prints as nothing or we can check type if we had type inspection
-        // For now, let's just print it. If it didn't crash, it worked.
-        println("Safe cast 'hello' as? int result: '" + safeInt + "' (should be empty/void)");
-    
+        // `as?` gives an Optional: None when the cast fails, Some(value) when it works
+        println("Safe cast 'hello' as? int result: " + safeInt); // None
+        println("With a fallback: " + (safeInt ?: -1)); // -1
+
         val safeValid = "123" as? int;
-        println("Safe cast '123' as? int result: " + safeValid); // Expected: 123
-    
+        println("Safe cast '123' as? int result: " + safeValid); // Some(123)
+        println("Unwrapped: " + (safeValid ?: 0)); // 123
+
         println("\n--- Casting Tests Complete ---");
     }

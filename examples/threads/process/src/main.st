@@ -1,36 +1,26 @@
 package main;
 
-/**
-*  types =>  int, number, double , string , bool, char
-*  
-*/
+use concurrent;
 
-fn main(){
+// Runs an activity (see activity.st) in the background and reads its results as
+// they arrive.
+fn main() {
+    val activity = MyActivity("squares");
+    activity.init(5);
 
-   // mutable  and nullable 
-   var name_first  = "kamau" ;
-   //  mutable  and nullable  with explicit type
-   var name_second : string  = "kamau" ;
-   // mutable  and nullable  with explicit type string literal 
-   var name_second : string  = """ 
-       This
-       is 
-       a 
-       literal 
-   
-   """ ;
-      // mutable  and nullable
-    var letter : Char = 'v'  // ensure single quote
+    // run() goes on in a goroutine; main keeps reading from the results channel
+    go activity.run();
 
-   // imutable and nullable
-   var userAge  = SomeFunction(); 
-   //  imutable  and nullable  with explicit type
-   var userHeight : int  = 145 ;
+    var total = 0;
+    loop {
+        val value = activity.results.receive();
+        if value == None {
+            break; // the channel was closed: the activity is done
+        }
+        println("result: ${value}");
+        total = total + value;
+    }
+    println("total: ${total}");
 
-   // non nullable and imutable 
-   var userLat  = 12.333 ; 
-   // non nullable and imutable   with explicit type
-   var userLong : double = 12.333 ; 
-   //  non nullable and mutable
-    var mutable userAngle : double = 12.333 ; 
+    activity.destroy();
 }

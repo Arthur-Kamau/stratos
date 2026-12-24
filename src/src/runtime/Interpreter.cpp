@@ -1,5 +1,14 @@
 #include <limits>
 #include "stratos/Interpreter.h"
+#include <csignal>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <cstring>
+#include <random>
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include "stratos/Lexer.h"
 #include "stratos/Parser.h"
 #include "stratos/MemoryProfiler.h"
@@ -281,6 +290,21 @@ void Interpreter::visit(BinaryExpr& expr) {
             }
         }
 
+        // The same through the module that declares the enum: os.Platform.LINUX
+        if (auto* qualified = dynamic_cast<BinaryExpr*>(expr.left.get())) {
+            auto* moduleVar = dynamic_cast<VariableExpr*>(qualified->left.get());
+            auto* enumVar = dynamic_cast<VariableExpr*>(qualified->right.get());
+            auto* valueVar = dynamic_cast<VariableExpr*>(expr.right.get());
+            if (qualified->op.type == TokenType::DOT && moduleVar && enumVar && valueVar) {
+                RuntimeValue* module = currentEnv->find(moduleVar->name.lexeme);
+                RuntimeValue* value = currentEnv->find(enumVar->name.lexeme + "." + valueVar->name.lexeme);
+                if (module && module->type == "module" && value) {
+                    lastValue = *value;
+                    return;
+                }
+            }
+        }
+
         // Evaluate left side for other DOT access patterns
         expr.left->accept(*this);
         RuntimeValue left = lastValue;
@@ -531,7 +555,7 @@ void Interpreter::storeElement(RuntimeValue& container, const RuntimeValue& inde
         }
     }
     if (anyPtr && container.type.starts_with("map")) {
-        if (index.type != "string") error("Map key must be a string, got " + index.type);
+        if (index.type != "string" && index.type != "int") error("Map key must be a string or an int, got " + index.type);
         // Keys are strings; an int key names the entry written with that number ({1: "one"})
         std::string key = index.type == "int" ? std::to_string(index.asInt()) : index.asString();
         if (auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr)) {
@@ -622,7 +646,8 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
                 lastValue = RuntimeValue(std::any(left.asDouble() + right.asDouble()), "double");
             } else if (left.type == "int" && right.type == "int") {
                 lastValue = RuntimeValue(std::any(left.asInt() + right.asInt()), "int");
-            } else if (left.type == "string" || right.type == "string") {
+            } else if (left.type == "string" || right.type == "string" ||
+                       (left.type == "char" && right.type == "char")) {
                 // String concatenation: the other operand takes its println form
                 lastValue = RuntimeValue(stringify(left) + stringify(right));
             } else if (left.type.starts_with("array") && right.type.starts_with("array")) {
@@ -671,8 +696,14 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
                 int divisor = right.asInt();
                 if (divisor == 0) error("Division by zero (modulo)");
                 lastValue = RuntimeValue(static_cast<int>(static_cast<long long>(left.asInt()) % divisor));
+            } else if ((left.type == "int" || left.type == "double") && (right.type == "int" || right.type == "double")) {
+                // With a double on either side: the remainder as a double, signed like the left side
+                double divisor = right.type == "int" ? right.asInt() : right.asDouble();
+                if (divisor == 0.0) error("Division by zero (modulo)");
+                double dividend = left.type == "int" ? left.asInt() : left.asDouble();
+                lastValue = RuntimeValue(std::fmod(dividend, divisor));
             } else {
-                throw std::runtime_error("Modulo operator requires integer operands");
+                throw std::runtime_error("Modulo operator requires numeric operands");
             }
             break;
 
@@ -704,6 +735,13 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
                 unsigned char l = static_cast<unsigned char>(left.asChar());
                 unsigned char r = static_cast<unsigned char>(right.asChar());
                 order = l < r ? -1 : (l > r ? 1 : 0);
+            } else if ((left.type == "char" && right.type == "string") ||
+                       (left.type == "string" && right.type == "char")) {
+                // A character against text (`s[i] >= "0"`): compared as text
+                std::string l = left.type == "char" ? std::string(1, left.asChar()) : left.asString();
+                std::string r = right.type == "char" ? std::string(1, right.asChar()) : right.asString();
+                int c = l.compare(r);
+                order = c < 0 ? -1 : (c > 0 ? 1 : 0);
             } else {
                 const char* symbol = op == TokenType::LESS ? "<" : op == TokenType::LESS_EQUAL ? "<="
                                    : op == TokenType::GREATER ? ">" : ">=";
@@ -788,10 +826,15 @@ void Interpreter::visit(UnaryExpr& expr) {
     if (expr.op.type == TokenType::MINUS) {
         auto* literal = dynamic_cast<LiteralExpr*>(expr.right.get());
         if (literal && literal->type == TokenType::NUMBER && !literal->value.empty() &&
-            literal->value.size() <= 18 &&
+            literal->value.size() <= 19 &&
             std::all_of(literal->value.begin(), literal->value.end(),
                         [](unsigned char c) { return std::isdigit(c) != 0; })) {
-            lastValue = makeInteger(-std::stoll(literal->value));
+            try {
+                lastValue = makeInteger(std::stoll("-" + literal->value));
+            } catch (const std::out_of_range&) {
+                error("Number literal out of range: -" + literal->value +
+                      " (integers are 64-bit: -9223372036854775808 to 9223372036854775807)");
+            }
             return;
         }
     }
@@ -834,7 +877,7 @@ void Interpreter::visit(LiteralExpr& expr) {
             try {
                 if (isFloatLiteral(expr.value)) {
                     lastValue = RuntimeValue(std::any(parseFloatLiteral(expr.value)), "double");
-                } else if (expr.value.size() >= 10 && expr.value.size() <= 18 &&
+                } else if (expr.value.size() >= 10 && expr.value.size() <= 19 &&
                            std::all_of(expr.value.begin(), expr.value.end(),
                                        [](unsigned char c) { return std::isdigit(c) != 0; })) {
                     // May be too large for an int: a 64-bit integer then
@@ -843,7 +886,8 @@ void Interpreter::visit(LiteralExpr& expr) {
                     lastValue = RuntimeValue(std::any(parseIntLiteral(expr.value)), "int");
                 }
             } catch (const std::out_of_range&) {
-                error("Number literal out of range: " + expr.value);
+                error("Number literal out of range: " + expr.value +
+                      " (integers are 64-bit: -9223372036854775808 to 9223372036854775807)");
             } catch (const std::invalid_argument&) {
                 error("Invalid number literal: " + expr.value);
             }
@@ -971,15 +1015,26 @@ void Interpreter::visit(CallExpr& expr) {
             RuntimeValue* owner = currentEnv->find("__class");
             if (!self || !owner || self->type != "object") error("'super' can only be used inside a method of a class");
             auto cls = classes.find(owner->asString());
-            if (cls == classes.end() || cls->second.superclassName.empty()) {
+            if (cls == classes.end() || cls->second.parentNames.empty()) {
                 error("'super' used in class " + owner->asString() + ", which has no superclass");
             }
             std::shared_ptr<ClassInstance> instance = self->asObject();
             std::string parent = cls->second.superclassName;
             std::vector<RuntimeValue> args = evaluateArguments(expr);
             std::string definedIn;
-            FunctionDecl* target = findMethod(parent, member, &definedIn);
+            FunctionDecl* target = nullptr;
+            for (const auto& candidate : cls->second.parentNames) {
+                target = findMethod(candidate, member, &definedIn);
+                if (target) break;
+            }
             if (!target) {
+                if (member == "constructor" && parent == "Error" && !classes.count("Error")) {
+                    // The built-in Error: super(message)
+                    if (args.size() > 1) error("Error takes one argument, its message");
+                    instance->fields["message"] = RuntimeValue(args.empty() ? std::string("") : stringify(args[0]));
+                    lastValue = RuntimeValue();
+                    return;
+                }
                 if (member == "constructor") {
                     if (!args.empty()) error("Class " + parent + " has no constructor that takes arguments");
                     lastValue = RuntimeValue();
@@ -1026,6 +1081,28 @@ void Interpreter::visit(CallExpr& expr) {
             } else {
                 lastValue = RuntimeValue();
             }
+            return;
+        }
+        if (iname == "__range" && expr.arguments.size() == 5) {
+            // a..b step n, a..=b step n, a downTo b [step n]
+            std::vector<RuntimeValue> parts;
+            for (const auto& argument : expr.arguments) {
+                argument->accept(*this);
+                parts.push_back(lastValue);
+            }
+            if (parts[0].type != "int" || parts[1].type != "int" || parts[3].type != "int") {
+                error("A range needs int bounds and an int step");
+            }
+            long long from = parts[0].asInt(), to = parts[1].asInt(), step = parts[3].asInt();
+            bool inclusive = parts[2].asBool(), descending = parts[4].asBool();
+            if (step <= 0) error("The step of a range must be greater than 0, got " + std::to_string(step));
+            std::vector<int> values;
+            if (descending) {
+                for (long long i = from; inclusive ? i >= to : i > to; i -= step) values.push_back(static_cast<int>(i));
+            } else {
+                for (long long i = from; inclusive ? i <= to : i < to; i += step) values.push_back(static_cast<int>(i));
+            }
+            lastValue = RuntimeValue(std::any(values), "array<int>");
             return;
         }
         if (iname == "__throw" && expr.arguments.size() == 1) {
@@ -1117,6 +1194,9 @@ void Interpreter::visit(CallExpr& expr) {
 
                 // Evaluate arguments
                 std::vector<RuntimeValue> args = evaluateArguments(expr);
+
+                // A character answers the string methods
+                if (leftValue.type == "char") leftValue = RuntimeValue(std::string(1, leftValue.asChar()));
 
                 // Handle string method calls (content.split(), content.length(), etc.)
                 if (leftValue.type == "string") {
@@ -1500,9 +1580,15 @@ void Interpreter::visit(CallExpr& expr) {
 
                     // Handle Result type methods (io::Result or Result)
                     if (instance->className == "io::Result" || instance->className == "Result") {
-                        if (methodName == "ok") {
+                        if (methodName == "ok" || methodName == "isOk") {
                             // Return the isOk flag
                             lastValue = instance->fields["isOk"];
+                            return;
+                        } else if (methodName == "isErr") {
+                            lastValue = RuntimeValue(!instance->fields["isOk"].asBool());
+                            return;
+                        } else if (methodName == "unwrapOr" && args.size() == 1) {
+                            lastValue = instance->fields["isOk"].asBool() ? instance->fields["value"] : args[0];
                             return;
                         } else if (methodName == "err") {
                             // Return the error object
@@ -1551,6 +1637,9 @@ void Interpreter::visit(CallExpr& expr) {
                             return;
                         }
                     }
+
+                    if (callFutureMethod(RuntimeValue(instance), methodName, args)) return;
+                    if (callStdObjectMethod(instance, methodName, args)) return;
 
                     // Handle WaitGroup type methods
                     if (instance->className == "WaitGroup") {
@@ -1840,6 +1929,33 @@ void Interpreter::visit(CallExpr& expr) {
                             }
                             lastValue = RuntimeValue(instance);
                             return;
+                        } else if (methodName == "setStatus" || methodName == "sendStatus") {
+                            if (!args.empty()) instance->fields["statusCode"] = args[0];
+                            if (methodName == "sendStatus") instance->fields["body"] = RuntimeValue(std::string(""));
+                            lastValue = RuntimeValue(instance);
+                            return;
+                        } else if (methodName == "send") {
+                            if (!args.empty()) instance->fields["body"] = RuntimeValue(stringify(args[0]));
+                            lastValue = RuntimeValue(instance);
+                            return;
+                        } else if (methodName == "write") {
+                            if (!args.empty()) {
+                                instance->fields["body"] = RuntimeValue(stringify(instance->fields["body"]) + stringify(args[0]));
+                            }
+                            lastValue = RuntimeValue(instance);
+                            return;
+                        } else if (methodName == "redirect") {
+                            if (!args.empty()) {
+                                instance->fields["statusCode"] = RuntimeValue(302);
+                                instance->fields["body"] = RuntimeValue(std::string(""));
+                                if (auto* anyPtr = std::get_if<std::any>(&instance->fields["headers"].value)) {
+                                    auto headers = std::any_cast<std::unordered_map<std::string, std::any>>(*anyPtr);
+                                    headers["Location"] = args[0].asString();
+                                    instance->fields["headers"] = RuntimeValue(std::any(headers), "map<string, string>");
+                                }
+                            }
+                            lastValue = RuntimeValue(instance);
+                            return;
                         }
                     }
 
@@ -1984,6 +2100,9 @@ void Interpreter::visit(CallExpr& expr) {
                     if (auto* leftVar = dynamic_cast<VariableExpr*>(binExpr->left.get())) {
                         std::string moduleName = leftVar->name.lexeme;
 
+                        if (moduleName == "async" && callAsyncModule(methodName, args)) return;
+                        if (callStdModule(moduleName, methodName, args)) return;
+
                         // Special handling for concurrent module functions that need interpreter access
                         if (moduleName == "concurrent") {
                             if (methodName == "go") {
@@ -2064,6 +2183,14 @@ void Interpreter::visit(CallExpr& expr) {
                     }
                     if (methodName == "unwrap") error("unwrap() called on None");
                     error("Cannot call method '" + methodName + "' on None");
+                }
+
+                // Every value has toString()
+                if (!isStaticType && methodName == "toString" && args.empty() &&
+                    (leftValue.type == "int" || leftValue.type == "double" || leftValue.type == "bool" ||
+                     leftValue.type == "char" || leftValue.type == "string" || isWideInt(leftValue))) {
+                    lastValue = RuntimeValue(stringify(leftValue));
+                    return;
                 }
 
                 // A function value read through a field or module is called like any other
@@ -2204,6 +2331,22 @@ void Interpreter::visit(CallExpr& expr) {
             return;
         }
 
+        // A std function the interpreter implements itself, named without its module
+        // (inside the module, or after `use`), unless the program defines the name
+        auto own = functions.find(functionName);
+        bool definedHere = own != functions.end() && own->second.body && own->second.body->get() &&
+                           !own->second.body->get()->empty();
+        if (!definedHere) {
+            for (const auto& [modName, declared] : moduleFunctions) {
+                auto found = declared.find(functionName);
+                if (found == declared.end() || found->second.get().body) continue;
+                if ((modName == "async" && callAsyncModule(functionName, args)) ||
+                    callStdModule(modName, functionName, args)) {
+                    return;
+                }
+            }
+        }
+
         // Check if this is a native function in the current executing module first
         if (!currentExecutingModule.empty() && registry.isNative(currentExecutingModule, functionName)) {
             lastValue = evaluateNativeCall(currentExecutingModule, functionName, args);
@@ -2323,14 +2466,8 @@ bool Interpreter::callArrayMethod(RuntimeValue& receiver, const std::string& met
         }
         return std::get<bool>(v.value);
     };
-    // What first()/last() give for an empty array: the element type's zero value
-    auto emptyElement = [&]() {
-        if (receiver.type == "array<string>") return RuntimeValue(std::string(""));
-        if (receiver.type == "array<int>") return RuntimeValue(0);
-        if (receiver.type == "array<double>") return RuntimeValue(0.0);
-        if (receiver.type == "array<bool>") return RuntimeValue(false);
-        return RuntimeValue();
-    };
+    // first()/last() of an empty array, and find() without a match, give None
+    auto emptyElement = []() { return RuntimeValue(std::any(), "void"); };
 
     if (method == "first") {
         lastValue = elements.empty() ? emptyElement() : elements.front();
@@ -2379,6 +2516,10 @@ bool Interpreter::callArrayMethod(RuntimeValue& receiver, const std::string& met
             if (valuesEqual(elements[i], args[0])) { found = static_cast<int>(i); break; }
         }
         lastValue = RuntimeValue(found);
+        return true;
+    }
+    if (method == "clone" || method == "copy") {
+        lastValue = makeArray(elements, receiver.type);
         return true;
     }
     if (method == "reverse") {
@@ -2566,9 +2707,49 @@ bool Interpreter::callMapMethod(RuntimeValue& receiver, const std::string& metho
         mapEntries(receiver, entries);
         std::vector<RuntimeValue> items;
         for (const auto& entry : entries) {
-            items.push_back(method == "keys" ? RuntimeValue(entry.first) : entry.second);
+            items.push_back(method == "keys" ? mapKey(receiver, entry.first) : entry.second);
         }
-        lastValue = makeArray(items, method == "keys" || stringMap ? "array<string>" : intMap ? "array<int>" : "array<any>");
+        if (method == "keys") lastValue = makeArray(items, hasIntKeys(receiver) ? "array<int>" : "array<string>");
+        else lastValue = makeArray(items, stringMap ? "array<string>" : intMap ? "array<int>" : "array<any>");
+        return true;
+    }
+    if (method == "get" || method == "getOrDefault" || method == "getOr") {
+        // get(key) is an Optional: Some(value), or None when the key is absent
+        std::string k = key();
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        mapEntries(receiver, entries);
+        const RuntimeValue* found = nullptr;
+        for (const auto& entry : entries) {
+            if (entry.first == k) found = &entry.second;
+        }
+        if (method == "get") {
+            lastValue = found ? makeOptional(true, *found) : RuntimeValue(std::any(), "void");
+        } else {
+            if (args.size() < 2) error(method + "() requires a key and a default value");
+            lastValue = found ? *found : args[1];
+        }
+        return true;
+    }
+    if (method == "entries" || method == "first" || method == "last") {
+        // Pairs (first: key, second: value) in key order, the order a `for` loop uses
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        mapEntries(receiver, entries);
+        auto pairOf = [&](const std::pair<std::string, RuntimeValue>& entry) {
+            auto pair = std::make_shared<ClassInstance>();
+            pair->className = "Pair";
+            pair->fields["first"] = mapKey(receiver, entry.first);
+            pair->fields["second"] = entry.second;
+            return RuntimeValue(pair);
+        };
+        if (method == "entries") {
+            std::vector<RuntimeValue> items;
+            for (const auto& entry : entries) items.push_back(pairOf(entry));
+            lastValue = makeArray(items, "array<any>");
+        } else if (entries.empty()) {
+            lastValue = RuntimeValue(std::any(), "void");
+        } else {
+            lastValue = makeOptional(true, pairOf(method == "first" ? entries.front() : entries.back()));
+        }
         return true;
     }
     return false;
@@ -2599,13 +2780,13 @@ bool Interpreter::valueIsType(const RuntimeValue& subject, const std::string& ty
         if (cls == baseName || cls == shortName) return true;
         // Enum variant with payload: class name is "Enum.Variant"; `is Enum` matches too
         if (cls.rfind(baseName + ".", 0) == 0) return true;
-        // Walk declared superclasses
-        std::string current = cls;
-        for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
-            const std::string& parent = classes[current].superclassName;
-            if (parent.empty()) break;
-            if (parent == baseName || parent == shortName) return true;
-            current = parent;
+        // The superclass and every interface, at any distance
+        for (const auto& ancestor : lineage(cls)) {
+            if (ancestor == baseName || ancestor == shortName) return true;
+            // A parent the program does not declare itself (the built-in Error)
+            for (const auto& parent : classes[ancestor].parentNames) {
+                if (parent == baseName || parent == shortName) return true;
+            }
         }
     }
     return false;
@@ -2850,15 +3031,23 @@ void Interpreter::visit(CastExpr& expr) {
                     else error("Cannot cast " + sourceValue.type + " to " + target + ".");
                 } else if (target == "any") {
                     lastValue = sourceValue;
+                } else if (classes.count(target) || currentEnv->find(target)) {
+                    // A class, struct, interface or enum: the value must already be one
+                    if (!valueIsType(sourceValue, target)) {
+                        error("Cannot cast " + (sourceValue.type == "object" ? sourceValue.asObject()->className
+                                                                               : sourceValue.type) + " to " + target + ".");
+                    }
+                    lastValue = sourceValue;
                 } else {
                     error("Unsupported target type for cast: " + expr.typeToken.lexeme);
                 }
                 break;
             }
         }
+        // `value as? T` is an Optional: Some(converted) here, None when the cast fails
+        if (expr.isSafe) lastValue = makeOptional(true, lastValue);
     } catch (const std::runtime_error&) {
         if (expr.isSafe) {
-            // Return None (void) for failed safe casts
             lastValue = RuntimeValue(std::any(), "void");
         } else {
             // Re-throw if not a safe cast
@@ -2888,76 +3077,31 @@ void Interpreter::visit(MapLiteralExpr& expr) {
 
         mapData[pair.first] = anyValue;
     }
-    lastValue = RuntimeValue(std::any(mapData), "map<string,any>");
+    // {1: "one"} keeps its keys as text; the type says they are integers
+    lastValue = RuntimeValue(std::any(mapData), expr.intKeys && !mapData.empty() ? "map<int,any>" : "map<string,any>");
 }
 
 void Interpreter::visit(ArrayLiteralExpr& expr) {
-    // Collect element values and determine array type
-    std::string elementType = "any";
-
-    // Evaluate first element to determine type
-    if (!expr.elements.empty()) {
-        expr.elements[0]->accept(*this);
-        elementType = lastValue.type;
+    // Each element is evaluated once, in order
+    std::vector<RuntimeValue> values;
+    values.reserve(expr.elements.size());
+    for (const auto& element : expr.elements) {
+        element->accept(*this);
+        values.push_back(lastValue);
     }
+    bool uniform = true;
+    for (const auto& value : values) uniform = uniform && value.type == values[0].type;
 
-    // Build appropriate typed array
-    if (elementType == "string") {
-        std::vector<std::string> arrayData;
-        for (const auto& element : expr.elements) {
-            element->accept(*this);
-            if (std::holds_alternative<std::string>(lastValue.value)) {
-                arrayData.push_back(std::get<std::string>(lastValue.value));
-            } else {
-                error("Array elements must be of the same type (expected: string, got: " + lastValue.type + ")");
-                return;
-            }
-        }
-        lastValue = RuntimeValue(std::any(arrayData), "array<string>");
-    } else if (elementType == "int") {
-        std::vector<int> arrayData;
-        for (const auto& element : expr.elements) {
-            element->accept(*this);
-            if (std::holds_alternative<int>(lastValue.value)) {
-                arrayData.push_back(std::get<int>(lastValue.value));
-            } else {
-                error("Array elements must be of the same type (expected: int, got: " + lastValue.type + ")");
-                return;
-            }
-        }
-        lastValue = RuntimeValue(std::any(arrayData), "array<int>");
-    } else if (elementType == "double") {
-        std::vector<double> arrayData;
-        for (const auto& element : expr.elements) {
-            element->accept(*this);
-            if (std::holds_alternative<double>(lastValue.value)) {
-                arrayData.push_back(std::get<double>(lastValue.value));
-            } else {
-                error("Array elements must be of the same type (expected: double, got: " + lastValue.type + ")");
-                return;
-            }
-        }
-        lastValue = RuntimeValue(std::any(arrayData), "array<double>");
-    } else if (elementType == "bool") {
-        std::vector<bool> arrayData;
-        for (const auto& element : expr.elements) {
-            element->accept(*this);
-            if (std::holds_alternative<bool>(lastValue.value)) {
-                arrayData.push_back(std::get<bool>(lastValue.value));
-            } else {
-                error("Array elements must be of the same type (expected: bool, got: " + lastValue.type + ")");
-                return;
-            }
-        }
-        lastValue = RuntimeValue(std::any(arrayData), "array<bool>");
+    if (values.empty()) {
+        lastValue = RuntimeValue(std::any(values), "array<any>");
+    } else if (uniform && values[0].type != "int" && values[0].type != "double" &&
+               values[0].type != "string" && values[0].type != "bool") {
+        // Objects, arrays, maps, functions: kept as values, typed by their element
+        lastValue = RuntimeValue(std::any(values), "array<" + values[0].type + ">");
     } else {
-        // Generic array for other types
-        std::vector<RuntimeValue> arrayData;
-        for (const auto& element : expr.elements) {
-            element->accept(*this);
-            arrayData.push_back(lastValue);
-        }
-        lastValue = RuntimeValue(std::any(arrayData), "array<" + elementType + ">");
+        // int, double, string and bool arrays are stored packed; ints and doubles mix as
+        // doubles, and any other mix is an array<any>
+        lastValue = makeArray(values, "array<any>");
     }
 }
 
@@ -3132,19 +3276,31 @@ bool Interpreter::mapEntries(const RuntimeValue& value, std::vector<std::pair<st
         return false;
     }
     // unordered_map has no stable order; sort keys so output and iteration are deterministic
-    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (hasIntKeys(value)) {
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+            try { return std::stoll(a.first) < std::stoll(b.first); } catch (...) { return a.first < b.first; }
+        });
+    } else {
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    }
     return true;
+}
+
+// Maps store every key as text; a map whose type says `map<int, ...>` shows them as integers.
+bool Interpreter::hasIntKeys(const RuntimeValue& map) {
+    return map.type.rfind("map<int", 0) == 0 || map.type.rfind("Map<int", 0) == 0;
+}
+
+RuntimeValue Interpreter::mapKey(const RuntimeValue& map, const std::string& key) {
+    if (hasIntKeys(map)) {
+        try { return RuntimeValue(std::stoi(key)); } catch (...) {}
+    }
+    return RuntimeValue(key);
 }
 
 // Field names of a class or struct in declaration order, inherited fields first.
 std::vector<std::string> Interpreter::declaredFields(const std::string& className) {
-    std::vector<std::string> chain;
-    std::string current = className;
-    for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
-        chain.push_back(current);
-        current = classes[current].superclassName;
-        if (current.empty()) break;
-    }
+    std::vector<std::string> chain = lineage(className);
     std::vector<std::string> names;
     for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
         const Class& cls = classes[*it];
@@ -3285,7 +3441,8 @@ std::string Interpreter::stringify(const RuntimeValue& v, bool nested, int depth
             std::string out = "{";
             for (size_t i = 0; i < entries.size(); ++i) {
                 if (i > 0) out += ", ";
-                out += "\"" + entries[i].first + "\": " + stringify(entries[i].second, true, depth + 1);
+                out += stringify(mapKey(v, entries[i].first), true, depth + 1) + ": " +
+                       stringify(entries[i].second, true, depth + 1);
             }
             return out + "}";
         }
@@ -3382,23 +3539,34 @@ bool Interpreter::valuesEqual(const RuntimeValue& a, const RuntimeValue& b, int 
     return false;
 }
 
+// A class followed by its ancestors, nearest first: its superclass chain, then the
+// interfaces it and its ancestors name (`class C : Base, P, Q`).
+std::vector<std::string> Interpreter::lineage(const std::string& className) {
+    std::vector<std::string> order;
+    std::vector<std::string> pending{className};
+    for (size_t i = 0; i < pending.size() && order.size() < 128; ++i) {
+        auto cls = classes.find(pending[i]);
+        if (cls == classes.end() || std::find(order.begin(), order.end(), pending[i]) != order.end()) continue;
+        order.push_back(pending[i]);
+        // Depth-first along the first parent keeps the superclass chain ahead of interfaces
+        pending.insert(pending.begin() + i + 1, cls->second.parentNames.begin(), cls->second.parentNames.end());
+    }
+    return order;
+}
+
 // Finds `methodName` in a class or the nearest ancestor that defines it (with a body).
 FunctionDecl* Interpreter::findMethod(const std::string& className, const std::string& methodName,
                                       std::string* owner) {
-    std::string current = className;
-    for (int depth = 0; depth < 64 && !current.empty(); ++depth) {
-        auto cls = classes.find(current);
-        if (cls == classes.end()) return nullptr;
-        if (cls->second.methods) {
-            for (const auto& member : cls->second.methods->get()) {
-                auto* funcDecl = dynamic_cast<FunctionDecl*>(member.get());
-                if (funcDecl && funcDecl->body && funcDecl->name.lexeme == methodName) {
-                    if (owner) *owner = current;
-                    return funcDecl;
-                }
+    for (const auto& current : lineage(className)) {
+        const Class& cls = classes[current];
+        if (!cls.methods) continue;
+        for (const auto& member : cls.methods->get()) {
+            auto* funcDecl = dynamic_cast<FunctionDecl*>(member.get());
+            if (funcDecl && funcDecl->body && funcDecl->name.lexeme == methodName) {
+                if (owner) *owner = current;
+                return funcDecl;
             }
         }
-        current = cls->second.superclassName;
     }
     return nullptr;
 }
@@ -3407,6 +3575,17 @@ FunctionDecl* Interpreter::findMethod(const std::string& className, const std::s
 // the class that declares the method, which is where `super` starts looking from.
 RuntimeValue Interpreter::callMethod(const std::shared_ptr<ClassInstance>& instance, FunctionDecl* method,
                                      const std::string& ownerClass, const std::vector<RuntimeValue>& args) {
+    if (method->isAsync && method->body) {
+        if (!asyncDirect) {
+            std::vector<RuntimeValue> kept = args;
+            kept.push_back(RuntimeValue(instance));
+            return spawnTask([this, instance, method, ownerClass, args]() {
+                asyncDirect = true;
+                return callMethod(instance, method, ownerClass, args);
+            }, kept);
+        }
+        asyncDirect = false;
+    }
     std::string previousModule = currentExecutingModule;
     auto cls = classes.find(ownerClass);
     if (cls != classes.end()) currentExecutingModule = cls->second.moduleName;
@@ -3577,6 +3756,11 @@ bool Interpreter::matchPattern(Expr* pattern, const RuntimeValue& subject, bool 
         if (instance && n == "Some" && instance->className.rfind("Optional", 0) == 0) {
             fits = field("hasValue").type == "bool" && field("hasValue").asBool();
             payload.push_back(field("value"));
+        } else if (n == "Some" && subject.type != "void" && !std::holds_alternative<std::monostate>(subject.value) &&
+                   !(instance && (instance->className == "Result" || instance->className == "io::Result"))) {
+            // An optional that holds its value directly (`val o: int? = 5`, `xs.find(...)`)
+            fits = true;
+            payload.push_back(subject);
         } else if (instance && n != "Some" &&
                    (instance->className == "Result" || instance->className == "io::Result")) {
             bool isOk = field("isOk").type == "bool" && field("isOk").asBool();
@@ -3768,13 +3952,10 @@ void Interpreter::visit(InterpolatedStringExpr& expr) {
 }
 
 void Interpreter::visit(AwaitExpr& expr) {
-    // Basic blocking implementation for awaiting futures/promises
-    // In a real async runtime, this would suspend execution
+    // `await future` waits for the task and gives its result (or rethrows what it threw);
+    // any other value is its own result
     expr.expression->accept(*this);
-    
-    // Check if the result is a recognizable Future/Promise object
-    // For now, we just pass through the value as a placeholder
-    // A more complete implementation would check for specific "Future" objects
+    lastValue = awaitTask(lastValue);
 }
 
 // --- Statement Visitors ---
@@ -3806,6 +3987,11 @@ void Interpreter::visit(VarDecl& stmt) {
                           "), the declared type of '" + stmt.name.lexeme + "'");
                 }
             }
+        }
+        // `var m: map<int, string> = {};` : the keys are integers
+        if ((stmt.typeName.starts_with("map<int") || stmt.typeName.starts_with("Map<int")) &&
+            value.type.starts_with("map")) {
+            value.type = "map<int,any>";
         }
         // `val e: array<int> = [];` : the empty literal takes the declared element type
         if ((stmt.typeName.starts_with("array<") || stmt.typeName.starts_with("Array<")) &&
@@ -3858,6 +4044,7 @@ void Interpreter::visit(FunctionDecl& stmt) {
             }
             func.returnType = stmt.returnType;
             func.body = std::ref(stmt.body);
+            func.isAsync = stmt.isAsync;
             functions[stmt.name.lexeme] = func;
         }
     } else {
@@ -3868,6 +4055,7 @@ void Interpreter::visit(FunctionDecl& stmt) {
         }
         func.returnType = stmt.returnType;
         func.body = std::ref(stmt.body);  // Safe reference instead of raw pointer
+        func.isAsync = stmt.isAsync;
 
         functions[stmt.name.lexeme] = func;
     }
@@ -3879,7 +4067,11 @@ void Interpreter::visit(ClassDecl& stmt) {
     cls.name = stmt.name.lexeme;
     cls.moduleName = currentModuleName;  // Track which module this class belongs to
     cls.methods = std::ref(stmt.methods);  // Safe reference instead of raw pointer
-    if (stmt.superclass) cls.superclassName = stmt.superclass->name.lexeme;
+    if (stmt.superclass) {
+        cls.superclassName = stmt.superclass->name.lexeme;
+        cls.parentNames.push_back(cls.superclassName);
+    }
+    for (const auto& parent : stmt.interfaces) cls.parentNames.push_back(parent.lexeme);
     cls.isStruct = stmt.isStruct;
     classes[stmt.name.lexeme] = cls;
 }
@@ -3956,6 +4148,11 @@ void Interpreter::visit(UseStmt& stmt) {
         searchPaths.push_back(projectRoot + "/src/" + searchName);
         searchPaths.push_back(projectRoot + "/deps/" + searchName + "/src");
         searchPaths.push_back(projectRoot + "/deps/" + searchName);
+        // Packages kept beside the project (the same places the analyzer looks in)
+        for (const std::string up : {"", "/..", "/../.."}) {
+            searchPaths.push_back(projectRoot + up + "/external/stratos-" + searchName + "/src");
+            searchPaths.push_back(projectRoot + up + "/external/" + searchName + "/src");
+        }
         searchPaths.push_back(projectRoot + "/std/" + searchName);
     }
 
@@ -3976,8 +4173,18 @@ void Interpreter::visit(UseStmt& stmt) {
         ssize_t len = readlink("/proc/self/exe", exeBuf, sizeof(exeBuf) - 1);
         if (len != -1) {
             exeBuf[len] = '\0';
-            std::string exeStdDir = (fs::path(exeBuf).parent_path().parent_path().parent_path() / "std").string();
-            searchPaths.push_back(exeStdDir + "/" + searchName);
+            // <repo>/src/build/stratos beside <repo>/std, or an installed binary:
+            // <prefix>/bin/stratos with <prefix>/lib/stratos/std or <prefix>/share/stratos/std
+            fs::path binDir = fs::path(exeBuf).parent_path();
+            for (const fs::path& stdDir : {binDir.parent_path().parent_path() / "std",
+                                           binDir.parent_path() / "lib" / "stratos" / "std",
+                                           binDir.parent_path() / "share" / "stratos" / "std"}) {
+                std::string base = stdDir.string();
+                searchPaths.push_back(base + "/" + searchName);
+                searchPaths.push_back(base + "/encoding/" + searchName);
+                searchPaths.push_back(base + "/net/" + searchName);
+                searchPaths.push_back(base + "/db/" + searchName);
+            }
         }
     }
 #endif
@@ -4090,8 +4297,12 @@ void Interpreter::visit(ExpressionStmt& stmt) {
         // ExpressionStmt doesn't have its own token, but the expression might
         // We'll rely on statement-level breaks in other visitors
     }
-    // Just evaluate the expression and discard the result
     stmt.expression->accept(*this);
+    // A call of an async function written as a statement (`run();`) is waited for, so
+    // its work and its errors are not lost; keep the Future (`val f = run();`) to go on
+    if (dynamic_cast<CallExpr*>(stmt.expression.get()) && taskOf(lastValue)) {
+        lastValue = awaitTask(lastValue);
+    }
 }
 
 void Interpreter::visit(PrintStmt& stmt) {
@@ -4196,7 +4407,7 @@ void Interpreter::visit(ForStmt& stmt) {
             error("Unsupported map type in for loop: " + iterableValue.type);
         }
         for (const auto& entry : entries) {
-            if (!runBody(RuntimeValue(entry.first))) break;
+            if (!runBody(mapKey(iterableValue, entry.first))) break;
         }
     } else if (iterableValue.type == "string" && std::holds_alternative<std::string>(iterableValue.value)) {
         // A string iterates over its characters (code points), each as a one-character string
@@ -4505,99 +4716,74 @@ void Interpreter::visit(DestructuringDecl& stmt) {
     }
 }
 
-void Interpreter::visit(SelectStmt& stmt) {
-    // Implement Go-style select with non-blocking checks
-    // Try each case in order, execute first one that's ready
-    // If no case is ready, execute default (else) case if present
+static std::vector<RuntimeValue>& channelQueue(const std::shared_ptr<ClassInstance>& channel);
+static bool channelClosed(const std::shared_ptr<ClassInstance>& channel);
 
-    bool caseExecuted = false;
+void Interpreter::visit(SelectStmt& stmt) {
+    // Go-style select: the first case (in source order) whose channel is ready runs.
+    // With no ready case, the `else` case runs; without one, select waits for a channel.
+    struct Candidate {
+        SelectCase* selectCase;
+        std::shared_ptr<ClassInstance> channel;
+        RuntimeValue sendValue;
+    };
+    std::vector<Candidate> candidates;
     SelectCase* defaultCase = nullptr;
 
-    // First pass: try to find a ready case
+    // Channels and values to send are evaluated once, in order
     for (auto& selectCase : stmt.cases) {
         if (selectCase.kind == SelectCase::Kind::DEFAULT) {
             defaultCase = &selectCase;
             continue;
         }
-
-        if (selectCase.kind == SelectCase::Kind::RECEIVE) {
-            // Evaluate the channel expression
-            selectCase.channel->accept(*this);
-            RuntimeValue channelValue = lastValue;
-
-            if (isChannelValue(channelValue)) {
-                auto channelObj = channelValue.asObject();
-                if (channelObj) {
-                    // Check if channel has data (non-blocking)
-                    auto queueIt = channelObj->fields.find("__queue");
-                    if (queueIt != channelObj->fields.end()) {
-                        if (auto* queuePtr = std::get_if<std::any>(&queueIt->second.value)) {
-                            try {
-                                auto& queue = std::any_cast<std::vector<RuntimeValue>&>(*queuePtr);
-                                if (!queue.empty()) {
-                                    // Receive value
-                                    RuntimeValue receivedValue = queue.front();
-                                    queue.erase(queue.begin());
-
-                                    // Store in variable if specified
-                                    if (!selectCase.variable.lexeme.empty()) {
-                                        currentEnv->define(selectCase.variable.lexeme, receivedValue);
-                                    }
-
-                                    // Execute case body
-                                    if (selectCase.body) {
-                                        selectCase.body->accept(*this);
-                                    }
-                                    caseExecuted = true;
-                                    break;
-                                }
-                            } catch (...) {}
-                        }
-                    }
-                }
-            }
+        selectCase.channel->accept(*this);
+        RuntimeValue channelValue = lastValue;
+        if (!isChannelValue(channelValue) || !channelValue.asObject()) {
+            error("select: a case needs a channel, got " + channelValue.type);
         }
-        else if (selectCase.kind == SelectCase::Kind::SEND) {
-            // Evaluate the channel expression
-            selectCase.channel->accept(*this);
-            RuntimeValue channelValue = lastValue;
-
-            if (isChannelValue(channelValue)) {
-                auto channelObj = channelValue.asObject();
-                if (channelObj) {
-                    // Evaluate the value to send
-                    selectCase.sendValue->accept(*this);
-                    RuntimeValue sendValue = lastValue;
-
-                    // Add to channel queue
-                    auto queueIt = channelObj->fields.find("__queue");
-                    if (queueIt != channelObj->fields.end()) {
-                        if (auto* queuePtr = std::get_if<std::any>(&queueIt->second.value)) {
-                            try {
-                                auto& queue = std::any_cast<std::vector<RuntimeValue>&>(*queuePtr);
-                                queue.push_back(sendValue);
-                                interpreterChanged.notify_all();
-
-                                // Execute case body
-                                if (selectCase.body) {
-                                    selectCase.body->accept(*this);
-                                }
-                                caseExecuted = true;
-                                break;
-                            } catch (...) {}
-                        }
-                    }
-                }
-            }
+        Candidate candidate{&selectCase, channelValue.asObject(), RuntimeValue()};
+        if (selectCase.kind == SelectCase::Kind::SEND) {
+            selectCase.sendValue->accept(*this);
+            candidate.sendValue = lastValue;
         }
+        candidates.push_back(candidate);
     }
 
-    // If no case executed, run default case
-    if (!caseExecuted && defaultCase != nullptr) {
-        if (defaultCase->body) {
-            defaultCase->body->accept(*this);
+    // A send is always possible; a receive when a value waits or the channel is closed
+    auto readyCase = [&]() -> Candidate* {
+        for (auto& candidate : candidates) {
+            if (candidate.selectCase->kind == SelectCase::Kind::SEND) return &candidate;
+            if (!channelQueue(candidate.channel).empty() || channelClosed(candidate.channel)) return &candidate;
+        }
+        return nullptr;
+    };
+
+    Candidate* chosen = readyCase();
+    if (!chosen && !defaultCase) {
+        if (candidates.empty()) return;
+        waitUntil([&]() { return readyCase() != nullptr; }, "select");
+        chosen = readyCase();
+    }
+    if (!chosen) {
+        if (defaultCase && defaultCase->body) defaultCase->body->accept(*this);
+        return;
+    }
+
+    if (chosen->selectCase->kind == SelectCase::Kind::SEND) {
+        channelSend(chosen->channel, chosen->sendValue);
+    } else {
+        auto& queue = channelQueue(chosen->channel);
+        RuntimeValue received; // None from a closed, empty channel
+        if (!queue.empty()) {
+            received = queue.front();
+            queue.erase(queue.begin());
+            interpreterChanged.notify_all();
+        }
+        if (!chosen->selectCase->variable.lexeme.empty()) {
+            currentEnv->define(chosen->selectCase->variable.lexeme, received);
         }
     }
+    if (chosen->selectCase->body) chosen->selectCase->body->accept(*this);
 }
 
 // --- Helper Methods ---
@@ -4738,6 +4924,9 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
         else if (result.type() == typeid(float)) resultType = "double";
     }
 
+    // `Array<T>` and `array<T>` are the same type; array values are tagged in lower case
+    if (resultType.starts_with("Array<")) resultType[0] = 'a';
+
     // Some natives answer a `bool` question with 1 or 0
     if (resultType == "bool" && result.has_value() && result.type() == typeid(int)) {
         result = std::any_cast<int>(result) != 0;
@@ -4768,6 +4957,17 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
     }
 
     Function& func = functions[name];
+
+    // A call of an `async fn` starts it as a task and gives its Future
+    if (func.isAsync && name != "main" && func.body && func.body->get()) {
+        if (!asyncDirect) {
+            return spawnTask([this, name, args]() {
+                asyncDirect = true;
+                return callFunction(name, args);
+            }, args);
+        }
+        asyncDirect = false;
+    }
 
     // Push debug call frame
     if (debugEngine_ && debugEngine_->isEnabled()) {
@@ -4828,8 +5028,21 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
             auto& registry = NativeRegistry::getInstance();
             bool found = false;
 
+            // Declared by a module and implemented by the interpreter itself
+            {
+                for (const auto& [modName, declared] : moduleFunctions) {
+                    if (!declared.count(name)) continue;
+                    if ((modName == "async" && callAsyncModule(name, args)) || callStdModule(modName, name, args)) {
+                        result = lastValue;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+
             // Check all loaded modules (covers gui, collections, math, etc.)
             for (const auto& [modName, _] : moduleFunctions) {
+                if (found) break;
                 if (registry.isNative(modName, name)) {
                     result = evaluateNativeCall(modName, name, args);
                     found = true;
@@ -4850,7 +5063,7 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
             }
 
             if (!found) {
-                 result = RuntimeValue(std::any(), "void");
+                error("Function '" + name + "' is declared but not implemented in this build of Stratos");
             }
         }
     } catch (ReturnException& ret) {
@@ -4868,6 +5081,23 @@ RuntimeValue Interpreter::callModuleFunction(const std::string& moduleName,
                                              const std::string& functionName,
                                              const std::vector<RuntimeValue>& args,
                                              FunctionDecl* funcDecl) {
+    if (funcDecl->isAsync && funcDecl->body) {
+        if (!asyncDirect) {
+            return spawnTask([this, moduleName, functionName, args, funcDecl]() {
+                asyncDirect = true;
+                return callModuleFunction(moduleName, functionName, args, funcDecl);
+            }, args);
+        }
+        asyncDirect = false;
+    }
+
+    // A declaration the interpreter implements itself (reached without the module prefix,
+    // from inside the module that declares it)
+    if (!funcDecl->body) {
+        if (moduleName == "async" && callAsyncModule(functionName, args)) return lastValue;
+        if (callStdModule(moduleName, functionName, args)) return lastValue;
+    }
+
     // Save previous executing module context
     std::string previousModule = currentExecutingModule;
     currentExecutingModule = moduleName;
@@ -4944,12 +5174,7 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
     gc.registerObject(instance);
 
     // Fields, inherited ones first: the declared initialiser, or the type's zero value
-    std::vector<std::string> chain;
-    for (std::string current = className; chain.size() < 64 && classes.count(current);) {
-        chain.push_back(current);
-        current = classes[current].superclassName;
-        if (current.empty()) break;
-    }
+    std::vector<std::string> chain = lineage(className);
     for (auto ancestor = chain.rbegin(); ancestor != chain.rend(); ++ancestor) {
         const Class& cls = classes[*ancestor];
         if (!cls.methods) continue;
@@ -5032,6 +5257,12 @@ void Interpreter::collectRoots(std::vector<RuntimeValue>& roots) {
         roots.push_back(lastValue);
     }
 
+    // What tasks were started with, and what they produced
+    for (const auto& [id, task] : tasks) {
+        for (const auto& kept : task->roots) roots.push_back(kept);
+        roots.push_back(task->value);
+    }
+
     // Threads that are blocked or waiting for their turn
     for (const ThreadState* parked : parkedStates) {
         for (auto scope = parked->env; scope; scope = scope->parent) {
@@ -5084,6 +5315,8 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     }
     
     auto closure = std::any_cast<std::shared_ptr<Closure>>(*anyPtr);
+
+    if (closure->native) return closure->native(args);
 
     // A method read off an instance (`val f = obj.method;`)
     if (closure->method && closure->receiver) {
@@ -5312,39 +5545,31 @@ bool Interpreter::executeHttpMiddleware(const RuntimeValue& middleware, HttpRequ
     }
     resObj->fields["headers"] = RuntimeValue(std::any(resHeaders), "map<string, string>");
 
-    // Create a "next called" flag
-    bool nextCalled = false;
-
-    // Create the "next" function that sets the flag
+    // Middleware is called with (req, res, next). One that takes `next` continues the
+    // chain by calling it; one that takes only (req, res) continues unless it returns
+    // false. The rest of the chain runs after the middleware has returned.
+    auto nextWasCalled = std::make_shared<bool>(false);
     auto nextClosure = std::make_shared<Closure>();
-    nextClosure->params = {};
     nextClosure->body = nullptr;
     nextClosure->env = currentEnv;
-
-    // We need to track whether next() was called
-    // Create a special flag field on the response object
-    reqObj->fields["__nextCalled"] = RuntimeValue(false);
-
-    // Call the middleware with (req, res, next)
-    // The next function is a no-op callback - middleware behavior signals continuation
+    nextClosure->native = [nextWasCalled](const std::vector<RuntimeValue>&) {
+        *nextWasCalled = true;
+        return RuntimeValue();
+    };
+    bool takesNext = false;
+    if (auto* held = std::get_if<std::any>(&middleware.value)) {
+        if (auto* given = std::any_cast<std::shared_ptr<Closure>>(held)) takesNext = (*given)->params.size() >= 3;
+    }
     std::vector<RuntimeValue> args;
     args.push_back(RuntimeValue(reqObj));
     args.push_back(RuntimeValue(resObj));
+    if (takesNext) args.push_back(RuntimeValue(std::any(nextClosure), "function"));
 
-    // Create a simple next function that sets a flag
-    // For now, middleware returns to indicate continuation
-    // A more sophisticated implementation would use a callback
-
+    bool nextCalled = false;
     try {
         RuntimeValue result = executeCallback(middleware, args);
-
-        // Check if middleware explicitly returned false to stop chain
-        if (result.type == "bool" && !result.asBool()) {
-            nextCalled = false;
-        } else {
-            // By default, continue the chain unless response was sent with error
-            nextCalled = true;
-        }
+        if (takesNext) nextCalled = *nextWasCalled;
+        else nextCalled = !(result.type == "bool" && !result.asBool());
     } catch (const std::exception& e) {
         res.statusCode = 500;
         res.body = "{\"error\": \"Middleware error: " + std::string(e.what()) + "\"}";
@@ -5482,6 +5707,11 @@ void Interpreter::runUnlocked(const std::function<void()>& blocking) {
 // Lets a thread that is waiting for the lock run. Called between loop iterations, so a
 // loop that polls (`while !done { }`, `loop { select { ... } }`) cannot starve the others.
 void Interpreter::yieldInterpreter() {
+    if (std::this_thread::get_id() == mainThreadId) {
+        if (!signalHandlers.empty()) dispatchSignals();
+    } else if (shuttingDown && holdsInterpreterLock()) {
+        throw GoroutineShutdown{}; // the program is ending: stop a loop that would never end
+    }
     if (lockWaiters.load(std::memory_order_relaxed) == 0 || !holdsInterpreterLock()) return;
     ThreadState state;
     parkThreadState(state);
@@ -5645,6 +5875,1098 @@ void Interpreter::spawnGoroutine(const RuntimeValue& closureValue) {
     });
 }
 
+// --- Tasks: async functions, Futures, async.all / race / timeout ---
+
+std::shared_ptr<Interpreter::TaskState> Interpreter::taskOf(const RuntimeValue& value) {
+    auto* object = std::get_if<std::shared_ptr<ClassInstance>>(&value.value);
+    if (!object || !*object || (*object)->className != "Future") return nullptr;
+    auto id = (*object)->fields.find("__task");
+    if (id == (*object)->fields.end() || id->second.type != "int") return nullptr;
+    auto task = tasks.find(id->second.asInt());
+    return task == tasks.end() ? nullptr : task->second;
+}
+
+// Runs `body` on its own thread (one at a time with the others, like a goroutine) and
+// gives the Future that will hold its result. `keep` are values the task needs alive.
+RuntimeValue Interpreter::spawnTask(std::function<RuntimeValue()> body, std::vector<RuntimeValue> keep, bool daemon) {
+    // Threads of finished tasks are joined here, and their records dropped once the
+    // Future is gone
+    for (auto thread = goroutines.begin(); thread != goroutines.end();) {
+        auto finished = std::find(finishedTaskThreads.begin(), finishedTaskThreads.end(), thread->get_id());
+        if (finished == finishedTaskThreads.end()) { ++thread; continue; }
+        finishedTaskThreads.erase(finished);
+        thread->join();
+        thread = goroutines.erase(thread);
+    }
+    for (auto task = tasks.begin(); task != tasks.end();) {
+        if (task->second->done && task->second->future.expired()) {
+            reportLostFailure(*task->second);
+            task = tasks.erase(task);
+        } else {
+            ++task;
+        }
+    }
+
+    auto state = std::make_shared<TaskState>();
+    auto scope = snapshotScope();
+    for (const auto& variable : scope->variables) keep.push_back(variable.second);
+    state->roots = std::move(keep);
+
+    auto future = std::make_shared<ClassInstance>();
+    future->className = "Future";
+    int id = nextTaskId++;
+    future->fields["__task"] = RuntimeValue(id);
+    state->future = future;
+    tasks[id] = state;
+
+    std::string module = currentExecutingModule;
+    std::vector<std::pair<std::string, RuntimeValue>> named;
+    named.swap(pendingNamedArgs);
+    // The program does not wait for a daemon task (a timer) before it exits
+    managedThreads++;
+    if (!daemon) liveGoroutines++;
+    goroutines.emplace_back([this, state, body, module, scope, named, daemon]() {
+        lockInterpreter();
+        if (!shuttingDown) {
+            currentEnv = scope;
+            lastValue = RuntimeValue();
+            deferredStatements.clear();
+            pendingNamedArgs = named;
+            currentExecutingModule = module;
+            asyncDirect = false;
+            state->started = true;
+            interpreterChanged.notify_all();
+            try {
+                state->value = body();
+            } catch (GoroutineShutdown&) {
+                state->failed = true;
+                state->errorText = "Runtime error: the task was stopped before it finished";
+                state->observed = true; // stopped at program exit: nothing to report
+            } catch (ReturnException& returned) {
+                state->value = returned.value;
+            } catch (ThrowException& thrown) {
+                state->failed = true;
+                state->thrown = true;
+                state->value = thrown.value;
+            } catch (std::exception& e) {
+                state->failed = true;
+                state->errorText = e.what();
+            } catch (...) {
+                state->failed = true;
+                state->errorText = "Runtime error: the task failed";
+            }
+            currentEnv = globalEnv;
+            lastValue = RuntimeValue();
+            deferredStatements.clear();
+            pendingNamedArgs.clear();
+            currentExecutingModule.clear();
+            asyncDirect = false;
+        } else {
+            state->failed = true;
+            state->errorText = "Runtime error: the task was stopped before it started";
+            state->observed = true;
+        }
+        state->done = true;
+        state->roots.clear();
+        finishedTaskThreads.push_back(std::this_thread::get_id());
+        if (!daemon) liveGoroutines--;
+        managedThreads--;
+        checkAllBlocked();
+        interpreterChanged.notify_all();
+        unlockInterpreter();
+    });
+    // The task runs first, up to the point where it has to wait: tasks start in the
+    // order they are created
+    if (holdsInterpreterLock()) {
+        try {
+            waitUntil([&]() { return state->started || state->done; }, "starting a task");
+        } catch (GoroutineShutdown&) {
+        }
+    }
+    return RuntimeValue(future);
+}
+
+// A task that failed and whose Future nobody awaited: say so rather than lose the error.
+void Interpreter::reportLostFailure(TaskState& state) {
+    if (!state.done || !state.failed || state.observed) return;
+    state.observed = true;
+    std::string text = state.errorText;
+    if (state.thrown) {
+        try { text = "uncaught " + stringify(state.value); } catch (...) { text = "uncaught <value>"; }
+    }
+    std::cerr << "Error in async task (never awaited): " << text << std::endl;
+}
+
+// The result of a Future, waiting for it if need be; any other value is returned as is.
+RuntimeValue Interpreter::awaitTask(const RuntimeValue& value) {
+    auto state = taskOf(value);
+    if (!state) return value;
+    waitUntil([&]() { return state->done; }, "await");
+    if (!state->done) throw GoroutineShutdown();
+    if (state->failed) {
+        state->observed = true;
+        if (state->thrown) throw ThrowException(state->value);
+        throw std::runtime_error(state->errorText);
+    }
+    return state->value;
+}
+
+// A Future for `item`: itself if it is one, the call of it if it is a function,
+// otherwise a finished Future holding the value.
+RuntimeValue Interpreter::toTask(const RuntimeValue& item) {
+    if (taskOf(item)) return item;
+    if (item.type == "function") {
+        RuntimeValue started = spawnTask([this, item]() { return awaitTask(executeCallback(item, {})); }, {item});
+        return started;
+    }
+    return spawnTask([item]() { return item; }, {item});
+}
+
+// then / catch / await / isDone on a Future. Returns false for anything else.
+bool Interpreter::callFutureMethod(const RuntimeValue& future, const std::string& method,
+                                   const std::vector<RuntimeValue>& args) {
+    auto state = taskOf(future);
+    if (!state) return false;
+    if (method == "await" || method == "get") {
+        lastValue = awaitTask(future);
+        return true;
+    }
+    if (method == "isDone") {
+        lastValue = RuntimeValue(state->done);
+        return true;
+    }
+    if (method == "then" || method == "catch") {
+        if (args.empty() || args[0].type != "function") error(method + "() requires a function argument");
+        RuntimeValue handler = args[0];
+        bool onError = method == "catch";
+        lastValue = spawnTask([this, future, handler, onError]() {
+            RuntimeValue result;
+            if (!onError) {
+                result = awaitTask(future);
+                return awaitTask(executeCallback(handler, {result}));
+            }
+            RuntimeValue problem;
+            try {
+                return awaitTask(future);
+            } catch (GoroutineShutdown&) {
+                throw;
+            } catch (ThrowException& thrown) {
+                problem = thrown.value;
+            } catch (ReturnException&) {
+                throw;
+            } catch (std::runtime_error& e) {
+                problem = makeErrorObject(e.what());
+            }
+            return awaitTask(executeCallback(handler, {problem}));
+        }, {future, handler});
+        return true;
+    }
+    return false;
+}
+
+// async.all / race / timeout / run / spawn. Returns false for other functions of the module.
+bool Interpreter::callAsyncModule(const std::string& function, const std::vector<RuntimeValue>& args) {
+    if (function == "run" || function == "start") {
+        if (args.empty() || args[0].type != "function") error("async." + function + "() requires a function argument");
+        lastValue = toTask(args[0]);
+        return true;
+    }
+    if (function == "spawn") {
+        if (args.empty() || args[0].type != "function") error("async.spawn() requires a function argument");
+        spawnGoroutine(args[0]);
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (function == "all" || function == "race") {
+        std::vector<RuntimeValue> items;
+        if (args.empty() || !arrayElements(args[0], items)) {
+            error("async." + function + "() requires an array of Futures or functions");
+        }
+        std::vector<RuntimeValue> futures;
+        for (const auto& item : items) futures.push_back(toTask(item));
+        RuntimeValue holder = makeArray(futures, "array<any>");
+        RuntimeValue combined = spawnTask([this, futures, function]() {
+            if (function == "all") {
+                // Every result, in the order given; the first failure (in that order) is rethrown
+                std::vector<RuntimeValue> results;
+                for (const auto& future : futures) results.push_back(awaitTask(future));
+                return makeArray(results, "array<any>");
+            }
+            if (futures.empty()) error("async.race() needs at least one task");
+            // The first task to finish decides, whether it succeeded or failed
+            std::shared_ptr<TaskState> winner;
+            auto finished = [&]() {
+                for (const auto& future : futures) {
+                    auto state = taskOf(future);
+                    if (state && state->done) { winner = state; return true; }
+                }
+                return false;
+            };
+            waitUntil(finished, "async.race");
+            if (!winner) throw GoroutineShutdown();
+            for (const auto& future : futures) {
+                if (taskOf(future) == winner) return awaitTask(future);
+            }
+            return RuntimeValue();
+        }, {holder});
+        lastValue = combined;
+        return true;
+    }
+    if (function == "timeout") {
+        // timeout(task, ms) or timeout(ms, task): the task's result, or an error after ms
+        if (args.size() < 2) error("async.timeout() requires a task and a number of milliseconds");
+        const RuntimeValue& first = args[0].type == "int" ? args[1] : args[0];
+        const RuntimeValue& limit = args[0].type == "int" ? args[0] : args[1];
+        if (limit.type != "int") error("async.timeout() requires a number of milliseconds");
+        int ms = limit.asInt();
+        RuntimeValue future = toTask(first);
+        lastValue = spawnTask([this, future, ms]() {
+            auto state = taskOf(future);
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+            while (state && !state->done && std::chrono::steady_clock::now() < deadline) {
+                if (shuttingDown) throw GoroutineShutdown();
+                runUnlocked([]() { std::this_thread::sleep_for(std::chrono::milliseconds(1)); });
+            }
+            if (state && !state->done) {
+                throw ThrowException(makeErrorObject("Timed out after " + std::to_string(ms) + " ms"));
+            }
+            return awaitTask(future);
+        }, {future});
+        return true;
+    }
+    return false;
+}
+
+// --- The parts of std that need the interpreter: time, synchronisation, files, processes ---
+
+static std::atomic<bool> g_signalPending{false};
+static std::atomic<bool> g_signalRaised[65];
+static void noteSignal(int sig) {
+    if (sig >= 0 && sig < 65) g_signalRaised[sig].store(true);
+    g_signalPending.store(true);
+}
+
+// Runs the handlers of signals that arrived (registered with os.signal). Called from
+// the main thread between loop iterations.
+void Interpreter::dispatchSignals() {
+    if (!g_signalPending.exchange(false)) return;
+    for (int sig = 0; sig < 65; ++sig) {
+        if (!g_signalRaised[sig].exchange(false)) continue;
+        auto handler = signalHandlers.find(sig);
+        if (handler == signalHandlers.end()) continue;
+        RuntimeValue saved = lastValue;
+        executeCallback(handler->second, {RuntimeValue(sig)});
+        lastValue = saved;
+    }
+}
+
+// Days since 1970-01-01 of a civil date, and back (proleptic Gregorian calendar, UTC).
+static long long daysFromCivil(long long y, int m, int d) {
+    y -= m <= 2;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+struct CivilTime { long long year; int month, day, hour, minute, second, millisecond, weekday; };
+static CivilTime civilFromMillis(long long ms) {
+    long long days = ms >= 0 ? ms / 86400000 : -((-ms + 86399999) / 86400000);
+    long long rest = ms - days * 86400000;
+    long long z = days + 719468;
+    long long era = (z >= 0 ? z : z - 146096) / 146097;
+    long long doe = z - era * 146097;
+    long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long long y = yoe + era * 400;
+    long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long long mp = (5 * doy + 2) / 153;
+    CivilTime t;
+    t.day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
+    t.month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
+    t.year = y + (t.month <= 2);
+    t.hour = static_cast<int>(rest / 3600000);
+    t.minute = static_cast<int>(rest / 60000 % 60);
+    t.second = static_cast<int>(rest / 1000 % 60);
+    t.millisecond = static_cast<int>(rest % 1000);
+    t.weekday = static_cast<int>(((days % 7) + 11) % 7); // 0 = Sunday
+    return t;
+}
+static const char* const kMonths[] = {"January", "February", "March", "April", "May", "June", "July",
+                                      "August", "September", "October", "November", "December"};
+static const char* const kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+// The pieces of a Go-style layout ("2006-01-02 15:04:05"), longest first
+static const char* const kLayoutTokens[] = {"January", "Monday", "2006", "Z07:00", "-07:00", "-0700", ".000", "MST",
+                                            "Jan", "Mon", "01", "02", "_2", "15", "03", "04", "05", "06", "PM", "pm"};
+
+static std::string formatTime(long long ms, const std::string& layout) {
+    CivilTime t = civilFromMillis(ms);
+    auto two = [](int n) { return (n < 10 ? "0" : "") + std::to_string(n); };
+    std::string out;
+    for (size_t i = 0; i < layout.size();) {
+        std::string token;
+        for (const char* candidate : kLayoutTokens) {
+            if (layout.compare(i, std::strlen(candidate), candidate) == 0) { token = candidate; break; }
+        }
+        if (token.empty()) { out += layout[i++]; continue; }
+        i += token.size();
+        int hour12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+        if (token == "2006") out += std::to_string(t.year);
+        else if (token == "06") out += two(static_cast<int>(t.year % 100));
+        else if (token == "01") out += two(t.month);
+        else if (token == "02") out += two(t.day);
+        else if (token == "_2") out += (t.day < 10 ? " " : "") + std::to_string(t.day);
+        else if (token == "15") out += two(t.hour);
+        else if (token == "03") out += two(hour12);
+        else if (token == "04") out += two(t.minute);
+        else if (token == "05") out += two(t.second);
+        else if (token == "PM") out += t.hour >= 12 ? "PM" : "AM";
+        else if (token == "pm") out += t.hour >= 12 ? "pm" : "am";
+        else if (token == "January") out += kMonths[t.month - 1];
+        else if (token == "Jan") out += std::string(kMonths[t.month - 1]).substr(0, 3);
+        else if (token == "Monday") out += kDays[t.weekday];
+        else if (token == "Mon") out += std::string(kDays[t.weekday]).substr(0, 3);
+        else if (token == "MST") out += "UTC";
+        else if (token == "Z07:00") out += "Z";
+        else if (token == "-07:00") out += "+00:00";
+        else if (token == "-0700") out += "+0000";
+        else if (token == ".000") out += "." + std::string(t.millisecond < 100 ? (t.millisecond < 10 ? "00" : "0") : "") + std::to_string(t.millisecond);
+    }
+    return out;
+}
+
+// Reads `value` against a layout; false (with `problem`) if it does not fit.
+static bool parseTime(const std::string& value, const std::string& layout, long long& ms, std::string& problem) {
+    long long year = 1970;
+    int month = 1, day = 1, hour = 0, minute = 0, second = 0, millisecond = 0;
+    bool pm = false, twelveHour = false;
+    size_t v = 0;
+    auto number = [&](size_t maxDigits, int& out) {
+        size_t start = v;
+        while (v < value.size() && v - start < maxDigits && std::isdigit(static_cast<unsigned char>(value[v]))) v++;
+        if (v == start) return false;
+        out = std::stoi(value.substr(start, v - start));
+        return true;
+    };
+    auto name = [&](const char* const* names, int count, bool shortForm, int& out) {
+        for (int i = 0; i < count; ++i) {
+            std::string candidate = shortForm ? std::string(names[i]).substr(0, 3) : names[i];
+            if (value.compare(v, candidate.size(), candidate) == 0) { v += candidate.size(); out = i; return true; }
+        }
+        return false;
+    };
+    for (size_t i = 0; i < layout.size();) {
+        std::string token;
+        for (const char* candidate : kLayoutTokens) {
+            if (layout.compare(i, std::strlen(candidate), candidate) == 0) { token = candidate; break; }
+        }
+        if (token.empty()) {
+            if (v >= value.size() || value[v] != layout[i]) {
+                problem = "expected '" + std::string(1, layout[i]) + "' at position " + std::to_string(v);
+                return false;
+            }
+            ++i; ++v;
+            continue;
+        }
+        i += token.size();
+        bool ok = true;
+        int scratch = 0;
+        if (token == "2006") { int y = 0; ok = number(4, y); year = y; }
+        else if (token == "06") { int y = 0; ok = number(2, y); year = 2000 + y; }
+        else if (token == "01") ok = number(2, month);
+        else if (token == "02") ok = number(2, day);
+        else if (token == "_2") { if (v < value.size() && value[v] == ' ') v++; ok = number(2, day); }
+        else if (token == "15") ok = number(2, hour);
+        else if (token == "03") { ok = number(2, hour); twelveHour = true; }
+        else if (token == "04") ok = number(2, minute);
+        else if (token == "05") ok = number(2, second);
+        else if (token == "PM" || token == "pm") {
+            std::string half = value.substr(v, 2);
+            for (char& c : half) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            ok = half == "AM" || half == "PM";
+            pm = half == "PM";
+            twelveHour = true;
+            v += 2;
+        }
+        else if (token == "January") { ok = name(kMonths, 12, false, scratch); month = scratch + 1; }
+        else if (token == "Jan") { ok = name(kMonths, 12, true, scratch); month = scratch + 1; }
+        else if (token == "Monday") ok = name(kDays, 7, false, scratch);
+        else if (token == "Mon") ok = name(kDays, 7, true, scratch);
+        else if (token == "MST") { ok = value.compare(v, 3, "UTC") == 0; v += 3; }
+        else if (token == "Z07:00") { ok = v < value.size() && value[v] == 'Z'; v += 1; }
+        else if (token == "-07:00") { ok = value.compare(v, 6, "+00:00") == 0; v += 6; }
+        else if (token == "-0700") { ok = value.compare(v, 5, "+0000") == 0; v += 5; }
+        else if (token == ".000") { ok = v < value.size() && value[v] == '.'; v += 1; ok = ok && number(3, millisecond); }
+        if (!ok) {
+            problem = "'" + value + "' does not match the layout '" + layout + "' at position " + std::to_string(v);
+            return false;
+        }
+    }
+    if (v != value.size()) { problem = "unexpected text after position " + std::to_string(v); return false; }
+    if (twelveHour) hour = hour % 12 + (pm ? 12 : 0);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+        problem = "'" + value + "' is not a valid date or time";
+        return false;
+    }
+    ms = daysFromCivil(year, month, day) * 86400000LL + hour * 3600000LL + minute * 60000LL + second * 1000LL + millisecond;
+    return true;
+}
+
+static RuntimeValue makeTimeValue(long long ms) {
+    auto instance = std::make_shared<ClassInstance>();
+    instance->className = "Time";
+    instance->fields["millis"] = makeInteger(ms);
+    instance->fields["timestamp"] = makeInteger(ms >= 0 ? ms / 1000 : -((-ms + 999) / 1000));
+    return RuntimeValue(instance);
+}
+static RuntimeValue makeDurationValue(long long ms) {
+    auto instance = std::make_shared<ClassInstance>();
+    instance->className = "Duration";
+    instance->fields["value"] = makeInteger(ms);
+    return RuntimeValue(instance);
+}
+static long long integerOf(const RuntimeValue& v) {
+    return isWideInt(v) ? wideIntOf(v) : static_cast<long long>(v.asInt());
+}
+static long long timeMillisOf(const std::shared_ptr<ClassInstance>& time) {
+    auto millis = time->fields.find("millis");
+    if (millis != time->fields.end()) return integerOf(millis->second);
+    auto seconds = time->fields.find("timestamp");
+    return seconds != time->fields.end() ? integerOf(seconds->second) * 1000 : 0;
+}
+static long long nowMillis() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// The bytes of a string or of an array of bytes.
+std::string Interpreter::bytesOf(const RuntimeValue& value, const std::string& what) {
+    if (value.type == "string") return value.asString();
+    std::vector<RuntimeValue> items;
+    if (!arrayElements(value, items)) error(what + " requires a string or an array of bytes");
+    std::string out;
+    for (const auto& item : items) out += static_cast<char>(item.asInt());
+    return out;
+}
+
+// A length of time in milliseconds: a Duration, or a plain number of milliseconds.
+long long Interpreter::durationMillis(const RuntimeValue& value, const std::string& what) {
+    if (value.type == "int" || isWideInt(value)) return integerOf(value);
+    if (value.type == "double") return static_cast<long long>(value.asDouble());
+    if (value.type == "object" && value.asObject()->className == "Duration") {
+        return integerOf(value.asObject()->fields["value"]);
+    }
+    error(what + " requires a Duration or a number of milliseconds");
+    return 0;
+}
+
+// Sleeps without holding the interpreter, in slices so that program exit is not held up.
+// Returns false if `stopped` became true first.
+bool Interpreter::sleepSliced(long long ms, const std::function<bool()>& stopped) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (true) {
+        if (shuttingDown) throw GoroutineShutdown{};
+        if (stopped && stopped()) return false;
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (left <= 0) return true;
+        long long slice = std::min<long long>(left, 5);
+        runUnlocked([slice]() { std::this_thread::sleep_for(std::chrono::milliseconds(slice)); });
+    }
+}
+
+// Sleeps without holding the interpreter. The main thread sleeps in one piece; other
+// threads in slices, so that they stop when the program ends.
+void Interpreter::sleepFor(long long ms) {
+    if (std::this_thread::get_id() == mainThreadId) {
+        runUnlocked([ms]() { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); });
+    } else {
+        sleepSliced(ms, nullptr);
+    }
+}
+
+// A channel that receives the time (a Time) after `ms`: once, or every `ms` when
+// `repeat`. It stops when `owner` (a Timer or Ticker) has been stopped.
+RuntimeValue Interpreter::startTimer(long long ms, bool repeat, const std::shared_ptr<ClassInstance>& owner) {
+    auto channelObject = std::make_shared<ClassInstance>();
+    channelObject->className = "Channel";
+    channelObject->fields["closed"] = RuntimeValue(false);
+    channelObject->fields["__queue"] = RuntimeValue(std::any(std::vector<RuntimeValue>{}), "array<any>");
+    RuntimeValue channel(channelObject);
+    if (repeat && ms <= 0) error("A ticker needs an interval greater than 0");
+    int generation = owner && owner->fields.count("__generation") ? owner->fields["__generation"].asInt() : 0;
+    auto stopped = [owner, generation]() {
+        if (!owner) return false;
+        auto flag = owner->fields.find("__stopped");
+        if (flag != owner->fields.end() && flag->second.type == "bool" && flag->second.asBool()) return true;
+        auto current = owner->fields.find("__generation");
+        return current != owner->fields.end() && current->second.asInt() != generation;
+    };
+    std::vector<RuntimeValue> keep{channel};
+    if (owner) keep.push_back(RuntimeValue(owner));
+    spawnTask([this, channelObject, ms, repeat, stopped]() {
+        do {
+            if (!sleepSliced(ms, stopped)) break;
+            channelSend(channelObject, makeTimeValue(nowMillis()));
+        } while (repeat);
+        return RuntimeValue();
+    }, keep, true);
+    return channel;
+}
+
+// time.after(d): a channel that receives the time once, after d.
+RuntimeValue Interpreter::timeAfter(const RuntimeValue& duration) {
+    return startTimer(durationMillis(duration, "time.after()"), false, nullptr);
+}
+
+// Functions of std modules that the interpreter implements. Returns false for the rest.
+bool Interpreter::callStdModule(const std::string& module, const std::string& function,
+                                const std::vector<RuntimeValue>& args) {
+    auto need = [&](size_t count) {
+        if (args.size() < count) {
+            error(module + "." + function + "() requires " + std::to_string(count) + " argument(s), got " +
+                  std::to_string(args.size()));
+        }
+    };
+    if (module == "time") {
+        if (function == "now") { lastValue = makeTimeValue(nowMillis()); return true; }
+        if (function == "unix") { need(1); lastValue = makeTimeValue(integerOf(args[0]) * 1000); return true; }
+        if (function == "fromMillis") { need(1); lastValue = makeTimeValue(integerOf(args[0])); return true; }
+        if (function == "milliseconds") { need(1); lastValue = makeDurationValue(integerOf(args[0])); return true; }
+        if (function == "seconds") { need(1); lastValue = makeDurationValue(integerOf(args[0]) * 1000); return true; }
+        if (function == "minutes") { need(1); lastValue = makeDurationValue(integerOf(args[0]) * 60000); return true; }
+        if (function == "hours") { need(1); lastValue = makeDurationValue(integerOf(args[0]) * 3600000); return true; }
+        if (function == "days") { need(1); lastValue = makeDurationValue(integerOf(args[0]) * 86400000); return true; }
+        if (function == "date" || function == "dateTime") {
+            need(function == "date" ? 3 : 6);
+            long long ms = daysFromCivil(args[0].asInt(), args[1].asInt(), args[2].asInt()) * 86400000LL;
+            if (function == "dateTime") ms += args[3].asInt() * 3600000LL + args[4].asInt() * 60000LL + args[5].asInt() * 1000LL;
+            lastValue = makeTimeValue(ms);
+            return true;
+        }
+        if (function == "parse") {
+            need(2);
+            long long ms = 0;
+            std::string problem;
+            if (parseTime(args[0].asString(), args[1].asString(), ms, problem)) lastValue = makeResult(true, makeTimeValue(ms));
+            else lastValue = makeResult(false, RuntimeValue(problem));
+            return true;
+        }
+        if (function == "sleep") {
+            need(1);
+            long long ms = durationMillis(args[0], "time.sleep()");
+            if (ms > 0) sleepFor(ms);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (function == "sleepUntil") {
+            need(1);
+            if (args[0].type != "object") error("time.sleepUntil() requires a Time");
+            long long ms = timeMillisOf(args[0].asObject()) - nowMillis();
+            if (ms > 0) sleepFor(ms);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (function == "after") { need(1); lastValue = timeAfter(args[0]); return true; }
+        if (function == "newTimer" || function == "tick" || function == "newTicker") {
+            need(1);
+            bool repeat = function != "newTimer";
+            auto owner = std::make_shared<ClassInstance>();
+            owner->className = repeat ? "Ticker" : "Timer";
+            owner->fields["__stopped"] = RuntimeValue(false);
+            owner->fields["__generation"] = RuntimeValue(0);
+            long long ms = durationMillis(args[0], "time." + function + "()");
+            owner->fields[repeat ? "interval" : "duration"] = makeDurationValue(ms);
+            owner->fields["channel"] = startTimer(ms, repeat, owner);
+            lastValue = RuntimeValue(owner);
+            return true;
+        }
+        return false;
+    }
+    if (module == "concurrent") {
+        if (function == "go") {
+            if (args.empty() || args[0].type != "function") error("concurrent.go() requires a function argument");
+            if (!currentExecutingModule.empty()) {
+                // Started by library code (a rate limiter's refill loop, a timeout watcher):
+                // a background helper the program does not wait for when it ends
+                RuntimeValue action = args[0];
+                spawnTask([this, action]() { return executeCallback(action, {}); }, {action}, true);
+            } else {
+                spawnGoroutine(args[0]);
+            }
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (function == "newWorkerPool" && args.size() >= 2 && args[0].type == "int" && args[1].type == "function") {
+            lastValue = createWorkerPool(args[0].asInt(), args[1]);
+            return true;
+        }
+        if (function == "pipeline" && args.size() >= 2) {
+            std::vector<RuntimeValue> stages;
+            if (arrayElements(args[1], stages) && !stages.empty()) {
+                lastValue = createPipeline(args[0], stages);
+                return true;
+            }
+            error("concurrent.pipeline() requires (channel input, array stages)");
+        }
+        if (function == "newSemaphore") {
+            need(1);
+            if (args[0].asInt() < 1) error("concurrent.newSemaphore() requires a capacity of at least 1");
+            auto semaphore = std::make_shared<ClassInstance>();
+            semaphore->className = "Semaphore";
+            semaphore->fields["capacity"] = args[0];
+            semaphore->fields["count"] = RuntimeValue(0);
+            lastValue = RuntimeValue(semaphore);
+            return true;
+        }
+        if (function == "newRWMutex") {
+            auto lock = std::make_shared<ClassInstance>();
+            lock->className = "RWMutex";
+            lock->fields["readers"] = RuntimeValue(0);
+            lock->fields["writer"] = RuntimeValue(false);
+            lastValue = RuntimeValue(lock);
+            return true;
+        }
+        if (function == "newOnce") {
+            auto once = std::make_shared<ClassInstance>();
+            once->className = "Once";
+            once->fields["done"] = RuntimeValue(false);
+            lastValue = RuntimeValue(once);
+            return true;
+        }
+        if (function == "newBufferedChannel") {
+            auto channel = std::make_shared<ClassInstance>();
+            channel->className = "Channel";
+            channel->fields["closed"] = RuntimeValue(false);
+            channel->fields["__queue"] = RuntimeValue(std::any(std::vector<RuntimeValue>{}), "array<any>");
+            lastValue = RuntimeValue(channel);
+            return true;
+        }
+        if (function == "goWithArgs") {
+            need(2);
+            std::vector<RuntimeValue> callArgs;
+            if (args[0].type != "function" || !arrayElements(args[1], callArgs)) {
+                error("concurrent.goWithArgs() requires a function and an array of arguments");
+            }
+            RuntimeValue action = args[0];
+            std::vector<RuntimeValue> keep = callArgs;
+            keep.push_back(action);
+            spawnTask([this, action, callArgs]() { return executeCallback(action, callArgs); }, keep);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (function == "getThreadCount") {
+            lastValue = RuntimeValue(static_cast<int>(managedThreads) + 1);
+            return true;
+        }
+        return false;
+    }
+    if (module == "crypto") {
+        // Incremental hashing: newHash("sha256").updateString("a").digestHex()
+        if (function == "newHash" || function == "newHMAC") {
+            need(function == "newHash" ? 1 : 2);
+            std::string algorithm = args[0].asString();
+            if (!EVP_get_digestbyname(algorithm.c_str())) {
+                error("crypto." + function + "(): unknown hash algorithm '" + algorithm + "'");
+            }
+            auto hash = std::make_shared<ClassInstance>();
+            hash->className = function == "newHash" ? "Hash" : "HMAC";
+            hash->fields["algorithm"] = args[0];
+            hash->fields["__data"] = RuntimeValue(std::string(""));
+            if (function == "newHMAC") hash->fields["__key"] = RuntimeValue(bytesOf(args[1], "crypto.newHMAC()"));
+            lastValue = RuntimeValue(hash);
+            return true;
+        }
+        return false;
+    }
+    if (module == "io") {
+        if (function == "open" || function == "create" || function == "tempFile") {
+            need(1);
+            std::string path = args[0].asString();
+            std::string mode = function == "open" ? (args.size() > 1 ? args[1].asString() : "r") : "w+";
+            if (function == "tempFile") {
+                std::error_code problem;
+                auto base = std::filesystem::temp_directory_path(problem);
+                if (problem) { lastValue = makeResult(false, RuntimeValue("No temporary directory: " + problem.message())); return true; }
+                std::random_device seed;
+                path = (base / (path + "-" + std::to_string(seed()))).string();
+            }
+            std::ios::openmode flags = std::ios::binary;
+            if (mode == "r") flags |= std::ios::in;
+            else if (mode == "w") flags |= std::ios::out | std::ios::trunc;
+            else if (mode == "a") flags |= std::ios::out | std::ios::app;
+            else if (mode == "r+") flags |= std::ios::in | std::ios::out;
+            else if (mode == "w+") flags |= std::ios::in | std::ios::out | std::ios::trunc;
+            else if (mode == "a+") flags |= std::ios::in | std::ios::out | std::ios::app;
+            else error("io.open(): unknown mode '" + mode + "' (use r, w, a, r+, w+ or a+)");
+            auto stream = std::make_shared<std::fstream>(path, flags);
+            if (!stream->is_open()) {
+                lastValue = makeResult(false, RuntimeValue("Failed to open file: " + path));
+                return true;
+            }
+            int handle = nextFileHandle++;
+            openFiles[handle] = stream;
+            auto file = std::make_shared<ClassInstance>();
+            file->className = "File";
+            file->fields["path"] = RuntimeValue(path);
+            file->fields["handle"] = RuntimeValue(handle);
+            file->fields["mode"] = RuntimeValue(mode);
+            lastValue = makeResult(true, RuntimeValue(file));
+            return true;
+        }
+        return false;
+    }
+    if (module == "os") {
+        if (function == "signal") {
+            need(2);
+            const char* flag = std::getenv("STRATOS_NO_EXEC");
+            if (flag && std::string(flag) == "1") {
+                error("os.signal is disabled: process control is turned off (STRATOS_NO_EXEC=1)");
+            }
+            int sig = args[0].asInt();
+            if (sig < 1 || sig > 64 || args[1].type != "function") error("os.signal() requires a signal number and a function");
+            signalHandlers[sig] = args[1];
+            if (std::signal(sig, noteSignal) == SIG_ERR) error("os.signal(): signal " + std::to_string(sig) + " cannot be handled");
+            lastValue = RuntimeValue();
+            return true;
+        }
+#ifndef _WIN32
+        if (function == "spawn") {
+            need(1);
+            const char* flag = std::getenv("STRATOS_NO_EXEC");
+            if (flag && std::string(flag) == "1") {
+                error("os.spawn is disabled: running other programs is turned off (STRATOS_NO_EXEC=1)");
+            }
+            std::string command = args[0].asString();
+            std::vector<RuntimeValue> given;
+            if (args.size() > 1) arrayElements(args[1], given);
+            std::vector<std::string> texts;
+            for (const auto& item : given) texts.push_back(stringify(item));
+            std::vector<char*> argv;
+            argv.push_back(const_cast<char*>(command.c_str()));
+            for (const auto& text : texts) argv.push_back(const_cast<char*>(text.c_str()));
+            argv.push_back(nullptr);
+            std::cout.flush();
+            pid_t pid = fork();
+            if (pid < 0) { lastValue = makeResult(false, RuntimeValue(std::string("could not start a process"))); return true; }
+            if (pid == 0) {
+                execvp(command.c_str(), argv.data());
+                _exit(127);
+            }
+            auto process = std::make_shared<ClassInstance>();
+            process->className = "Process";
+            process->fields["pid"] = RuntimeValue(static_cast<int>(pid));
+            process->fields["ppid"] = RuntimeValue(static_cast<int>(getpid()));
+            process->fields["command"] = RuntimeValue(command);
+            process->fields["args"] = args.size() > 1 ? args[1] : makeArray({}, "array<string>");
+            lastValue = makeResult(true, RuntimeValue(process));
+            return true;
+        }
+#endif
+        return false;
+    }
+    return false;
+}
+
+extern std::string serializeJsonValue(const std::shared_ptr<ClassInstance>& jsonValue);
+
+// Methods of the std classes above. Returns false for anything else.
+bool Interpreter::callStdObjectMethod(const std::shared_ptr<ClassInstance>& instance, const std::string& method,
+                                      const std::vector<RuntimeValue>& args) {
+    const std::string& cls = instance->className;
+    auto need = [&](size_t count) {
+        if (args.size() < count) error(cls + "." + method + "() requires " + std::to_string(count) + " argument(s)");
+    };
+    if (cls == "Time" && (instance->fields.count("millis") || instance->fields.count("timestamp"))) {
+        long long ms = timeMillisOf(instance);
+        CivilTime t = civilFromMillis(ms);
+        auto other = [&]() {
+            need(1);
+            if (args[0].type != "object" || args[0].asObject()->className != "Time") error("Time." + method + "() requires a Time");
+            return timeMillisOf(args[0].asObject());
+        };
+        if (method == "year") lastValue = RuntimeValue(static_cast<int>(t.year));
+        else if (method == "month") lastValue = RuntimeValue(t.month);
+        else if (method == "day") lastValue = RuntimeValue(t.day);
+        else if (method == "hour") lastValue = RuntimeValue(t.hour);
+        else if (method == "minute") lastValue = RuntimeValue(t.minute);
+        else if (method == "second") lastValue = RuntimeValue(t.second);
+        else if (method == "millisecond") lastValue = RuntimeValue(t.millisecond);
+        else if (method == "weekday") lastValue = RuntimeValue(t.weekday);
+        else if (method == "unix") lastValue = makeInteger(ms >= 0 ? ms / 1000 : -((-ms + 999) / 1000));
+        else if (method == "unixMillis") lastValue = makeInteger(ms);
+        else if (method == "format") { need(1); lastValue = RuntimeValue(formatTime(ms, args[0].asString())); }
+        else if (method == "toString") lastValue = RuntimeValue(formatTime(ms, "2006-01-02T15:04:05Z07:00"));
+        else if (method == "add") { need(1); lastValue = makeTimeValue(ms + durationMillis(args[0], "Time.add()")); }
+        else if (method == "sub") lastValue = makeDurationValue(ms - other());
+        else if (method == "before") lastValue = RuntimeValue(ms < other());
+        else if (method == "after") lastValue = RuntimeValue(ms > other());
+        else if (method == "equals") lastValue = RuntimeValue(ms == other());
+        else return false;
+        return true;
+    }
+    if (cls == "Duration" && instance->fields.count("value")) {
+        long long ms = integerOf(instance->fields["value"]);
+        if (method == "getMilliseconds" || method == "milliseconds") lastValue = makeInteger(ms);
+        else if (method == "getSeconds" || method == "seconds") lastValue = RuntimeValue(ms / 1000.0);
+        else if (method == "getMinutes" || method == "minutes") lastValue = RuntimeValue(ms / 60000.0);
+        else if (method == "getHours" || method == "hours") lastValue = RuntimeValue(ms / 3600000.0);
+        else if (method == "add") { need(1); lastValue = makeDurationValue(ms + durationMillis(args[0], "Duration.add()")); }
+        else if (method == "sub") { need(1); lastValue = makeDurationValue(ms - durationMillis(args[0], "Duration.sub()")); }
+        else if (method == "toString") lastValue = RuntimeValue(std::to_string(ms) + "ms");
+        else return false;
+        return true;
+    }
+    if ((cls == "Timer" || cls == "Ticker") && instance->fields.count("__stopped")) {
+        if (method == "stop") {
+            instance->fields["__stopped"] = RuntimeValue(true);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (method == "reset" && cls == "Timer") {
+            need(1);
+            long long ms = durationMillis(args[0], "Timer.reset()");
+            instance->fields["__generation"] = RuntimeValue(instance->fields["__generation"].asInt() + 1);
+            instance->fields["__stopped"] = RuntimeValue(false);
+            instance->fields["duration"] = makeDurationValue(ms);
+            instance->fields["channel"] = startTimer(ms, false, instance);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        return false;
+    }
+    if ((cls == "Hash" || cls == "HMAC") && instance->fields.count("__data")) {
+        if (method == "update" || method == "updateString") {
+            need(1);
+            instance->fields["__data"] = RuntimeValue(instance->fields["__data"].asString() +
+                                                      bytesOf(args[0], cls + "." + method + "()"));
+            lastValue = RuntimeValue(instance);
+            return true;
+        }
+        if (method == "reset") {
+            instance->fields["__data"] = RuntimeValue(std::string(""));
+            lastValue = RuntimeValue(instance);
+            return true;
+        }
+        if (method != "digest" && method != "digestHex" && method != "digestBase64") return false;
+        const std::string data = instance->fields["__data"].asString();
+        const EVP_MD* algorithm = EVP_get_digestbyname(instance->fields["algorithm"].asString().c_str());
+        unsigned char out[EVP_MAX_MD_SIZE];
+        unsigned int length = 0;
+        bool ok;
+        if (cls == "HMAC") {
+            const std::string key = instance->fields["__key"].asString();
+            ok = HMAC(algorithm, key.data(), static_cast<int>(key.size()),
+                      reinterpret_cast<const unsigned char*>(data.data()), data.size(), out, &length) != nullptr;
+        } else {
+            ok = EVP_Digest(data.data(), data.size(), out, &length, algorithm, nullptr) == 1;
+        }
+        if (!ok) error(cls + "." + method + "() failed");
+        if (method == "digest") {
+            lastValue = RuntimeValue(std::any(std::vector<uint8_t>(out, out + length)), "array<byte>");
+        } else if (method == "digestHex") {
+            static const char* const digits = "0123456789abcdef";
+            std::string hex;
+            for (unsigned int i = 0; i < length; ++i) { hex += digits[out[i] >> 4]; hex += digits[out[i] & 15]; }
+            lastValue = RuntimeValue(hex);
+        } else {
+            lastValue = evaluateNativeCall("base64", "encode",
+                                           {RuntimeValue(std::any(std::vector<uint8_t>(out, out + length)), "array<byte>")});
+        }
+        return true;
+    }
+    if (cls == "Semaphore" && instance->fields.count("capacity")) {
+        auto full = [instance]() { return instance->fields["count"].asInt() >= instance->fields["capacity"].asInt(); };
+        if (method == "acquire") {
+            waitUntil([&]() { return !full(); }, "Semaphore.acquire()");
+            instance->fields["count"] = RuntimeValue(instance->fields["count"].asInt() + 1);
+            lastValue = RuntimeValue();
+        } else if (method == "tryAcquire") {
+            bool free = !full();
+            if (free) instance->fields["count"] = RuntimeValue(instance->fields["count"].asInt() + 1);
+            lastValue = RuntimeValue(free);
+        } else if (method == "release") {
+            // Releasing a semaphore nobody holds leaves it full (std's RateLimiter refills this way)
+            if (instance->fields["count"].asInt() > 0) {
+                instance->fields["count"] = RuntimeValue(instance->fields["count"].asInt() - 1);
+            }
+            interpreterChanged.notify_all();
+            lastValue = RuntimeValue();
+        } else if (method == "available") {
+            lastValue = RuntimeValue(instance->fields["capacity"].asInt() - instance->fields["count"].asInt());
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if (cls == "RWMutex" && instance->fields.count("readers")) {
+        if (method == "rLock") {
+            waitUntil([&]() { return !instance->fields["writer"].asBool(); }, "RWMutex.rLock()");
+            instance->fields["readers"] = RuntimeValue(instance->fields["readers"].asInt() + 1);
+        } else if (method == "rUnlock") {
+            if (instance->fields["readers"].asInt() <= 0) error("RWMutex.rUnlock() without a matching rLock()");
+            instance->fields["readers"] = RuntimeValue(instance->fields["readers"].asInt() - 1);
+            interpreterChanged.notify_all();
+        } else if (method == "lock") {
+            waitUntil([&]() { return !instance->fields["writer"].asBool() && instance->fields["readers"].asInt() == 0; },
+                      "RWMutex.lock()");
+            instance->fields["writer"] = RuntimeValue(true);
+        } else if (method == "unlock") {
+            instance->fields["writer"] = RuntimeValue(false);
+            interpreterChanged.notify_all();
+        } else {
+            return false;
+        }
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (cls == "Once" && instance->fields.count("done") && method == "do") {
+        need(1);
+        if (!instance->fields["done"].asBool()) {
+            instance->fields["done"] = RuntimeValue(true);
+            executeCallback(args[0], {});
+        }
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (cls == "File" && instance->fields.count("handle") && instance->fields["handle"].type == "int") {
+        auto open = openFiles.find(instance->fields["handle"].asInt());
+        if (method == "close") {
+            if (open != openFiles.end()) openFiles.erase(open);
+            lastValue = RuntimeValue();
+            return true;
+        }
+        if (method != "readAll" && method != "readLine" && method != "write" && method != "writeLine" &&
+            method != "eof" && method != "flush") {
+            return false;
+        }
+        if (open == openFiles.end()) error("File." + method + "(): the file is closed");
+        std::fstream& stream = *open->second;
+        if (method == "readAll") {
+            std::stringstream buffer;
+            buffer << stream.rdbuf();
+            stream.clear();
+            lastValue = RuntimeValue(buffer.str());
+        } else if (method == "readLine") {
+            // The next line without its line ending; None at the end of the file
+            std::string line;
+            if (std::getline(stream, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                lastValue = RuntimeValue(line);
+            } else {
+                lastValue = RuntimeValue(std::any(), "void");
+            }
+        } else if (method == "eof") {
+            lastValue = RuntimeValue(stream.peek() == std::char_traits<char>::eof());
+            stream.clear();
+        } else if (method == "flush") {
+            stream.flush();
+            lastValue = RuntimeValue();
+        } else {
+            need(1);
+            std::string data = stringify(args[0]) + (method == "writeLine" ? "\n" : "");
+            stream.clear();
+            stream << data;
+            stream.flush();
+            if (stream.fail()) lastValue = makeResult(false, RuntimeValue("Failed to write to " + stringify(instance->fields["path"])));
+            else lastValue = makeResult(true, RuntimeValue(static_cast<int>(data.size())));
+        }
+        return true;
+    }
+#ifndef _WIN32
+    if (cls == "Process" && instance->fields.count("pid")) {
+        pid_t pid = instance->fields["pid"].asInt();
+        if (method == "wait") {
+            int status = 0;
+            pid_t waited = -1;
+            runUnlocked([&]() { waited = waitpid(pid, &status, 0); });
+            if (waited < 0) lastValue = RuntimeValue(-1);
+            else if (WIFEXITED(status)) lastValue = RuntimeValue(WEXITSTATUS(status));
+            else if (WIFSIGNALED(status)) lastValue = RuntimeValue(128 + WTERMSIG(status));
+            else lastValue = RuntimeValue(-1);
+            return true;
+        }
+        if (method == "kill") {
+            int sig = args.empty() ? SIGTERM : args[0].asInt();
+            if (::kill(pid, sig) == 0) lastValue = makeResult(true, RuntimeValue(true));
+            else lastValue = makeResult(false, RuntimeValue(std::string("could not signal process ") + std::to_string(pid)));
+            return true;
+        }
+        return false;
+    }
+#endif
+    if (cls == "JsonValue" && instance->fields.count("type") && instance->fields["type"].type == "int") {
+        int type = instance->fields["type"].asInt();
+        auto items = [&]() {
+            std::vector<RuntimeValue> out;
+            auto held = instance->fields.find("arrayValue");
+            if (held != instance->fields.end()) arrayElements(held->second, out);
+            return out;
+        };
+        auto object = [&]() -> std::shared_ptr<ClassInstance> {
+            auto held = instance->fields.find("objectValue");
+            if (held == instance->fields.end() || held->second.type != "object") return nullptr;
+            return held->second.asObject();
+        };
+        auto wrongType = [&](const char* wanted) {
+            static const char* const names[] = {"null", "a boolean", "a number", "a string", "an array", "an object"};
+            error(std::string("JsonValue.") + method + "(): the value is " + names[type < 0 || type > 5 ? 0 : type] +
+                  ", not " + wanted);
+        };
+        if (method == "isNull") lastValue = RuntimeValue(type == 0);
+        else if (method == "isBool") lastValue = RuntimeValue(type == 1);
+        else if (method == "isNumber") lastValue = RuntimeValue(type == 2);
+        else if (method == "isString") lastValue = RuntimeValue(type == 3);
+        else if (method == "isArray") lastValue = RuntimeValue(type == 4);
+        else if (method == "isObject") lastValue = RuntimeValue(type == 5);
+        else if (method == "asBool") { if (type != 1) wrongType("a boolean"); lastValue = instance->fields["boolValue"]; }
+        else if (method == "asNumber") { if (type != 2) wrongType("a number"); lastValue = instance->fields["numberValue"]; }
+        else if (method == "asInt") {
+            if (type != 2) wrongType("a number");
+            lastValue = makeInteger(static_cast<long long>(instance->fields["numberValue"].asDouble()));
+        }
+        else if (method == "asString") { if (type != 3) wrongType("a string"); lastValue = instance->fields["stringValue"]; }
+        else if (method == "asArray") { if (type != 4) wrongType("an array"); lastValue = makeArray(items(), "array<any>"); }
+        else if (method == "asObject") {
+            if (type != 5) wrongType("an object");
+            std::unordered_map<std::string, std::any> map;
+            if (auto fields = object()) {
+                for (const auto& field : fields->fields) map[field.first] = runtimeValueToAny(field.second);
+            }
+            lastValue = RuntimeValue(std::any(map), "map<string,any>");
+        }
+        else if (method == "get" || method == "has") {
+            need(1);
+            auto fields = type == 5 ? object() : nullptr;
+            auto found = fields ? fields->fields.find(stringify(args[0])) : decltype(fields->fields.end()){};
+            bool present = fields && found != fields->fields.end();
+            if (method == "has") lastValue = RuntimeValue(present);
+            else lastValue = present ? makeOptional(true, found->second) : RuntimeValue(std::any(), "void");
+        }
+        else if (method == "getAt") {
+            need(1);
+            auto all = items();
+            int index = args[0].asInt();
+            lastValue = type == 4 && index >= 0 && index < static_cast<int>(all.size())
+                            ? makeOptional(true, all[index]) : RuntimeValue(std::any(), "void");
+        }
+        else if (method == "keys") {
+            std::vector<RuntimeValue> names;
+            if (auto fields = type == 5 ? object() : nullptr) {
+                for (const auto& field : fields->fields) names.push_back(RuntimeValue(field.first));
+            }
+            std::sort(names.begin(), names.end(), [](const RuntimeValue& a, const RuntimeValue& b) { return a.asString() < b.asString(); });
+            lastValue = makeArray(names, "array<string>");
+        }
+        else if (method == "length") {
+            auto fields = object();
+            lastValue = RuntimeValue(type == 4 ? static_cast<int>(items().size()) : type == 5 && fields ? static_cast<int>(fields->fields.size()) : 0);
+        }
+        else if (method == "toString") lastValue = RuntimeValue(serializeJsonValue(instance));
+        else return false;
+        return true;
+    }
+    return false;
+}
+
 // A scope holding copies of every local visible now. `go worker(i, wg);` evaluates its
 // call there, so the goroutine sees the values the arguments had when it was spawned.
 std::shared_ptr<Interpreter::Environment> Interpreter::snapshotScope() {
@@ -5682,6 +7004,7 @@ void Interpreter::joinAllGoroutines() {
     });
     shuttingDown = false;
     deadlockDetected = false;
+    for (auto& [id, task] : tasks) reportLostFailure(*task);
 }
 
 RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& workerFunc) {

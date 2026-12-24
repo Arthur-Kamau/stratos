@@ -317,28 +317,28 @@ class App {
     }
 
     /// Set the root widget of the application.
-    fn root(widget: int) void {
+    pub fn root(widget: int) void {
         this.rootWidget = widget;
         __gui_app_set_root(widget);
     }
 
     /// Start the event loop (blocks until window is closed).
-    fn run() void {
+    pub fn run() void {
         __gui_app_run();
     }
 
     /// Stop the event loop.
-    fn quit() void {
+    pub fn quit() void {
         __gui_app_quit();
     }
 
     /// Set the color theme ("light" or "dark").
-    fn setTheme(theme: string) void {
+    pub fn setTheme(theme: string) void {
         __gui_app_set_theme(theme);
     }
 
     /// Set target frames per second.
-    fn setFPS(fps: int) void {
+    pub fn setFPS(fps: int) void {
         __gui_app_set_fps(fps);
     }
 }
@@ -360,11 +360,11 @@ class State {
         this.id = __gui_signal_create(initial);
     }
 
-    fn get() any {
+    pub fn get() any {
         return __gui_signal_get(this.id);
     }
 
-    fn set(value: any) void {
+    pub fn set(value: any) void {
         __gui_signal_set(this.id, value);
     }
 }
@@ -378,7 +378,7 @@ class DerivedState {
         this.id = __gui_computed_create(compute);
     }
 
-    fn get() any {
+    pub fn get() any {
         return __gui_computed_get(this.id);
     }
 }
@@ -405,17 +405,17 @@ class Signal {
     }
 
     /// Get the value. If called inside an effect, subscribes the effect.
-    fn get() any {
+    pub fn get() any {
         return __gui_signal_get(this.id);
     }
 
     /// Set the value. Notifies all subscribed effects.
-    fn set(value: any) void {
+    pub fn set(value: any) void {
         __gui_signal_set(this.id, value);
     }
 
     /// Read without tracking (won't subscribe the current effect).
-    fn peek() any {
+    pub fn peek() any {
         return __gui_signal_peek(this.id);
     }
 }
@@ -437,7 +437,7 @@ class Computed {
     }
 
     /// Get the cached value. Recomputes if dependencies changed.
-    fn get() any {
+    pub fn get() any {
         return __gui_computed_get(this.id);
     }
 }
@@ -1056,57 +1056,57 @@ class Router {
 
     /// Register a route with a path pattern and builder function.
     /// Patterns: "/" (exact), "/user/:id" (param), "/files/*" (wildcard)
-    fn route(path: string, builder: any) void {
+    pub fn route(path: string, builder: any) void {
         __gui_router_add_route(this.id, path, builder);
     }
 
     /// Add a guard function to a route. Guard returns bool.
-    fn guard(path: string, guardFn: any) void {
+    pub fn guard(path: string, guardFn: any) void {
         __gui_router_add_guard(this.id, path, guardFn);
     }
 
     /// Set the 404 handler.
-    fn notFound(builder: any) void {
+    pub fn notFound(builder: any) void {
         __gui_router_set_not_found(this.id, builder);
     }
 
     /// Navigate to a path. Matches route and executes builder.
-    fn navigate(path: string) void {
+    pub fn navigate(path: string) void {
         __gui_router_navigate(this.id, path);
     }
 
     /// Go back in history.
-    fn back() void {
+    pub fn back() void {
         __gui_router_back(this.id);
     }
 
     /// Go forward in history.
-    fn forward() void {
+    pub fn forward() void {
         __gui_router_forward(this.id);
     }
 
     /// Replace current route without adding to history.
-    fn replace(path: string) void {
+    pub fn replace(path: string) void {
         __gui_router_replace(this.id, path);
     }
 
     /// Get a route parameter value (e.g., ":id" → param("id")).
-    fn param(name: string) string {
+    pub fn param(name: string) string {
         return __gui_router_get_param(this.id, name);
     }
 
     /// Get a query parameter value (e.g., "?q=hello" → query("q")).
-    fn query(name: string) string {
+    pub fn query(name: string) string {
         return __gui_router_get_query(this.id, name);
     }
 
     /// Get the current route path.
-    fn currentPath() string {
+    pub fn currentPath() string {
         return __gui_router_get_path(this.id);
     }
 
     /// Get the widget ID of the current route.
-    fn widget() int {
+    pub fn widget() int {
         return __gui_router_get_widget(this.id);
     }
 }
@@ -1132,22 +1132,22 @@ class Store {
     }
 
     /// Read a field from the store.
-    fn get(key: string) any {
+    pub fn get(key: string) any {
         return __gui_store_get(this.id, key);
     }
 
     /// Write a field to the store, notifying subscribers.
-    fn set(key: string, value: any) void {
+    pub fn set(key: string, value: any) void {
         __gui_store_set(this.id, key, value);
     }
 
     /// Subscribe to changes on a specific key. Returns subscription ID.
-    fn subscribe(key: string, callback: any) int {
+    pub fn subscribe(key: string, callback: any) int {
         return __gui_store_subscribe(this.id, key, callback);
     }
 
     /// Remove a subscription by ID.
-    fn unsubscribe(subscriptionId: int) void {
+    pub fn unsubscribe(subscriptionId: int) void {
         __gui_store_unsubscribe(subscriptionId);
     }
 }
@@ -1164,12 +1164,12 @@ class Context {
     }
 
     /// Provide a value into this context.
-    fn provide(value: any) void {
+    pub fn provide(value: any) void {
         __gui_context_provide(this.id, value);
     }
 
     /// Consume the current value from this context.
-    fn consume() any {
+    pub fn consume() any {
         return __gui_context_consume(this.id);
     }
 }

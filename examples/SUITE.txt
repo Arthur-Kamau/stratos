@@ -15,7 +15,7 @@ booleans                        pass
 calculator-no-gc                pass
 callbacks                       pass
 casts                           pass
-colors-demo                     fail  # external/stratos-colors does not parse: `for (x in y)` with parentheses
+colors-demo                     pass
 comments-and-documentation      pass
 concurrency                     pass
 conditionals                    pass
@@ -29,8 +29,8 @@ enum-type                       pass
 error-boundary                  gui
 escape-sequences                pass
 expect                          pass
-ffi_c_math                      fail  # ffi.callInt() rejects its arguments (type error in the native call)
-ffi_cpp_string                  fail  # ffi.callInt() rejects its arguments (type error in the native call)
+ffi_c_math                      pass
+ffi_cpp_string                  pass
 fibonacci-no-gc                 pass
 file_io                         pass
 file_io_simple                  pass
@@ -47,14 +47,14 @@ gui-theme                       gui
 gui-todo                        gui
 hello-world                     pass
 http-simple                     server
-imports                         fail  # src/model/*.st does not parse: missing `;` before a class declaration
-json-any-test copy              fail  # json.unmarshal is not implemented
+imports                         pass
+json-any-test copy              pass
 json-data                       pass
 lifecycle-hooks                 gui
-linq-demo                       fail  # external/stratos-linq does not parse: `for (x in y)`, a method named `select`
+linq-demo                       pass
 logical-or-not                  pass
 loops                           pass
-maps                            fail  # uses a `maps` module that does not exist in std/
+maps                            fail  # utils_demo.st is written for a `maps` module API that no longer exists (maps.create(), set() returning a new map, entries as text); needs a rewrite
 math_and_recursion              pass
 math-lib                        pass
 method_test                     pass
@@ -62,7 +62,7 @@ method_test2                    pass
 method_test3                    pass
 number-convert                  pass
 oop-classes                     pass
-oop-class-visibility            fail  # class VisibilityTest is defined in both main.st and language.st
+oop-class-visibility            pass
 oop-demo                        pass
 oop-inheritance                 pass
 oop-interfaces                  pass
@@ -80,7 +80,7 @@ select-test                     pass
 signals-basic                   pass
 signals-batch                   pass
 sorting-no-gc                   pass
-stdlib-examples/04_http_server  fail  # concurrent.newSemaphore is declared in std but has no native implementation
+stdlib-examples/04_http_server  server  # listens on http://localhost:8080
 string-interpolation            pass
 strings-utils                   pass
 string-utils-no-gc              pass
@@ -94,17 +94,17 @@ terminal-demo                   pass
 testing                         pass
 test-prelude-functions          pass
 test-static-compile             pass
-threads/process                 fail  # written in an older syntax (`class A extends B`)
-threads/tasks                   fail  # written in an older syntax (declarations without `;`)
+threads/process                 pass
+threads/tasks                   pass
 transitions                     gui
 uuid-demo                       pass
 variables                       pass
 web-canvas                      gui
 web-counter                     gui
-web-dashboard                   fail  # STUI parser rejects the component body (store/provide syntax, plan item 7.6)
+web-dashboard                   gui
 web-hello                       gui
 websocket/websocket-client      manual  # needs websocket-server running
 websocket/websocket-server      server  # listens on ws://localhost:8080
-web-todo                        fail  # STUI parser rejects the component body (store/provide syntax, plan item 7.6)
+web-todo                        gui
 when_docs_demo                  pass
 when-statement-test             pass

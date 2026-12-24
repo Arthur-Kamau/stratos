@@ -79,7 +79,8 @@ stratos/
 ### Prerequisites
 - C++20 compiler (GCC 10+, Clang 12+)
 - CMake 3.20+
-- System libraries: pthread, dl, ssl, crypto, pq (PostgreSQL), mysqlclient, hiredis, SDL2 (sdl2, SDL2_ttf, SDL2_image)
+- System libraries: pthread, dl, ssl, crypto, pq (PostgreSQL), mysqlclient, hiredis
+- Optional: SDL2 (sdl2, SDL2_ttf, SDL2_image). Without all three the build skips the GUI and `gui` calls fail with "built without GUI support"
 
 ### Build Commands
 ```bash
@@ -103,13 +104,13 @@ The `stratos` binary supports these commands:
 | Command | Description |
 |---------|-------------|
 | `stratos run <file/dir>` | Run a Stratos program |
-| `stratos build <dir>` | Build a project |
+| `stratos build <dir>` | Build a project into one executable (the interpreter with the project and std bundled) |
 | `stratos new <name>` | Create a new project |
 | `stratos check <file/dir>` | Syntax/semantic validation (no codegen) |
 | `stratos fmt <file/dir> [-w]` | Format code (`-w` writes in-place) |
 | `stratos test` | Run tests |
 | `stratos doc generate [-s <dir>] [-f html\|md\|json]` | Generate documentation |
-| `stratos compile <file/dir> [-v]` | Compile to binary |
+| `stratos compile <file/dir> [-v]` | Same bundling as `build`, for a file or directory |
 | `stratos get [url] [--update\|--verify]` | Fetch and manage dependencies |
 
 ## Stratos Language Quick Reference

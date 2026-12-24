@@ -1,0 +1,19 @@
+true
+["address", "name", "note", "ok", "tags"]
+Ada
+true
+3
+b
+3
+1
+2.5
+true
+London
+123
+true
+true
+line
+break é
+{"address": {"city": "London", "zip": 123}, "name": "Ada", "note": "line\nbreak é", "ok": true, "tags": ["a", "b", [1, 2.5, null]]}
+[1, [2, [3, []]], {}]
+invalid: Invalid JSON at position 11: expected ',' or ']'

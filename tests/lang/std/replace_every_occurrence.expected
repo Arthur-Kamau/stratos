@@ -1,0 +1,9 @@
+a+b+c
+a+b+c
+a+b-c
+aaaaaa
+x/y.z
+abc
+&lt;script&gt;alert('xss')&lt;/script&gt; &amp; &lt;b&gt;
+&quot;a&quot; &apos;b&apos; &quot;c&quot; &lt;&gt;&amp;&amp;
+&lt;i&gt;1&lt;/i&gt; &amp; &lt;i&gt;2&lt;/i&gt; &quot;q&quot; &#39;r&#39;

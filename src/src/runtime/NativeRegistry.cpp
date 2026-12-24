@@ -5,6 +5,11 @@
 #include "stratos/WebSocket.h"
 #include "stratos/HttpServer.h"
 #include <cmath>
+#ifndef _WIN32
+#include <dlfcn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <random>
 #include <chrono>
 #include <thread>
@@ -107,6 +112,10 @@ void NativeRegistry::registerFunction(const std::string& moduleName, const std::
 }
 
 bool NativeRegistry::isNative(const std::string& moduleName, const std::string& functionName) const {
+#ifdef STRATOS_NO_GUI
+    // Built without SDL2: every gui native exists, and fails when it is called
+    if (moduleName == "gui") return true;
+#endif
     std::string qualifiedName = getQualifiedName(moduleName, functionName);
     return functions_.find(qualifiedName) != functions_.end();
 }
@@ -127,6 +136,15 @@ NativeFunction NativeRegistry::getFunction(const std::string& moduleName, const 
     if (it != functions_.end()) {
         return it->second;
     }
+#ifdef STRATOS_NO_GUI
+    if (moduleName == "gui") {
+        return [](const std::vector<std::any>&) -> std::any {
+            throw std::runtime_error(
+                "GUI is not available: this stratos was built without GUI support "
+                "(the SDL2, SDL2_ttf and SDL2_image development files were not found when it was built)");
+        };
+    }
+#endif
     throw std::runtime_error("Native function not found: " + qualifiedName);
 }
 
@@ -164,6 +182,7 @@ void NativeRegistry::initializeStdlib() {
     initCSV();
     initCrypto();
     initOS();
+    initExtras();    // Must come after the modules it builds on (csv, base64)
     initZip();
     initFFI();
     initWebSocket();
@@ -908,26 +927,28 @@ void NativeRegistry::initStrings() {
     });
 
     // Replacement
-    registerFunction("strings", "replace", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        std::string old = std::any_cast<std::string>(args[1]);
-        std::string newStr = std::any_cast<std::string>(args[2]);
-        size_t pos = s.find(old);
-        if (pos != std::string::npos) {
-            s.replace(pos, old.length(), newStr);
-        }
-        return s;
-    });
-
-    registerFunction("strings", "replaceAll", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        std::string old = std::any_cast<std::string>(args[1]);
-        std::string newStr = std::any_cast<std::string>(args[2]);
+    // replace and replaceAll replace every occurrence; replaceFirst only the first one.
+    // (An empty search string matches nothing.)
+    auto replaceEvery = [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        std::string old = std::any_cast<std::string>(args.at(1));
+        std::string newStr = std::any_cast<std::string>(args.at(2));
+        if (old.empty()) return s;
         size_t pos = 0;
         while ((pos = s.find(old, pos)) != std::string::npos) {
             s.replace(pos, old.length(), newStr);
             pos += newStr.length();
         }
+        return s;
+    };
+    registerFunction("strings", "replace", replaceEvery);
+    registerFunction("strings", "replaceAll", replaceEvery);
+    registerFunction("strings", "replaceFirst", [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        std::string old = std::any_cast<std::string>(args.at(1));
+        std::string newStr = std::any_cast<std::string>(args.at(2));
+        size_t pos = old.empty() ? std::string::npos : s.find(old);
+        if (pos != std::string::npos) s.replace(pos, old.length(), newStr);
         return s;
     });
 
@@ -954,6 +975,31 @@ void NativeRegistry::initStrings() {
             throw std::runtime_error("String index out of bounds: " + std::to_string(index));
         }
         return character;
+    });
+
+    // The code point of the character at an index (0 when omitted)
+    auto codePointAt = [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        int index = args.size() > 1 ? std::any_cast<int>(args[1]) : 0;
+        std::string character;
+        if (!utf8CharAt(s, index, character)) {
+            throw std::runtime_error("String index out of bounds: " + std::to_string(index));
+        }
+        unsigned char lead = static_cast<unsigned char>(character[0]);
+        int code = lead;
+        if (lead >= 0xF0 && character.size() >= 4) {
+            code = ((lead & 0x07) << 18) | ((character[1] & 0x3F) << 12) | ((character[2] & 0x3F) << 6) | (character[3] & 0x3F);
+        } else if (lead >= 0xE0 && character.size() >= 3) {
+            code = ((lead & 0x0F) << 12) | ((character[1] & 0x3F) << 6) | (character[2] & 0x3F);
+        } else if (lead >= 0xC0 && character.size() >= 2) {
+            code = ((lead & 0x1F) << 6) | (character[1] & 0x3F);
+        }
+        return code;
+    };
+    registerFunction("strings", "charCodeAt", codePointAt);
+    registerFunction("strings", "codePointAt", codePointAt);
+    registerFunction("strings", "toString", [](const std::vector<std::any>& args) -> std::any {
+        return std::any_cast<std::string>(args.at(0));
     });
 
     // Alias for charAt - used when string[index] or string.get(index) is called
@@ -1233,6 +1279,169 @@ void NativeRegistry::initConvert() {
 // Simple JSON Parser
 // ============================================================================
 
+// Reads JSON text into a tree of JsonValue objects (the class std/encoding/json declares):
+// type is the JsonType ordinal (NULL=0, BOOLEAN=1, NUMBER=2, STRING=3, ARRAY=4, OBJECT=5),
+// arrayValue an array of JsonValue, objectValue an object whose fields are JsonValues.
+// Invalid text is an error that says where.
+class JsonReader {
+    std::string text;
+    size_t pos = 0;
+
+    [[noreturn]] void fail(const std::string& what) {
+        throw std::runtime_error("Invalid JSON at position " + std::to_string(pos) + ": " + what);
+    }
+    void skipSpace() {
+        while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n' || text[pos] == '\r')) pos++;
+    }
+    static std::shared_ptr<ClassInstance> make(int type) {
+        auto value = std::make_shared<ClassInstance>();
+        value->className = "JsonValue";
+        value->fields["type"] = RuntimeValue(type);
+        value->fields["boolValue"] = RuntimeValue(false);
+        value->fields["numberValue"] = RuntimeValue(0.0);
+        value->fields["stringValue"] = RuntimeValue(std::string(""));
+        return value;
+    }
+    std::string readString() {
+        if (pos >= text.size() || text[pos] != '"') fail("expected a string");
+        pos++;
+        std::string out;
+        while (true) {
+            if (pos >= text.size()) fail("unterminated string");
+            char c = text[pos++];
+            if (c == '"') break;
+            if (c != '\\') { out += c; continue; }
+            if (pos >= text.size()) fail("unterminated escape");
+            char e = text[pos++];
+            switch (e) {
+                case '"': out += '"'; break;
+                case '\\': out += '\\'; break;
+                case '/': out += '/'; break;
+                case 'b': out += '\b'; break;
+                case 'f': out += '\f'; break;
+                case 'n': out += '\n'; break;
+                case 'r': out += '\r'; break;
+                case 't': out += '\t'; break;
+                case 'u': {
+                    auto hex4 = [&]() -> unsigned {
+                        if (pos + 4 > text.size()) fail("incomplete \\u escape");
+                        unsigned code = 0;
+                        for (int i = 0; i < 4; ++i) {
+                            char h = text[pos++];
+                            code <<= 4;
+                            if (h >= '0' && h <= '9') code |= h - '0';
+                            else if (h >= 'a' && h <= 'f') code |= h - 'a' + 10;
+                            else if (h >= 'A' && h <= 'F') code |= h - 'A' + 10;
+                            else fail("bad \\u escape");
+                        }
+                        return code;
+                    };
+                    unsigned long code = hex4();
+                    if (code >= 0xD800 && code <= 0xDBFF && pos + 1 < text.size() && text[pos] == '\\' && text[pos + 1] == 'u') {
+                        pos += 2;
+                        unsigned low = hex4();
+                        code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                    }
+                    if (code < 0x80) out += static_cast<char>(code);
+                    else if (code < 0x800) { out += static_cast<char>(0xC0 | (code >> 6)); out += static_cast<char>(0x80 | (code & 0x3F)); }
+                    else if (code < 0x10000) { out += static_cast<char>(0xE0 | (code >> 12)); out += static_cast<char>(0x80 | ((code >> 6) & 0x3F)); out += static_cast<char>(0x80 | (code & 0x3F)); }
+                    else { out += static_cast<char>(0xF0 | (code >> 18)); out += static_cast<char>(0x80 | ((code >> 12) & 0x3F)); out += static_cast<char>(0x80 | ((code >> 6) & 0x3F)); out += static_cast<char>(0x80 | (code & 0x3F)); }
+                    break;
+                }
+                default: fail("bad escape");
+            }
+        }
+        return out;
+    }
+    std::shared_ptr<ClassInstance> readValue(int depth) {
+        if (depth > 512) fail("nested too deeply");
+        skipSpace();
+        if (pos >= text.size()) fail("unexpected end of text");
+        char c = text[pos];
+        if (c == '{') {
+            pos++;
+            auto value = make(5);
+            auto object = std::make_shared<ClassInstance>();
+            object->className = "Object";
+            skipSpace();
+            if (pos < text.size() && text[pos] == '}') { pos++; }
+            else {
+                while (true) {
+                    skipSpace();
+                    std::string key = readString();
+                    skipSpace();
+                    if (pos >= text.size() || text[pos] != ':') fail("expected ':'");
+                    pos++;
+                    object->fields[key] = RuntimeValue(readValue(depth + 1));
+                    skipSpace();
+                    if (pos < text.size() && text[pos] == ',') { pos++; continue; }
+                    if (pos < text.size() && text[pos] == '}') { pos++; break; }
+                    fail("expected ',' or '}'");
+                }
+            }
+            value->fields["objectValue"] = RuntimeValue(object);
+            return value;
+        }
+        if (c == '[') {
+            pos++;
+            auto value = make(4);
+            std::vector<RuntimeValue> items;
+            skipSpace();
+            if (pos < text.size() && text[pos] == ']') { pos++; }
+            else {
+                while (true) {
+                    items.push_back(RuntimeValue(readValue(depth + 1)));
+                    skipSpace();
+                    if (pos < text.size() && text[pos] == ',') { pos++; continue; }
+                    if (pos < text.size() && text[pos] == ']') { pos++; break; }
+                    fail("expected ',' or ']'");
+                }
+            }
+            value->fields["arrayValue"] = RuntimeValue(std::any(items), "array<any>");
+            return value;
+        }
+        if (c == '"') {
+            auto value = make(3);
+            value->fields["stringValue"] = RuntimeValue(readString());
+            return value;
+        }
+        if (text.compare(pos, 4, "true") == 0) { pos += 4; auto value = make(1); value->fields["boolValue"] = RuntimeValue(true); return value; }
+        if (text.compare(pos, 5, "false") == 0) { pos += 5; return make(1); }
+        if (text.compare(pos, 4, "null") == 0) { pos += 4; return make(0); }
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            size_t start = pos;
+            if (text[pos] == '-') pos++;
+            if (pos >= text.size() || !isdigit(static_cast<unsigned char>(text[pos]))) fail("bad number");
+            while (pos < text.size() && isdigit(static_cast<unsigned char>(text[pos]))) pos++;
+            if (pos < text.size() && text[pos] == '.') {
+                pos++;
+                if (pos >= text.size() || !isdigit(static_cast<unsigned char>(text[pos]))) fail("bad number");
+                while (pos < text.size() && isdigit(static_cast<unsigned char>(text[pos]))) pos++;
+            }
+            if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+                pos++;
+                if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) pos++;
+                if (pos >= text.size() || !isdigit(static_cast<unsigned char>(text[pos]))) fail("bad number");
+                while (pos < text.size() && isdigit(static_cast<unsigned char>(text[pos]))) pos++;
+            }
+            auto value = make(2);
+            value->fields["numberValue"] = RuntimeValue(std::stod(text.substr(start, pos - start)));
+            return value;
+        }
+        fail(std::string("unexpected '") + c + "'");
+    }
+
+public:
+    explicit JsonReader(std::string source) : text(std::move(source)) {}
+
+    std::shared_ptr<ClassInstance> read() {
+        auto value = readValue(0);
+        skipSpace();
+        if (pos != text.size()) fail("unexpected text after the value");
+        return value;
+    }
+};
+
 class SimpleJsonParser {
     std::string json;
     size_t pos = 0;
@@ -1320,23 +1529,49 @@ public:
 
     RuntimeValue parseArray(const RuntimeValue& prototype) {
         consume(); // '['
-        std::vector<std::any> list;
+        // Each element is read against the first element of the prototype array, if any
+        RuntimeValue elementPrototype(std::any(), "any");
+        if (auto* held = std::get_if<std::any>(&prototype.value)) {
+            if (auto* items = std::any_cast<std::vector<RuntimeValue>>(held)) {
+                if (!items->empty()) elementPrototype = items->front();
+            }
+        }
+        std::vector<RuntimeValue> list;
         while (peek() != ']' && peek() != 0) {
-            list.push_back(std::any()); // Placeholder
-             // Skip generic value
-             int braces = 0;
-             while(pos < json.length()) {
-                  char p = json[pos];
-                  if (p == ',' && braces == 0) break;
-                  if (p == ']' && braces == 0) break;
-                  if (p == '{' || p == '[') braces++;
-                  if (p == '}' || p == ']') braces--;
-                  pos++;
-             }
-             if (peek() == ',') consume();
+            size_t before = pos;
+            list.push_back(parse(elementPrototype));
+            if (peek() == ',') consume();
+            if (pos == before) break; // not a value: stop rather than loop
         }
         consume();
-        return RuntimeValue(); 
+        bool allInt = !list.empty(), allString = !list.empty(), allDouble = !list.empty(), allBool = !list.empty();
+        for (const auto& item : list) {
+            allInt = allInt && item.type == "int";
+            allString = allString && item.type == "string";
+            allDouble = allDouble && (item.type == "double" || item.type == "int");
+            allBool = allBool && item.type == "bool";
+        }
+        if (allInt) {
+            std::vector<int> out;
+            for (const auto& item : list) out.push_back(item.asInt());
+            return RuntimeValue(std::any(out), "array<int>");
+        }
+        if (allString) {
+            std::vector<std::string> out;
+            for (const auto& item : list) out.push_back(item.asString());
+            return RuntimeValue(std::any(out), "array<string>");
+        }
+        if (allDouble) {
+            std::vector<double> out;
+            for (const auto& item : list) out.push_back(item.type == "int" ? item.asInt() : item.asDouble());
+            return RuntimeValue(std::any(out), "array<double>");
+        }
+        if (allBool) {
+            std::vector<bool> out;
+            for (const auto& item : list) out.push_back(item.asBool());
+            return RuntimeValue(std::any(out), "array<bool>");
+        }
+        return RuntimeValue(std::any(list), "array<any>");
     }
 
     RuntimeValue parseString() {
@@ -1393,6 +1628,10 @@ public:
 // ============================================================================
 // Helper Functions for Result Types
 // ============================================================================
+
+std::shared_ptr<ClassInstance> createErrResult(const std::string& errorMessage);
+template<typename T>
+std::shared_ptr<ClassInstance> createOkResult(const T& value, const std::string& typeName);
 
 // Helper to create io::Result<T, Error> class instances
 template<typename T>
@@ -1963,8 +2202,15 @@ std::string serializeJsonValue(const std::shared_ptr<ClassInstance>& jsonValue) 
             if (jsonValue->fields.count("numberValue")) {
                 double num = jsonValue->fields.at("numberValue").asDouble();
                 // Output integers without decimal point
-                if (num == static_cast<int>(num)) {
-                    return std::to_string(static_cast<int>(num));
+                if (std::isfinite(num) && std::fabs(num) < 9e15 && num == std::floor(num)) {
+                    return std::to_string(static_cast<long long>(num));
+                }
+                if (!std::isfinite(num)) return "null"; // JSON has no NaN or infinity
+                // The shortest text that reads back as the same number
+                for (int digits = 1; digits <= 17; ++digits) {
+                    std::ostringstream text;
+                    text << std::setprecision(digits) << num;
+                    if (std::stod(text.str()) == num) return text.str();
                 }
                 return std::to_string(num);
             }
@@ -2023,9 +2269,13 @@ std::string serializeJsonValue(const std::shared_ptr<ClassInstance>& jsonValue) 
                     std::stringstream ss;
                     ss << "{";
                     bool first = true;
-                    for (const auto& [key, field] : obj->fields) {
+                    std::vector<std::string> keys;
+                    for (const auto& entry : obj->fields) keys.push_back(entry.first);
+                    std::sort(keys.begin(), keys.end());
+                    for (const auto& key : keys) {
+                        const RuntimeValue& field = obj->fields.at(key);
                         if (!first) ss << ", ";
-                        ss << "\"" << key << "\": ";
+                        ss << serializeRuntimeValue(RuntimeValue(key)) << ": ";
                         // Check if field value is a JsonValue
                         if (field.type == "object") {
                             auto fieldObj = field.asObject();
@@ -2069,9 +2319,10 @@ std::string serializeRuntimeValue(const RuntimeValue& val) {
             else if (c == '\n') ss << "\\n";
             else if (c == '\r') ss << "\\r";
             else if (c == '\t') ss << "\\t";
-            else if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) {
-                ss << "\\u" << std::hex << std::setw(4) << std::setfill('0') << (int)c;
+            else if (static_cast<unsigned char>(c) < 32 || c == 127) {
+                ss << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(static_cast<unsigned char>(c)) << std::dec;
             } else {
+                // Bytes above 127 are UTF-8 and go out as they are
                 ss << c;
             }
         }
@@ -2080,6 +2331,16 @@ std::string serializeRuntimeValue(const RuntimeValue& val) {
     } else if (val.type == "object") {
         auto instance = val.asObject();
         // Check if this is a JsonValue - serialize it specially
+        // An Optional is its value, or null
+        if (instance && (instance->className == "Optional" || instance->className.rfind("Optional<", 0) == 0)) {
+            auto has = instance->fields.find("hasValue");
+            auto held = instance->fields.find("value");
+            if (has != instance->fields.end() && has->second.type == "bool" && has->second.asBool() &&
+                held != instance->fields.end()) {
+                return serializeRuntimeValue(held->second);
+            }
+            return "null";
+        }
         if (instance && instance->className == "JsonValue") {
             return serializeJsonValue(instance);
         }
@@ -2316,45 +2577,31 @@ void NativeRegistry::initJSON() {
     }, FunctionSignature{{"string"}, "bool"});
 
     registerFunction("json", "jsonParse", [](const std::vector<std::any>& args) -> std::any {
-        std::string jsonStr = std::any_cast<std::string>(args[0]);
-
-        // Parse the JSON string
-        SimpleJsonParser parser(jsonStr);
-        RuntimeValue parsed = parser.parse(RuntimeValue());
-
-        // Convert the parsed RuntimeValue to a JsonValue
-        auto jsonValue = std::make_shared<ClassInstance>();
-        jsonValue->className = "JsonValue";
-
-        if (parsed.type == "object") {
-            jsonValue->fields["type"] = RuntimeValue(5, "int");  // OBJECT
-            jsonValue->fields["objectValue"] = RuntimeValue(parsed.asObject());
-        } else if (parsed.type == "string") {
-            jsonValue->fields["type"] = RuntimeValue(3, "int");  // STRING
-            jsonValue->fields["stringValue"] = RuntimeValue(parsed.asString());
-        } else if (parsed.type == "int") {
-            jsonValue->fields["type"] = RuntimeValue(2, "int");  // NUMBER
-            jsonValue->fields["numberValue"] = RuntimeValue(static_cast<double>(parsed.asInt()));
-        } else if (parsed.type == "double") {
-            jsonValue->fields["type"] = RuntimeValue(2, "int");  // NUMBER
-            jsonValue->fields["numberValue"] = RuntimeValue(parsed.asDouble());
-        } else if (parsed.type == "bool") {
-            jsonValue->fields["type"] = RuntimeValue(1, "int");  // BOOLEAN
-            jsonValue->fields["boolValue"] = RuntimeValue(parsed.asBool());
-        } else {
-            jsonValue->fields["type"] = RuntimeValue(0, "int");  // NULL
-        }
-
-        // Initialize other fields with defaults
-        if (!jsonValue->fields.count("boolValue"))
-            jsonValue->fields["boolValue"] = RuntimeValue(false, "bool");
-        if (!jsonValue->fields.count("numberValue"))
-            jsonValue->fields["numberValue"] = RuntimeValue(0.0, "double");
-        if (!jsonValue->fields.count("stringValue"))
-            jsonValue->fields["stringValue"] = RuntimeValue(std::string(""), "string");
-
-        return jsonValue;
+        return JsonReader(std::any_cast<std::string>(args.at(0))).read();
     }, FunctionSignature{{"string"}, "JsonValue"});
+
+    // json.parseFile(path): Ok(JsonValue) or Err
+    registerFunction("json", "parseFile", [](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) return createErrResult("Failed to open file: " + path);
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        try {
+            return createOkResult(JsonReader(buffer.str()).read(), "JsonValue");
+        } catch (const std::exception& e) {
+            return createErrResult(path + ": " + e.what());
+        }
+    });
+
+    // json.writeToFile(value, path): the JSON text of any value
+    registerFunction("json", "writeToFile", [](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(1));
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file.is_open()) return createErrResult("Failed to write file: " + path);
+        file << serializeAny(args.at(0));
+        return createOkResult(true, "bool");
+    });
 
     registerFunction("json", "jsonStringify", [](const std::vector<std::any>& args) -> std::any {
         if (args.empty()) return std::string("{}");
@@ -2823,23 +3070,52 @@ void NativeRegistry::initCSV() {
         std::string csvContent = std::any_cast<std::string>(args.at(0));
         std::vector<RuntimeValue> rows;
 
-        std::stringstream ss(csvContent);
-        std::string line;
-        while (std::getline(ss, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            std::vector<std::string> row;
-            std::stringstream lineStream(line);
-            std::string cell;
-            while (std::getline(lineStream, cell, ',')) {
+        // RFC 4180: a cell in double quotes may hold commas, line breaks and "" for a quote.
+        // Cells without quotes are trimmed.
+        std::vector<std::string> row;
+        std::string cell;
+        bool quoted = false, wasQuoted = false, any = false;
+        auto endCell = [&]() {
+            if (!wasQuoted) {
                 size_t start = cell.find_first_not_of(" \t");
                 size_t end = cell.find_last_not_of(" \t");
                 cell = start == std::string::npos ? "" : cell.substr(start, end - start + 1);
-                row.push_back(cell);
             }
-            if (!row.empty()) {
+            row.push_back(cell);
+            cell.clear();
+            wasQuoted = false;
+        };
+        auto endRow = [&]() {
+            if (any) {
+                endCell();
                 rows.push_back(RuntimeValue(std::any(row), "array<string>"));
             }
+            row.clear();
+            cell.clear();
+            any = false;
+        };
+        for (size_t i = 0; i < csvContent.size(); ++i) {
+            char c = csvContent[i];
+            if (quoted) {
+                if (c == '"' && i + 1 < csvContent.size() && csvContent[i + 1] == '"') { cell += '"'; ++i; }
+                else if (c == '"') quoted = false;
+                else cell += c;
+            } else if (c == '"' && cell.find_first_not_of(" \t") == std::string::npos) {
+                cell.clear();
+                quoted = true; wasQuoted = true; any = true;
+            } else if (c == ',') {
+                endCell();
+                any = true;
+            } else if (c == '\n') {
+                endRow();
+            } else if (c == '\r') {
+                // dropped: part of a CRLF line ending
+            } else {
+                cell += c;
+                any = true;
+            }
         }
+        endRow();
 
         auto result = std::make_shared<ClassInstance>();
         result->className = "Result";
@@ -2869,7 +3145,21 @@ void NativeRegistry::initCSV() {
 
         for (size_t i = 0; i < records.size(); i++) {
             for (size_t j = 0; j < records[i].size(); j++) {
-                result << records[i][j];
+                // Quote a cell that would not read back as itself
+                const std::string& cell = records[i][j];
+                bool needsQuotes = cell.find_first_of(",\"\r\n") != std::string::npos ||
+                                   (!cell.empty() && (std::isspace(static_cast<unsigned char>(cell.front())) ||
+                                                      std::isspace(static_cast<unsigned char>(cell.back()))));
+                if (needsQuotes) {
+                    result << '"';
+                    for (char c : cell) {
+                        if (c == '"') result << '"';
+                        result << c;
+                    }
+                    result << '"';
+                } else {
+                    result << cell;
+                }
                 if (j < records[i].size() - 1) {
                     result << ",";
                 }
@@ -3187,80 +3477,162 @@ void NativeRegistry::initCrypto() {
 // Zip Module Native Functions
 // ============================================================================
 
+std::vector<uint8_t> byteList(const std::any& value);
+
+#ifndef _WIN32
+// zlib is used through the system's shared library, loaded when a zip function is first
+// called, so that building Stratos does not need zlib's development files.
+struct ZlibApi {
+    int (*compress2)(unsigned char*, unsigned long*, const unsigned char*, unsigned long, int) = nullptr;
+    int (*uncompress)(unsigned char*, unsigned long*, const unsigned char*, unsigned long) = nullptr;
+    unsigned long (*compressBound)(unsigned long) = nullptr;
+    void* (*gzopen)(const char*, const char*) = nullptr;
+    int (*gzwrite)(void*, const void*, unsigned) = nullptr;
+    int (*gzread)(void*, void*, unsigned) = nullptr;
+    int (*gzclose)(void*) = nullptr;
+    bool loaded = false;
+};
+
+static const ZlibApi& zlibApi() {
+    static ZlibApi api = [] {
+        ZlibApi found;
+        void* library = nullptr;
+        for (const char* name : {"libz.so.1", "libz.so", "libz.1.dylib", "libz.dylib"}) {
+            library = dlopen(name, RTLD_NOW);
+            if (library) break;
+        }
+        if (!library) return found;
+        found.compress2 = reinterpret_cast<decltype(found.compress2)>(dlsym(library, "compress2"));
+        found.uncompress = reinterpret_cast<decltype(found.uncompress)>(dlsym(library, "uncompress"));
+        found.compressBound = reinterpret_cast<decltype(found.compressBound)>(dlsym(library, "compressBound"));
+        found.gzopen = reinterpret_cast<decltype(found.gzopen)>(dlsym(library, "gzopen"));
+        found.gzwrite = reinterpret_cast<decltype(found.gzwrite)>(dlsym(library, "gzwrite"));
+        found.gzread = reinterpret_cast<decltype(found.gzread)>(dlsym(library, "gzread"));
+        found.gzclose = reinterpret_cast<decltype(found.gzclose)>(dlsym(library, "gzclose"));
+        found.loaded = found.compress2 && found.uncompress && found.compressBound && found.gzopen &&
+                       found.gzwrite && found.gzread && found.gzclose;
+        return found;
+    }();
+    if (!api.loaded) {
+        throw std::runtime_error("zip: the zlib library (libz) was not found on this system");
+    }
+    return api;
+}
+#endif
+
 void NativeRegistry::initZip() {
-    // Compress string (simplified - would use zlib in production)
+#ifndef _WIN32
+    // zip.compress(text): the text as a zlib stream (RFC 1950)
     registerFunction("zip", "compress", [](const std::vector<std::any>& args) -> std::any {
-        std::string data = std::any_cast<std::string>(args[0]);
-        std::vector<uint8_t> compressed(data.begin(), data.end());
-        // Simplified: return data as-is (real impl would compress)
-        return compressed;
+        std::string data = std::any_cast<std::string>(args.at(0));
+        const ZlibApi& z = zlibApi();
+        unsigned long size = z.compressBound(static_cast<unsigned long>(data.size()));
+        std::vector<uint8_t> out(size);
+        if (z.compress2(out.data(), &size, reinterpret_cast<const unsigned char*>(data.data()),
+                        static_cast<unsigned long>(data.size()), 6) != 0) {
+            throw std::runtime_error("zip.compress failed");
+        }
+        out.resize(size);
+        return out;
     });
 
-    // Decompress
+    // zip.decompress(bytes): the text of a zlib stream; an error if it is not one
     registerFunction("zip", "decompress", [](const std::vector<std::any>& args) -> std::any {
-        auto compressed = std::any_cast<std::vector<uint8_t>>(args[0]);
-        std::string decompressed(compressed.begin(), compressed.end());
-        // Simplified: return data as-is (real impl would decompress)
-        return decompressed;
+        std::vector<uint8_t> compressed = byteList(args.at(0));
+        const ZlibApi& z = zlibApi();
+        std::string out;
+        // The stream does not say how long the text is: grow the buffer until it fits
+        for (unsigned long capacity = std::max<unsigned long>(256, compressed.size() * 4);
+             capacity <= (1UL << 30); capacity *= 4) {
+            out.assign(capacity, '\0');
+            unsigned long size = capacity;
+            int status = z.uncompress(reinterpret_cast<unsigned char*>(out.data()), &size, compressed.data(),
+                                      static_cast<unsigned long>(compressed.size()));
+            if (status == 0) {
+                out.resize(size);
+                return out;
+            }
+            if (status != -5) break; // anything but "buffer too small"
+        }
+        throw std::runtime_error("zip.decompress: the data is not a valid compressed stream");
     });
 
-    // Compress file
+    // zip.compressFile(input, output): writes output as a gzip file (.gz)
     registerFunction("zip", "compressFile", [](const std::vector<std::any>& args) -> std::any {
-        std::string inputPath = std::any_cast<std::string>(args[0]);
-        std::string outputPath = std::any_cast<std::string>(args[1]);
-
-        // Read input file
+        std::string inputPath = std::any_cast<std::string>(args.at(0));
+        std::string outputPath = std::any_cast<std::string>(args.at(1));
         std::ifstream input(inputPath, std::ios::binary);
-        if (!input.is_open()) {
-            return false;
+        if (!input.is_open()) return createErrResult("Failed to open file: " + inputPath);
+        const ZlibApi& z = zlibApi();
+        void* out = z.gzopen(outputPath.c_str(), "wb");
+        if (!out) return createErrResult("Failed to write file: " + outputPath);
+        std::vector<char> buffer(1 << 16);
+        bool ok = true;
+        while (ok && input) {
+            input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+            std::streamsize got = input.gcount();
+            if (got > 0) ok = z.gzwrite(out, buffer.data(), static_cast<unsigned>(got)) == got;
         }
+        ok = z.gzclose(out) == 0 && ok;
+        if (!ok) return createErrResult("Failed to write file: " + outputPath);
+        return createOkResult(true, "bool");
+    });
 
-        // Read all bytes
-        std::vector<uint8_t> data((std::istreambuf_iterator<char>(input)),
-                                   std::istreambuf_iterator<char>());
-        input.close();
-
-        // Write to output (simplified - would compress in real impl)
-        std::ofstream output(outputPath, std::ios::binary);
+    // zip.decompressFile(input, output): the contents of a gzip file
+    registerFunction("zip", "decompressFile", [](const std::vector<std::any>& args) -> std::any {
+        std::string inputPath = std::any_cast<std::string>(args.at(0));
+        std::string outputPath = std::any_cast<std::string>(args.at(1));
+        if (!std::filesystem::is_regular_file(inputPath)) return createErrResult("Failed to open file: " + inputPath);
+        const ZlibApi& z = zlibApi();
+        void* in = z.gzopen(inputPath.c_str(), "rb");
+        if (!in) return createErrResult("Failed to open file: " + inputPath);
+        std::ofstream output(outputPath, std::ios::binary | std::ios::trunc);
         if (!output.is_open()) {
-            return false;
+            z.gzclose(in);
+            return createErrResult("Failed to write file: " + outputPath);
         }
-
-        output.write(reinterpret_cast<const char*>(data.data()), data.size());
-        output.close();
-
-        return true;
-    });
-
-    // Create zip archive
-    registerFunction("zip", "createArchive", [](const std::vector<std::any>& args) -> std::any {
-        std::string archivePath = std::any_cast<std::string>(args[0]);
-        auto files = std::any_cast<std::vector<std::string>>(args[1]);
-
-        // Simplified: would use libzip or similar in production
-        std::cout << "Creating archive: " << archivePath << std::endl;
-        for (const auto& file : files) {
-            std::cout << "  Adding: " << file << std::endl;
+        std::vector<char> buffer(1 << 16);
+        int got = 0;
+        while ((got = z.gzread(in, buffer.data(), static_cast<unsigned>(buffer.size()))) > 0) {
+            output.write(buffer.data(), got);
         }
-
-        return true;
+        z.gzclose(in);
+        if (got < 0) return createErrResult(inputPath + " is not a valid gzip file");
+        return createOkResult(true, "bool");
     });
+#endif
 
-    // Extract zip archive
-    registerFunction("zip", "extractArchive", [](const std::vector<std::any>& args) -> std::any {
-        std::string archivePath = std::any_cast<std::string>(args[0]);
-        std::string destPath = std::any_cast<std::string>(args[1]);
-
-        // Simplified: would use libzip or similar in production
-        std::cout << "Extracting archive: " << archivePath << " to " << destPath << std::endl;
-
-        return true;
-    });
+    // Archives (createArchive, extractArchive, listArchive, ...) are declared in std/zip
+    // but not implemented: a call is reported by `stratos check`. The earlier versions
+    // only printed a message and returned true.
 }
 
 // ============================================================================
 // FFI Module - Foreign Function Interface
 // ============================================================================
+
+// The argument list of an FFI call: an array of any element type, as plain values.
+static std::vector<std::any> ffiArguments(const std::any& list) {
+    std::vector<std::any> out;
+    if (auto* v = std::any_cast<std::vector<std::any>>(&list)) return *v;
+    if (auto* v = std::any_cast<std::vector<int>>(&list)) { for (int x : *v) out.push_back(x); return out; }
+    if (auto* v = std::any_cast<std::vector<double>>(&list)) { for (double x : *v) out.push_back(x); return out; }
+    if (auto* v = std::any_cast<std::vector<std::string>>(&list)) { for (const auto& x : *v) out.push_back(x); return out; }
+    if (auto* v = std::any_cast<std::vector<bool>>(&list)) { for (bool x : *v) out.push_back(x); return out; }
+    if (auto* v = std::any_cast<std::vector<RuntimeValue>>(&list)) {
+        for (const auto& x : *v) {
+            if (auto* i = std::get_if<int>(&x.value)) out.push_back(*i);
+            else if (auto* d = std::get_if<double>(&x.value)) out.push_back(*d);
+            else if (auto* str = std::get_if<std::string>(&x.value)) out.push_back(*str);
+            else if (auto* b = std::get_if<bool>(&x.value)) out.push_back(*b);
+            else if (auto* c = std::get_if<char>(&x.value)) out.push_back(*c);
+            else if (auto* a = std::get_if<std::any>(&x.value)) out.push_back(*a);
+            else throw std::runtime_error("FFI: an argument of type " + x.type + " cannot be passed to a C function");
+        }
+        return out;
+    }
+    throw std::runtime_error("FFI: the arguments must be given as an array");
+}
 
 void NativeRegistry::initFFI() {
     // ffi.load - Load a shared library
@@ -3318,7 +3690,7 @@ void NativeRegistry::initFFI() {
         FFIType returnType = FFIManager::parseType(returnTypeStr);
 
         // Extract function arguments
-        std::vector<std::any> funcArgs = std::any_cast<std::vector<std::any>>(args[4]);
+        std::vector<std::any> funcArgs = ffiArguments(args[4]);
 
         // Create signature
         FFISignature signature{paramTypes, returnType};
@@ -3349,7 +3721,7 @@ void NativeRegistry::initFFI() {
         }
 
         // Extract function arguments
-        std::vector<std::any> funcArgs = std::any_cast<std::vector<std::any>>(args[3]);
+        std::vector<std::any> funcArgs = ffiArguments(args[3]);
 
         // Create signature with void return
         FFISignature signature{paramTypes, FFIType::VOID};
@@ -3382,7 +3754,7 @@ void NativeRegistry::initFFI() {
         }
 
         // Extract function arguments
-        std::vector<std::any> funcArgs = std::any_cast<std::vector<std::any>>(args[3]);
+        std::vector<std::any> funcArgs = ffiArguments(args[3]);
 
         // Create signature with int return
         FFISignature signature{paramTypes, FFIType::INT};
@@ -3412,7 +3784,7 @@ void NativeRegistry::initFFI() {
         }
 
         // Extract function arguments
-        std::vector<std::any> funcArgs = std::any_cast<std::vector<std::any>>(args[3]);
+        std::vector<std::any> funcArgs = ffiArguments(args[3]);
 
         // Create signature with double return
         FFISignature signature{paramTypes, FFIType::DOUBLE};
@@ -7079,6 +7451,24 @@ static std::shared_ptr<XmlNode> parseXmlElement(const std::string& xml, size_t& 
     return node;
 }
 
+// Text and attribute values are stored unescaped (the parser decodes entities), so
+// they are escaped on the way out.
+static std::string xmlEscape(const std::string& text, bool attribute) {
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': if (attribute) out += "&quot;"; else out += c; break;
+            case '\'': if (attribute) out += "&apos;"; else out += c; break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
 static std::string xmlNodeToString(const std::shared_ptr<XmlNode>& node, int indent = 0) {
     if (!node) return "";
 
@@ -7088,7 +7478,7 @@ static std::string xmlNodeToString(const std::shared_ptr<XmlNode>& node, int ind
     result += indentStr + "<" + node->tag;
 
     for (const auto& [key, value] : node->attributes) {
-        result += " " + key + "=\"" + value + "\"";
+        result += " " + key + "=\"" + xmlEscape(value, true) + "\"";
     }
 
     if (node->children.empty() && node->text.empty()) {
@@ -7096,7 +7486,7 @@ static std::string xmlNodeToString(const std::shared_ptr<XmlNode>& node, int ind
     } else {
         result += ">";
         if (!node->text.empty()) {
-            result += node->text;
+            result += xmlEscape(node->text, false);
         }
         if (!node->children.empty()) {
             result += "\n";
@@ -7758,6 +8148,367 @@ void NativeRegistry::initTemplate() {
         auto str = std::any_cast<std::string>(args[0]);
         return std::any(templateEscapeHtml(str));
     }, FunctionSignature{{"string"}, "string"});
+}
+
+// ============================================================================
+// Further std natives: bytes, processes, files, encodings, crypto
+// ============================================================================
+
+// Process execution is refused when STRATOS_NO_EXEC=1 (a sandbox sets it).
+static void requireExecAllowed(const std::string& function) {
+    const char* flag = std::getenv("STRATOS_NO_EXEC");
+    if (flag && std::string(flag) == "1") {
+        throw std::runtime_error(function + " is disabled: running other programs is turned off (STRATOS_NO_EXEC=1)");
+    }
+}
+
+static std::vector<std::string> stringList(const std::any& value) {
+    if (auto* v = std::any_cast<std::vector<std::string>>(&value)) return *v;
+    std::vector<std::string> out;
+    if (auto* v = std::any_cast<std::vector<RuntimeValue>>(&value)) {
+        for (const auto& item : *v) {
+            if (item.type != "string") throw std::runtime_error("expected an array of strings");
+            out.push_back(item.asString());
+        }
+        return out;
+    }
+    if (!value.has_value()) return out;
+    throw std::runtime_error("expected an array of strings");
+}
+
+std::vector<uint8_t> byteList(const std::any& value) {
+    if (auto* v = std::any_cast<std::vector<uint8_t>>(&value)) return *v;
+    std::vector<uint8_t> out;
+    if (auto* v = std::any_cast<std::vector<int>>(&value)) {
+        for (int b : *v) out.push_back(static_cast<uint8_t>(b));
+        return out;
+    }
+    if (auto* v = std::any_cast<std::string>(&value)) return std::vector<uint8_t>(v->begin(), v->end());
+    if (auto* v = std::any_cast<std::vector<RuntimeValue>>(&value)) {
+        for (const auto& item : *v) out.push_back(static_cast<uint8_t>(item.asInt()));
+        return out;
+    }
+    throw std::runtime_error("expected an array of bytes");
+}
+
+#ifndef _WIN32
+// Runs a program (looked up on PATH, no shell) and waits for it. With `output`, its
+// standard output is collected there. Returns the exit code, or -1 with `problem` set.
+static int runProgram(const std::string& command, const std::vector<std::string>& args,
+                      std::string* output, std::string& problem) {
+    int pipeFds[2] = {-1, -1};
+    if (output && pipe(pipeFds) != 0) { problem = "could not create a pipe"; return -1; }
+    std::vector<char*> argv;
+    argv.push_back(const_cast<char*>(command.c_str()));
+    for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
+    argv.push_back(nullptr);
+    std::cout.flush();
+    pid_t pid = fork();
+    if (pid < 0) { problem = "could not start a process"; return -1; }
+    if (pid == 0) {
+        if (output) {
+            dup2(pipeFds[1], STDOUT_FILENO);
+            close(pipeFds[0]);
+            close(pipeFds[1]);
+        }
+        execvp(command.c_str(), argv.data());
+        _exit(127);
+    }
+    if (output) {
+        close(pipeFds[1]);
+        char buffer[4096];
+        ssize_t n;
+        while ((n = read(pipeFds[0], buffer, sizeof(buffer))) > 0) output->append(buffer, static_cast<size_t>(n));
+        close(pipeFds[0]);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) { problem = "could not wait for the process"; return -1; }
+    if (WIFEXITED(status)) {
+        if (WEXITSTATUS(status) == 127) { problem = "command not found: " + command; return -1; }
+        return WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return -1;
+}
+#endif
+
+static std::vector<std::string>& storedProgramArgs() {
+    static std::vector<std::string> args;
+    return args;
+}
+void NativeRegistry::setProgramArgs(const std::vector<std::string>& args) { storedProgramArgs() = args; }
+const std::vector<std::string>& NativeRegistry::programArgs() { return storedProgramArgs(); }
+
+void NativeRegistry::initExtras() {
+    // --- os: the program's arguments ---
+    registerFunction("os", "args", [](const std::vector<std::any>&) -> std::any {
+        return NativeRegistry::programArgs();
+    });
+
+    // --- strings: bytes ---
+    registerFunction("strings", "toBytes", [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        return std::vector<uint8_t>(s.begin(), s.end());
+    });
+    registerFunction("strings", "fromBytes", [](const std::vector<std::any>& args) -> std::any {
+        std::vector<uint8_t> bytes = byteList(args.at(0));
+        return std::string(bytes.begin(), bytes.end());
+    });
+
+    // --- os: the machine ---
+    // Platform: LINUX, DARWIN, WINDOWS, BSD, UNKNOWN (the ordinals of the enum in std/os)
+    registerFunction("os", "platform", [](const std::vector<std::any>&) -> std::any {
+#if defined(__linux__)
+        return 0;
+#elif defined(__APPLE__)
+        return 1;
+#elif defined(_WIN32)
+        return 2;
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+        return 3;
+#else
+        return 4;
+#endif
+    }, FunctionSignature{{}, "int"});
+    // Arch: AMD64, ARM64, X86, ARM, UNKNOWN
+    registerFunction("os", "arch", [](const std::vector<std::any>&) -> std::any {
+#if defined(__x86_64__) || defined(_M_X64)
+        return 0;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+        return 1;
+#elif defined(__i386__) || defined(_M_IX86)
+        return 2;
+#elif defined(__arm__) || defined(_M_ARM)
+        return 3;
+#else
+        return 4;
+#endif
+    }, FunctionSignature{{}, "int"});
+    // Memory in megabytes (0 where the system does not say)
+    auto memoryMegabytes = [](bool total) -> int {
+#ifdef __linux__
+        std::ifstream info("/proc/meminfo");
+        std::string key;
+        long long kilobytes = 0;
+        std::string unit;
+        while (info >> key >> kilobytes >> unit) {
+            if (key == (total ? "MemTotal:" : "MemAvailable:")) return static_cast<int>(kilobytes / 1024);
+        }
+#else
+        (void)total;
+#endif
+        return 0;
+    };
+    registerFunction("os", "totalMemory", [memoryMegabytes](const std::vector<std::any>&) -> std::any {
+        return memoryMegabytes(true);
+    }, FunctionSignature{{}, "int"});
+    registerFunction("os", "freeMemory", [memoryMegabytes](const std::vector<std::any>&) -> std::any {
+        return memoryMegabytes(false);
+    }, FunctionSignature{{}, "int"});
+    registerFunction("os", "chdir", [](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        std::error_code problem;
+        std::filesystem::current_path(path, problem);
+        if (problem) return createErrResult("Cannot change directory to " + path + ": " + problem.message());
+        return createOkResult(true, "bool");
+    });
+    registerFunction("os", "abort", [](const std::vector<std::any>&) -> std::any {
+        std::cout.flush();
+        std::abort();
+        return std::any();
+    });
+
+    // --- os: running programs (refused under STRATOS_NO_EXEC=1) ---
+    registerFunction("os", "system", [](const std::vector<std::any>& args) -> std::any {
+        requireExecAllowed("os.system");
+        std::string command = std::any_cast<std::string>(args.at(0));
+        std::cout.flush();
+        int status = std::system(command.c_str());
+#ifndef _WIN32
+        if (status != -1 && WIFEXITED(status)) status = WEXITSTATUS(status);
+#endif
+        return status;
+    }, FunctionSignature{{"string"}, "int"});
+    registerFunction("os", "exec", [](const std::vector<std::any>& args) -> std::any {
+        requireExecAllowed("os.exec");
+        std::string command = std::any_cast<std::string>(args.at(0));
+        std::vector<std::string> arguments = args.size() > 1 ? stringList(args[1]) : std::vector<std::string>{};
+#ifndef _WIN32
+        std::string problem;
+        int code = runProgram(command, arguments, nullptr, problem);
+        if (!problem.empty()) return createErrResult(problem);
+        return createOkResult(code, "int");
+#else
+        std::string line = command;
+        for (const auto& argument : arguments) line += " \"" + argument + "\"";
+        return createOkResult(std::system(line.c_str()), "int");
+#endif
+    });
+    registerFunction("os", "execWithOutput", [](const std::vector<std::any>& args) -> std::any {
+        requireExecAllowed("os.execWithOutput");
+        std::string command = std::any_cast<std::string>(args.at(0));
+        std::vector<std::string> arguments = args.size() > 1 ? stringList(args[1]) : std::vector<std::string>{};
+#ifndef _WIN32
+        std::string problem, output;
+        int code = runProgram(command, arguments, &output, problem);
+        if (!problem.empty()) return createErrResult(problem);
+        if (code != 0) return createErrResult(command + " exited with status " + std::to_string(code));
+        return createOkResult(output, "string");
+#else
+        (void)arguments;
+        return createErrResult("os.execWithOutput is not available on Windows");
+#endif
+    });
+
+    // --- io ---
+    registerFunction("io", "putchar", [](const std::vector<std::any>& args) -> std::any {
+        int code = std::any_cast<int>(args.at(0));
+        std::cout << static_cast<char>(code);
+        return std::any();
+    });
+    registerFunction("io", "tempDir", [](const std::vector<std::any>& args) -> std::any {
+        std::string pattern = args.empty() ? "stratos" : std::any_cast<std::string>(args[0]);
+        std::error_code problem;
+        auto base = std::filesystem::temp_directory_path(problem);
+        if (problem) return createErrResult("No temporary directory: " + problem.message());
+        std::random_device seed;
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            auto candidate = base / (pattern + "-" + std::to_string(seed()));
+            if (std::filesystem::create_directory(candidate, problem)) return createOkResult(candidate.string(), "string");
+        }
+        return createErrResult("Could not create a temporary directory");
+    });
+    registerFunction("io", "stat", [](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        std::error_code problem;
+        auto status = std::filesystem::status(path, problem);
+        if (problem || !std::filesystem::exists(status)) return createErrResult("No such file or directory: " + path);
+        auto info = std::make_shared<ClassInstance>();
+        info->className = "FileInfo";
+        bool isDir = std::filesystem::is_directory(status);
+        info->fields["fileName"] = RuntimeValue(std::filesystem::path(path).filename().string());
+        info->fields["isDir"] = RuntimeValue(isDir);
+        auto size = isDir ? 0 : std::filesystem::file_size(path, problem);
+        info->fields["size"] = RuntimeValue(static_cast<int>(problem ? 0 : size));
+        auto written = std::filesystem::last_write_time(path, problem);
+        auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::file_clock::to_sys(written).time_since_epoch()).count();
+        info->fields["modTime"] = RuntimeValue(static_cast<int>(problem ? 0 : seconds));
+        return createOkResult(info, "FileInfo");
+    });
+
+    // --- csv files ---
+    registerFunction("csv", "parseFile", [this](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) return createErrResult("Failed to open file: " + path);
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        return getFunction("csv", "parse")({std::any(buffer.str())});
+    });
+    registerFunction("csv", "writeFile", [this](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        std::any text = getFunction("csv", "stringify")({args.at(1)});
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file.is_open()) return createErrResult("Failed to write file: " + path);
+        file << std::any_cast<std::string>(text) << "\n";
+        return createOkResult(true, "bool");
+    });
+
+    // --- base64 variants ---
+    // Encoding: STANDARD, URL_SAFE, NO_PADDING (the ordinals of the enum in std/encoding/base64)
+    auto encodeAs = [this](const std::any& data, int encoding) -> std::string {
+        std::string text = std::any_cast<std::string>(getFunction("base64", "encode")({std::any(byteList(data))}));
+        if (encoding == 1) {
+            for (char& c : text) {
+                if (c == '+') c = '-';
+                else if (c == '/') c = '_';
+            }
+        }
+        if (encoding == 2) {
+            while (!text.empty() && text.back() == '=') text.pop_back();
+        }
+        return text;
+    };
+    auto decodeAs = [this](const std::any& encoded, int encoding) -> std::any {
+        std::string text = std::any_cast<std::string>(encoded);
+        if (encoding == 1) {
+            for (char& c : text) {
+                if (c == '-') c = '+';
+                else if (c == '_') c = '/';
+            }
+        }
+        while (text.size() % 4 != 0) text += '=';
+        return getFunction("base64", "decode")({std::any(text)});
+    };
+    registerFunction("base64", "encodeWith", [encodeAs](const std::vector<std::any>& args) -> std::any {
+        return encodeAs(args.at(0), std::any_cast<int>(args.at(1)));
+    });
+    registerFunction("base64", "decodeWith", [decodeAs](const std::vector<std::any>& args) -> std::any {
+        return decodeAs(args.at(0), std::any_cast<int>(args.at(1)));
+    });
+    registerFunction("base64", "encodeURL", [encodeAs](const std::vector<std::any>& args) -> std::any {
+        return encodeAs(args.at(0), 1);
+    });
+    registerFunction("base64", "decodeURL", [decodeAs](const std::vector<std::any>& args) -> std::any {
+        return decodeAs(args.at(0), 1);
+    });
+    registerFunction("base64", "encodeNoPad", [encodeAs](const std::vector<std::any>& args) -> std::any {
+        return encodeAs(args.at(0), 2);
+    });
+    registerFunction("base64", "decodeNoPad", [decodeAs](const std::vector<std::any>& args) -> std::any {
+        return decodeAs(args.at(0), 2);
+    });
+
+    // --- log ---
+    // LogLevel: DEBUG, INFO, WARN, ERROR, FATAL
+    registerFunction("log", "setLevel", [](const std::vector<std::any>& args) -> std::any {
+        int level = std::any_cast<int>(args.at(0));
+        if (level < 0 || level > 4) throw std::runtime_error("log.setLevel: unknown level " + std::to_string(level));
+        Logger::instance().setMinLevel(static_cast<LogLevel>(level));
+        return std::any();
+    });
+
+    // --- crypto ---
+    // AES in CBC mode with PKCS#7 padding; the key length (16, 24 or 32 bytes) picks AES-128/192/256
+    auto aes = [](const std::vector<std::any>& args, bool encrypt) -> std::any {
+        std::vector<uint8_t> input = byteList(args.at(0));
+        std::vector<uint8_t> key = byteList(args.at(1));
+        std::vector<uint8_t> iv = byteList(args.at(2));
+        const EVP_CIPHER* cipher = key.size() == 16 ? EVP_aes_128_cbc() : key.size() == 24 ? EVP_aes_192_cbc()
+                                   : key.size() == 32 ? EVP_aes_256_cbc() : nullptr;
+        if (!cipher) throw std::runtime_error("AES key must be 16, 24 or 32 bytes, got " + std::to_string(key.size()));
+        if (iv.size() != 16) throw std::runtime_error("AES IV must be 16 bytes, got " + std::to_string(iv.size()));
+        EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+        if (!context) throw std::runtime_error("AES: out of memory");
+        std::vector<uint8_t> output(input.size() + 32);
+        int produced = 0, tail = 0;
+        bool ok = EVP_CipherInit_ex(context, cipher, nullptr, key.data(), iv.data(), encrypt ? 1 : 0) == 1 &&
+                  EVP_CipherUpdate(context, output.data(), &produced, input.data(), static_cast<int>(input.size())) == 1 &&
+                  EVP_CipherFinal_ex(context, output.data() + produced, &tail) == 1;
+        EVP_CIPHER_CTX_free(context);
+        if (!ok) throw std::runtime_error(encrypt ? "AES encryption failed" : "AES decryption failed: wrong key, IV or data");
+        output.resize(static_cast<size_t>(produced + tail));
+        return output;
+    };
+    registerFunction("crypto", "aesEncrypt", [aes](const std::vector<std::any>& args) -> std::any { return aes(args, true); });
+    registerFunction("crypto", "aesDecrypt", [aes](const std::vector<std::any>& args) -> std::any { return aes(args, false); });
+    registerFunction("crypto", "pbkdf2", [](const std::vector<std::any>& args) -> std::any {
+        std::string password = std::any_cast<std::string>(args.at(0));
+        std::vector<uint8_t> salt = byteList(args.at(1));
+        int iterations = std::any_cast<int>(args.at(2));
+        int keyLength = std::any_cast<int>(args.at(3));
+        std::string algorithm = args.size() > 4 ? std::any_cast<std::string>(args[4]) : "sha256";
+        const EVP_MD* digest = EVP_get_digestbyname(algorithm.c_str());
+        if (!digest) throw std::runtime_error("pbkdf2: unknown hash algorithm '" + algorithm + "'");
+        if (iterations < 1 || keyLength < 1) throw std::runtime_error("pbkdf2: iterations and key length must be positive");
+        std::vector<uint8_t> key(static_cast<size_t>(keyLength));
+        if (PKCS5_PBKDF2_HMAC(password.data(), static_cast<int>(password.size()), salt.data(),
+                              static_cast<int>(salt.size()), iterations, digest, keyLength, key.data()) != 1) {
+            throw std::runtime_error("pbkdf2 failed");
+        }
+        return key;
+    });
 }
 
 }  // namespace stratos

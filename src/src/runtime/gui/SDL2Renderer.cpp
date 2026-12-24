@@ -1,3 +1,6 @@
+// Compiled out when Stratos is built without SDL2 (STRATOS_NO_GUI, see src/build.sh).
+#ifndef STRATOS_NO_GUI
+
 #include "stratos/gui/Renderer.h"
 
 #include <SDL2/SDL.h>
@@ -861,3 +864,5 @@ std::unique_ptr<IRenderer> createRenderer(RenderBackend backend) {
 
 } // namespace gui
 } // namespace stratos
+
+#endif // STRATOS_NO_GUI

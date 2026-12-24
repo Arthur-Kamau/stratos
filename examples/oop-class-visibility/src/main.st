@@ -21,7 +21,15 @@ fn main() {
 
     val t = VisibilityTest();
     t.publicMethod();
-    println("=== The following should fail ===");
+    // A private method is reached through a public one of the same class
     t.callPrivate();
+
+    // Counter is declared in language.st, in the same package
+    val c = Counter();
+    c.increment();
+    println("Counter: " + c.increment());
+
+    // t.privateMethod();   // error: Member 'privateMethod' is private
+    // c.bump();            // error: Member 'bump' is private
     println("Success!");
 }

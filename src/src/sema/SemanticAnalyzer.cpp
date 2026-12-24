@@ -41,6 +41,7 @@ void SemanticAnalyzer::defineNativeFunctions() {
     symbolTable.define(Symbol::Function("__if_expr", {"bool", "any", "any"}, "any", true));
     symbolTable.define(Symbol::Function("__throw", {"any"}, "void", true));   // throw <expr>;
     symbolTable.define(Symbol::Function("__go", {"any"}, "void", true));      // go <call>;
+    symbolTable.define(Symbol::Function("__range", {"int", "int", "bool", "int", "bool"}, "any", true)); // a..b step n, a downTo b
     symbolTable.define(Symbol::Function("__elvis", {"any", "any"}, "any", true));    // a ?: b
     symbolTable.define(Symbol::Function("__safe_nav", {"any", "any"}, "any", true)); // a?.b
 
@@ -110,6 +111,7 @@ void SemanticAnalyzer::defineNativeFunctions() {
     stringMethods["startsWith"] = Symbol::Function("startsWith", {"string"}, "bool");
     stringMethods["endsWith"] = Symbol::Function("endsWith", {"string"}, "bool");
     stringMethods["replace"] = Symbol::Function("replace", {"string", "string"}, "string");
+    stringMethods["replaceFirst"] = Symbol::Function("replaceFirst", {"string", "string"}, "string");
 
     // --- IO Module ---
     auto& fileMethods = classMembers["File"];
@@ -361,6 +363,7 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                          }
                     }
                 } else if (auto* enumDecl = dynamic_cast<EnumDecl*>(decl.get())) {
+                    noteEnum(*enumDecl);
                     if (!symbolTable.define(Symbol::Class(enumDecl->name.lexeme, enumDecl->name.lexeme, false, enumDecl->name.line, enumDecl->name.column, enumDecl->name.file))) {
                         auto existing = symbolTable.resolve(enumDecl->name.lexeme);
                         std::string loc = "";
@@ -455,6 +458,7 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                     }
             }
         } else if (auto* enumDecl = dynamic_cast<EnumDecl*>(statements[i].get())) {
+            noteEnum(*enumDecl);
             if (!symbolTable.define(Symbol::Class(enumDecl->name.lexeme, enumDecl->name.lexeme, false, enumDecl->name.line, enumDecl->name.column, enumDecl->name.file))) {
                 auto existing = symbolTable.resolve(enumDecl->name.lexeme);
                 std::string loc = "";
@@ -599,16 +603,7 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
                  if (members.find(methodName) != members.end()) {
                      Symbol methodSym = members[methodName];
                      
-                     // Check visibility (native types are implicitly public)
-                     bool isNative = (baseType == "string" || baseType == "Array" || baseType == "array" ||
-                                      baseType == "map" || baseType == "Map" || baseType == "File" ||
-                                      baseType == "Result" || baseType == "Optional" ||
-                                      baseType == "WaitGroup" || baseType == "Mutex" || baseType == "Channel" ||
-                                      baseType == "WorkerPool");
-                     // Members without `pub` are private to the class: usable from its own methods only.
-                     bool isAccessible = isNative || methodSym.isPublic || (currentClassName == baseType);
-                     
-                     if (!isAccessible) {
+                     if (!isMemberAccessible(baseType, methodSym)) {
                          error(rightVar->name, "Member '" + methodName + "' is private and cannot be accessed from outside class '" + leftType + "'.");
                      }
                      return; // Resolved as valid member
@@ -616,6 +611,18 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
              }
         }
         
+        // An enum value named through its module: os.Platform.LINUX
+        if (auto* qualified = dynamic_cast<BinaryExpr*>(expr.left.get())) {
+            auto* moduleVar = dynamic_cast<VariableExpr*>(qualified->left.get());
+            auto* enumVar = dynamic_cast<VariableExpr*>(qualified->right.get());
+            auto* valueVar = dynamic_cast<VariableExpr*>(expr.right.get());
+            if (qualified->op.type == TokenType::DOT && moduleVar && enumVar && valueVar &&
+                std::find(loadedModules.begin(), loadedModules.end(), moduleVar->name.lexeme) != loadedModules.end() &&
+                symbolTable.resolve(enumVar->name.lexeme + "." + valueVar->name.lexeme)) {
+                return;
+            }
+        }
+
         // Check if this is an enum value access (e.g., Color.RED)
         if (auto* leftVar = dynamic_cast<VariableExpr*>(expr.left.get())) {
             if (auto* rightVar = dynamic_cast<VariableExpr*>(expr.right.get())) {
@@ -757,6 +764,66 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
 
 // --- Declaration checks ---
 
+// std functions declared without a body that the interpreter implements itself
+// (kept in step with std/NATIVE_IN_INTERPRETER).
+static bool implementedByInterpreter(const std::string& module, const std::string& function) {
+    static const std::unordered_set<std::string> names = {
+        "concurrent.go", "concurrent.newWorkerPool", "concurrent.pipeline", "concurrent.newSemaphore",
+        "concurrent.newRWMutex", "concurrent.newOnce", "concurrent.newBufferedChannel",
+        "concurrent.goWithArgs", "concurrent.getThreadCount", "async.run", "async.spawn", "async.all",
+        "async.race", "async.timeout", "time.now", "time.unix", "time.fromMillis", "time.sleep",
+        "time.milliseconds", "time.seconds", "time.minutes", "time.hours", "time.days", "time.date",
+        "time.dateTime", "time.parse", "time.sleepUntil", "time.after", "time.tick", "time.newTimer",
+        "time.newTicker", "io.open", "io.create", "io.tempFile", "crypto.newHash", "crypto.newHMAC", "os.signal", "os.spawn"};
+    return names.count(module + "." + function) > 0;
+}
+
+// Remembers a module function that is declared without a body: C++ has to provide it.
+void SemanticAnalyzer::noteModuleFunction(const std::string& modulePath, FunctionDecl& decl) {
+    std::string module = modulePath.substr(modulePath.rfind('/') + 1);
+    if (decl.body) declaredWithBody[module].insert(decl.name.lexeme);
+    else declaredWithoutBody[module].insert(decl.name.lexeme);
+}
+
+// True if `module.function` is only a declaration: no body in the module's source, no
+// native registered for it and not handled by the interpreter. A call would do nothing.
+bool SemanticAnalyzer::isUnimplemented(const std::string& module, const std::string& function) {
+    auto declared = declaredWithoutBody.find(module);
+    if (declared == declaredWithoutBody.end() || !declared->second.count(function)) return false;
+    auto bodies = declaredWithBody.find(module);
+    if (bodies != declaredWithBody.end() && bodies->second.count(function)) return false;
+    if (NativeRegistry::getInstance().isNative(module, function)) return false;
+    return !implementedByInterpreter(module, function);
+}
+
+// Fields and methods without `pub` are private to their class. Public regardless: the
+// members of built-in types, of structs and of interfaces, and a method that implements
+// one an interface of the class requires (it is callable through the interface anyway).
+bool SemanticAnalyzer::isMemberAccessible(const std::string& className, const Symbol& member) {
+    static const std::unordered_set<std::string> builtins = {
+        "string", "Array", "array", "map", "Map", "File", "Result", "Optional",
+        "WaitGroup", "Mutex", "Channel", "WorkerPool"};
+    if (member.isPublic || builtins.count(className) || currentClassName == className) return true;
+    auto shape = classShapes.find(className);
+    if (shape == classShapes.end() || shape->second.ambiguous) return false;
+    if (shape->second.isInterface || shape->second.isStruct) return true;
+    if (member.kind != SymbolKind::FUNCTION) return false;
+    // Required by an interface among the class's ancestors?
+    std::vector<std::string> pending = shape->second.parents;
+    for (size_t i = 0; i < pending.size() && i < 64; ++i) {
+        auto parent = classShapes.find(pending[i]);
+        if (parent == classShapes.end()) continue;
+        if (parent->second.isInterface) {
+            const auto& required = parent->second.required;
+            if (std::find(required.begin(), required.end(), member.name) != required.end()) return true;
+            const auto& given = parent->second.implemented;
+            if (std::find(given.begin(), given.end(), member.name) != given.end()) return true;
+        }
+        pending.insert(pending.end(), parent->second.parents.begin(), parent->second.parents.end());
+    }
+    return false;
+}
+
 bool SemanticAnalyzer::noteFunctionBody(FunctionDecl& decl) {
     if (!decl.body) return true;
     return functionBodies.insert(decl.name.file + "\n" + decl.name.lexeme).second;
@@ -767,6 +834,8 @@ void SemanticAnalyzer::noteClassShape(ClassDecl& decl) {
     shape.isStruct = decl.isStruct;
     shape.isInterface = decl.isInterface;
     if (decl.superclass) shape.superclass = decl.superclass->name.lexeme;
+    if (decl.superclass) shape.parents.push_back(decl.superclass->name.lexeme);
+    for (const auto& name : decl.interfaces) shape.parents.push_back(name.lexeme);
     for (const auto& member : decl.methods) {
         if (auto* field = dynamic_cast<VarDecl*>(member.get())) {
             shape.fields.push_back(field->name.lexeme);
@@ -821,6 +890,83 @@ void SemanticAnalyzer::checkTypeName(const Token& at, const std::string& typeNam
     error(at, "Unknown type '" + typeName + "': no class, struct, enum, interface or type alias with that name is declared.");
 }
 
+void SemanticAnalyzer::noteEnum(EnumDecl& decl) {
+    auto& variants = enumVariants[decl.name.lexeme];
+    variants.clear();
+    for (const auto& value : decl.values) variants.insert(value.lexeme);
+}
+
+// True if a `break` in `stmt` would leave the loop that directly contains it.
+bool SemanticAnalyzer::breaksOut(Stmt* stmt) {
+    if (!stmt) return false;
+    if (dynamic_cast<BreakStmt*>(stmt)) return true;
+    if (auto* block = dynamic_cast<BlockStmt*>(stmt)) {
+        for (const auto& inner : block->statements) {
+            if (breaksOut(inner.get())) return true;
+        }
+        return false;
+    }
+    if (auto* branch = dynamic_cast<IfStmt*>(stmt)) {
+        return breaksOut(branch->thenBranch.get()) || breaksOut(branch->elseBranch.get());
+    }
+    if (auto* attempt = dynamic_cast<TryStmt*>(stmt)) {
+        if (breaksOut(attempt->tryBlock.get()) || breaksOut(attempt->finallyBlock.get())) return true;
+        for (const auto& clause : attempt->catches) {
+            if (breaksOut(clause.block.get())) return true;
+        }
+        return false;
+    }
+    if (auto* expression = dynamic_cast<ExpressionStmt*>(stmt)) {
+        if (auto* when = dynamic_cast<WhenExpr*>(expression->expression.get())) {
+            for (const auto& c : when->cases) {
+                if (breaksOut(c.body.get())) return true;
+            }
+        }
+    }
+    return false; // Inner loops keep their own breaks
+}
+
+// True if some case of the `when` always matches: it has an `else`, or its unguarded
+// patterns cover Some/None, Ok/Err, true/false or every variant of one enum.
+bool SemanticAnalyzer::whenIsExhaustive(WhenExpr& when) {
+    std::unordered_set<std::string> heads;      // Some, None, Ok, Err, true, false, variant names
+    std::unordered_set<std::string> qualifiers; // E in `E.Variant`
+    for (const auto& c : when.cases) {
+        if (c.isElse) return true;
+        if (c.guard) continue;
+        for (const auto& condition : c.conditions) {
+            Expr* pattern = condition.get();
+            if (auto* call = dynamic_cast<CallExpr*>(pattern)) pattern = call->callee.get(); // Some(x), E.V(a, b)
+            if (auto* name = dynamic_cast<VariableExpr*>(pattern)) {
+                if (name->name.lexeme == "_") return true;
+                heads.insert(name->name.lexeme);
+            } else if (auto* literal = dynamic_cast<LiteralExpr*>(pattern)) {
+                if (literal->type == TokenType::TRUE) heads.insert("true");
+                if (literal->type == TokenType::FALSE) heads.insert("false");
+                if (literal->type == TokenType::NONE) heads.insert("None");
+            } else if (auto* member = dynamic_cast<BinaryExpr*>(pattern)) {
+                auto* owner = dynamic_cast<VariableExpr*>(member->left.get());
+                auto* variant = dynamic_cast<VariableExpr*>(member->right.get());
+                if (member->op.type == TokenType::DOT && owner && variant) {
+                    qualifiers.insert(owner->name.lexeme);
+                    heads.insert(variant->name.lexeme);
+                }
+            }
+        }
+    }
+    if (heads.count("Some") && heads.count("None")) return true;
+    if (heads.count("Ok") && heads.count("Err")) return true;
+    if (heads.count("true") && heads.count("false")) return true;
+    for (const auto& [enumName, variants] : enumVariants) {
+        if (variants.empty()) continue;
+        if (!qualifiers.empty() && !qualifiers.count(enumName)) continue;
+        bool all = true;
+        for (const auto& variant : variants) all = all && heads.count(variant);
+        if (all) return true;
+    }
+    return false;
+}
+
 // True if control cannot run off the end of `stmt`: every path returns, throws or
 // loops forever. Errs on the side of "returns" for constructs it cannot judge.
 bool SemanticAnalyzer::definitelyReturns(Stmt* stmt) {
@@ -840,7 +986,7 @@ bool SemanticAnalyzer::definitelyReturns(Stmt* stmt) {
         // `loop { ... }` / `while true { ... }` only ends by return (or break, which
         // is not followed here: the function is given the benefit of the doubt)
         auto* literal = dynamic_cast<LiteralExpr*>(loop->condition.get());
-        return literal && literal->type == TokenType::TRUE;
+        return literal && literal->type == TokenType::TRUE && !breaksOut(loop->body.get());
     }
     if (auto* attempt = dynamic_cast<TryStmt*>(stmt)) {
         if (definitelyReturns(attempt->finallyBlock.get())) return true;
@@ -863,12 +1009,10 @@ bool SemanticAnalyzer::definitelyReturns(Stmt* stmt) {
             return false;
         }
         if (auto* when = dynamic_cast<WhenExpr*>(expression->expression.get())) {
-            bool hasElse = false;
             for (const auto& c : when->cases) {
-                hasElse = hasElse || c.isElse;
                 if (!definitelyReturns(c.body.get())) return false;
             }
-            return hasElse;
+            return whenIsExhaustive(*when);
         }
         return false;
     }
@@ -926,6 +1070,14 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                     std::string moduleName = leftVar->name.lexeme;
                     std::string functionName = rightVar->name.lexeme;
 
+                    if (isUnimplemented(moduleName, functionName)) {
+                        auto holder = symbolTable.resolve(moduleName);
+                        if (!holder || holder->type == "module") {
+                            error(rightVar->name, "'" + moduleName + "." + functionName +
+                                  "' is not implemented: the standard library declares it, but this build of Stratos has no implementation for it.");
+                        }
+                    }
+
                     // Check if this is a native function call via NativeRegistry
                     auto& registry = NativeRegistry::getInstance();
                     if (registry.isNative(moduleName, functionName)) {
@@ -975,6 +1127,22 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                                     }
                                 }
                                 
+                                // `json.JsonValue` and `JsonValue` name the same type: compare
+                                // with module qualifiers removed (array<json.JsonValue> too)
+                                if (!typesMatch) {
+                                    auto unqualified = [](const std::string& type) {
+                                        std::string out;
+                                        size_t wordStart = 0;
+                                        for (char c : type) {
+                                            if (c == '.') { out.erase(wordStart); continue; }
+                                            out += c;
+                                            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') wordStart = out.size();
+                                        }
+                                        return out;
+                                    };
+                                    typesMatch = unqualified(argType) == unqualified(expectedType);
+                                }
+
                                 // Relaxed check for raw Array vs generic Array
                                 if (!typesMatch) {
                                     if (argType == "Array" || argType == "array") {
@@ -1066,6 +1234,10 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                         if (classMembers.find(baseType) != classMembers.end()) {
                             auto& members = classMembers[baseType];
                             if (members.find(functionName) != members.end()) {
+                                if (!isMemberAccessible(baseType, members[functionName])) {
+                                    error(rightVar->name, "Member '" + functionName +
+                                          "' is private and cannot be accessed from outside class '" + objectType + "'.");
+                                }
                                 // Valid method call - analyze arguments
                                 for (const auto& arg : expr.arguments) {
                                     arg->accept(*this);
@@ -1517,19 +1689,31 @@ void SemanticAnalyzer::visit(ClassDecl& stmt) {
     // A class must implement every method of the interface it names
     auto own = classShapes.find(stmt.name.lexeme);
     if (!stmt.isInterface && stmt.superclass && own != classShapes.end() && !own->second.ambiguous) {
-        // Methods the class has, its own and inherited
+        // Methods the class has (its own, inherited, or given a body by an interface) and
+        // the ones its interfaces require
         std::unordered_set<std::string> implemented;
         std::vector<std::pair<std::string, std::string>> required; // method, interface
-        std::string current = stmt.name.lexeme;
+        std::vector<std::string> pending{stmt.name.lexeme};
+        std::vector<std::string> superclasses;
         bool certain = true;
-        for (int depth = 0; depth < 32 && !current.empty(); ++depth) {
-            auto shape = classShapes.find(current);
-            if (shape == classShapes.end() || shape->second.ambiguous) { certain = current.empty(); break; }
+        for (size_t i = 0; i < pending.size() && i < 64; ++i) {
+            auto shape = classShapes.find(pending[i]);
+            if (shape == classShapes.end() || shape->second.ambiguous) { certain = false; break; }
             implemented.insert(shape->second.implemented.begin(), shape->second.implemented.end());
             if (shape->second.isInterface) {
-                for (const auto& method : shape->second.required) required.emplace_back(method, current);
+                for (const auto& method : shape->second.required) required.emplace_back(method, pending[i]);
             }
-            current = shape->second.superclass;
+            if (i == 0) {
+                for (const auto& parent : shape->second.parents) {
+                    auto parentShape = classShapes.find(parent);
+                    if (parentShape != classShapes.end() && !parentShape->second.isInterface) superclasses.push_back(parent);
+                }
+            }
+            pending.insert(pending.end(), shape->second.parents.begin(), shape->second.parents.end());
+        }
+        if (superclasses.size() > 1) {
+            error(stmt.name, "Class '" + stmt.name.lexeme + "' names more than one superclass ('" + superclasses[0] +
+                  "' and '" + superclasses[1] + "'): a class extends at most one class; the rest must be interfaces.");
         }
         if (certain) {
             for (const auto& [method, interfaceName] : required) {
@@ -1564,6 +1748,7 @@ void SemanticAnalyzer::visit(ClassDecl& stmt) {
 }
 
 void SemanticAnalyzer::visit(EnumDecl& stmt) {
+    noteEnum(stmt);
     // Register the enum type itself (may already be defined from first pass)
     symbolTable.define(Symbol{stmt.name.lexeme, SymbolKind::CLASS, stmt.name.lexeme, false});
 
@@ -1797,15 +1982,19 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
     }
 
     // Get executable directory for binary-relative std lookup
-    std::string exeStdDir;
+    std::vector<std::string> exeStdDirs;
 #ifdef __linux__
     {
         char exeBuf[4096];
         ssize_t len = readlink("/proc/self/exe", exeBuf, sizeof(exeBuf) - 1);
         if (len != -1) {
             exeBuf[len] = '\0';
-            // Binary is at <repo>/src/build/stratos, std is at <repo>/std
-            exeStdDir = (fs::path(exeBuf).parent_path().parent_path().parent_path() / "std").string();
+            // <repo>/src/build/stratos beside <repo>/std, or an installed binary:
+            // <prefix>/bin/stratos with <prefix>/lib/stratos/std or <prefix>/share/stratos/std
+            fs::path binDir = fs::path(exeBuf).parent_path();
+            exeStdDirs.push_back((binDir.parent_path().parent_path() / "std").string());
+            exeStdDirs.push_back((binDir.parent_path() / "lib" / "stratos" / "std").string());
+            exeStdDirs.push_back((binDir.parent_path() / "share" / "stratos" / "std").string());
         }
     }
 #endif
@@ -1875,8 +2064,11 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
     };
 
     // Add binary-relative std path (highest priority fallback)
-    if (!exeStdDir.empty()) {
-        searchPaths.insert(searchPaths.begin() + 6, exeStdDir + "/" + searchName + "/init.st");
+    for (auto base = exeStdDirs.rbegin(); base != exeStdDirs.rend(); ++base) {
+        std::vector<std::string> beside = {
+            *base + "/" + searchName + "/init.st", *base + "/encoding/" + searchName + "/init.st",
+            *base + "/net/" + searchName + "/init.st", *base + "/db/" + searchName + "/init.st"};
+        searchPaths.insert(searchPaths.begin() + 6, beside.begin(), beside.end());
     }
 
     // STRATOS_STD names the directory that holds the std modules; it is tried before the
@@ -2007,6 +2199,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
                 if (auto* pkgDecl = dynamic_cast<PackageDecl*>(statements[i].get())) {
                     for (const auto& decl : pkgDecl->declarations) {
                         if (auto* funcDecl = dynamic_cast<FunctionDecl*>(decl.get())) {
+                            noteModuleFunction(moduleName, *funcDecl);
                             std::vector<std::string> paramTypes;
                             for (const auto& param : funcDecl->parameters) {
                                 paramTypes.push_back(param.type);
@@ -2031,6 +2224,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
                                 }
                             }
                         } else if (auto* enumDecl = dynamic_cast<EnumDecl*>(decl.get())) {
+                            noteEnum(*enumDecl);
                             if (symbolTable.define(Symbol::Class(enumDecl->name.lexeme, enumDecl->name.lexeme, false, enumDecl->name.line, enumDecl->name.column, enumDecl->name.file))) {
                                 // Success
                             }
@@ -2049,6 +2243,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
 
                 // Only process declarations, not their bodies
                 if (auto* funcDecl = dynamic_cast<FunctionDecl*>(statements[i].get())) {
+                    noteModuleFunction(moduleName, *funcDecl);
                     std::vector<std::string> paramTypes;
                     for (const auto& param : funcDecl->parameters) {
                         paramTypes.push_back(param.type);
@@ -2112,6 +2307,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
                         }
                     }
                 } else if (auto* enumDecl = dynamic_cast<EnumDecl*>(statements[i].get())) {
+                    noteEnum(*enumDecl);
                     if (!symbolTable.define(Symbol::Class(enumDecl->name.lexeme, enumDecl->name.lexeme, false, enumDecl->name.line, enumDecl->name.column, enumDecl->name.file))) {
                         auto existing = symbolTable.resolve(enumDecl->name.lexeme);
                         std::string loc = "";

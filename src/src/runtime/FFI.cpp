@@ -108,7 +108,94 @@ std::any FFIManager::callFunction(int libraryId,
                                ", got " + std::to_string(args.size()));
     }
 
-    // Call based on return type
+#if (defined(__x86_64__) && !defined(_WIN32)) || defined(__aarch64__)
+    // System V x86-64 and AArch64 pass the first integer/pointer arguments in one set of
+    // registers and the first floating-point arguments in another, each in order. A call
+    // through one fixed prototype (6 integer + 8 double parameters) therefore reaches any
+    // function whose arguments fit in registers, whatever their order.
+    {
+        long integers[6] = {0, 0, 0, 0, 0, 0};
+        double doubles[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        size_t integerCount = 0, doubleCount = 0;
+        std::vector<std::string> texts; // keeps the C strings alive during the call
+        texts.reserve(args.size());
+        auto tooMany = [&]() {
+            throw std::runtime_error("FFI: at most 6 integer/string/pointer and 8 double arguments are supported");
+        };
+        for (size_t i = 0; i < args.size(); ++i) {
+            const std::any& arg = args[i];
+            switch (signature.paramTypes[i]) {
+                case FFIType::INT: {
+                    if (integerCount == 6) tooMany();
+                    long value = 0;
+                    if (auto* v = std::any_cast<int>(&arg)) value = *v;
+                    else if (auto* v = std::any_cast<long long>(&arg)) value = static_cast<long>(*v);
+                    else if (auto* v = std::any_cast<bool>(&arg)) value = *v ? 1 : 0;
+                    else if (auto* v = std::any_cast<char>(&arg)) value = *v;
+                    else if (auto* v = std::any_cast<double>(&arg)) value = static_cast<long>(*v);
+                    else throw std::runtime_error("FFI: argument " + std::to_string(i + 1) + " is not an int");
+                    integers[integerCount++] = value;
+                    break;
+                }
+                case FFIType::DOUBLE: {
+                    if (doubleCount == 8) tooMany();
+                    double value = 0;
+                    if (auto* v = std::any_cast<double>(&arg)) value = *v;
+                    else if (auto* v = std::any_cast<int>(&arg)) value = *v;
+                    else throw std::runtime_error("FFI: argument " + std::to_string(i + 1) + " is not a double");
+                    doubles[doubleCount++] = value;
+                    break;
+                }
+                case FFIType::STRING: {
+                    if (integerCount == 6) tooMany();
+                    auto* v = std::any_cast<std::string>(&arg);
+                    if (!v) throw std::runtime_error("FFI: argument " + std::to_string(i + 1) + " is not a string");
+                    texts.push_back(*v);
+                    integers[integerCount++] = reinterpret_cast<long>(texts.back().c_str());
+                    break;
+                }
+                case FFIType::POINTER: {
+                    if (integerCount == 6) tooMany();
+                    void* value = nullptr;
+                    if (auto* v = std::any_cast<void*>(&arg)) value = *v;
+                    else if (auto* v = std::any_cast<int>(&arg)) value = reinterpret_cast<void*>(static_cast<long>(*v));
+                    else if (auto* v = std::any_cast<long long>(&arg)) value = reinterpret_cast<void*>(static_cast<long>(*v));
+                    else throw std::runtime_error("FFI: argument " + std::to_string(i + 1) + " is not a pointer");
+                    integers[integerCount++] = reinterpret_cast<long>(value);
+                    break;
+                }
+                default:
+                    throw std::runtime_error("FFI: 'void' is not a parameter type");
+            }
+        }
+#define STRATOS_FFI_CALL(RESULT)                                                              \
+        ((RESULT (*)(long, long, long, long, long, long, double, double, double, double,      \
+                     double, double, double, double))func)(                                   \
+            integers[0], integers[1], integers[2], integers[3], integers[4], integers[5],     \
+            doubles[0], doubles[1], doubles[2], doubles[3], doubles[4], doubles[5],           \
+            doubles[6], doubles[7])
+        switch (signature.returnType) {
+            case FFIType::VOID:
+                STRATOS_FFI_CALL(void);
+                return std::any();
+            case FFIType::INT:
+                return std::any(STRATOS_FFI_CALL(int));
+            case FFIType::DOUBLE:
+                return std::any(STRATOS_FFI_CALL(double));
+            case FFIType::STRING: {
+                const char* text = STRATOS_FFI_CALL(const char*);
+                return std::any(std::string(text ? text : ""));
+            }
+            case FFIType::POINTER:
+                return std::any(STRATOS_FFI_CALL(void*));
+            default:
+                throw std::runtime_error("Unsupported return type");
+        }
+#undef STRATOS_FFI_CALL
+    }
+#endif
+
+    // Other platforms: the parameter combinations written out below
     switch (signature.returnType) {
         case FFIType::VOID:
             callVoidFunction(func, signature, args);
@@ -226,7 +313,8 @@ std::string FFIManager::callStringFunction(void* func, const FFISignature& sig, 
         result = ((const char*(*)())func)();
     } else if (sig.paramTypes.size() == 1) {
         if (sig.paramTypes[0] == FFIType::STRING) {
-            const char* arg0 = extractArg<std::string>(args[0]).c_str();
+            std::string text0 = extractArg<std::string>(args[0]);
+            const char* arg0 = text0.c_str();
             result = ((const char*(*)(const char*))func)(arg0);
         }
     }
@@ -259,14 +347,16 @@ void FFIManager::callVoidFunction(void* func, const FFISignature& sig, const std
         } else if (sig.paramTypes[0] == FFIType::DOUBLE) {
             ((void(*)(double))func)(extractArg<double>(args[0]));
         } else if (sig.paramTypes[0] == FFIType::STRING) {
-            const char* arg0 = extractArg<std::string>(args[0]).c_str();
+            std::string text0 = extractArg<std::string>(args[0]);
+            const char* arg0 = text0.c_str();
             ((void(*)(const char*))func)(arg0);
         }
     } else if (sig.paramTypes.size() == 2) {
         if (sig.paramTypes[0] == FFIType::INT && sig.paramTypes[1] == FFIType::INT) {
             ((void(*)(int, int))func)(extractArg<int>(args[0]), extractArg<int>(args[1]));
         } else if (sig.paramTypes[0] == FFIType::STRING && sig.paramTypes[1] == FFIType::INT) {
-            const char* arg0 = extractArg<std::string>(args[0]).c_str();
+            std::string text0 = extractArg<std::string>(args[0]);
+            const char* arg0 = text0.c_str();
             ((void(*)(const char*, int))func)(arg0, extractArg<int>(args[1]));
         }
     } else {

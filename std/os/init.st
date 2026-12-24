@@ -57,6 +57,10 @@ fn unsetenv(key: string) void;
 fn environ() Map<string, string>;
 
 // Process info
+// The program's command-line arguments: what follows `--` in `stratos run file.st -- a b`,
+// or every argument of an executable made by `stratos build`
+fn args() Array<string>;
+
 fn getpid() int;
 fn getppid() int;
 fn getuid() int;

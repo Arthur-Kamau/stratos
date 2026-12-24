@@ -94,18 +94,28 @@ private:
         bool isInterface = false;
         bool ambiguous = false;                 // Two declarations share the name
         std::string superclass;
+        std::vector<std::string> parents;       // Superclass and interfaces, as written
         std::vector<std::string> fields;        // In declaration order
         std::vector<std::string> implemented;   // Methods with a body
         std::vector<std::string> required;      // Methods without one
     };
     std::unordered_map<std::string, ClassShape> classShapes;
     void noteClassShape(ClassDecl& decl);
+    std::unordered_map<std::string, std::unordered_set<std::string>> declaredWithoutBody; // module -> functions
+    std::unordered_map<std::string, std::unordered_set<std::string>> declaredWithBody;
+    void noteModuleFunction(const std::string& modulePath, FunctionDecl& decl);
+    bool isUnimplemented(const std::string& module, const std::string& function);
+    std::unordered_map<std::string, std::unordered_set<std::string>> enumVariants;
+    void noteEnum(EnumDecl& decl);
+    bool breaksOut(Stmt* stmt);
+    bool whenIsExhaustive(WhenExpr& when);
+    bool isMemberAccessible(const std::string& className, const Symbol& member);
     std::unordered_set<std::string> incompleteModules; // Not found, or did not parse
     std::unordered_set<std::string> functionBodies; // "file\nname" of functions with a body
     bool noteFunctionBody(FunctionDecl& decl);      // false if it was already defined
     bool isKnownTypeName(const std::string& typeName);
     void checkTypeName(const Token& at, const std::string& typeName);
-    static bool definitelyReturns(Stmt* stmt);
+    bool definitelyReturns(Stmt* stmt);
     void loadModule(const std::string& moduleName); // Load module definitions
     std::string inferType(Expr* expr); // Infer the type of an expression
     void checkGCSyntax(Token token, const std::string& className); // Check for GC syntax when GC is disabled

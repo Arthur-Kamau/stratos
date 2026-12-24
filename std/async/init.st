@@ -20,6 +20,8 @@ class Future<T> {
 
     pub fn then<R>(onFulfilled: Function) Future<R>;
     pub fn catch(onRejected: Function) Future<T>;
+    pub fn await() T;
+    pub fn isDone() bool;
 }
 
 class PromiseResult<T> {
@@ -36,6 +38,13 @@ class PromiseResult<T> {
 fn delay(ms: int) void;
 fn sleep(ms: int) void;
 fn spawn(action: Function) void;
+
+// Starting and combining tasks. A task is a Future (what calling an `async fn` gives)
+// or a function, which is then called as a task of its own.
+fn run(action: Function) any;                 // start `action`; gives its Future
+fn all(tasks: any) any;                       // Future of every result, in order
+fn race(tasks: any) any;                      // Future of the first task to finish
+fn timeout(task: any, ms: any) any;           // the task's result, or an error after ms
 
 // Future combinators (to be implemented in C++)
 // fn all<T>(futures: Array<Future<T>>) Future<Array<T>>;
@@ -151,15 +160,12 @@ async fn withMinDuration(task: Function, minMs: int) Future<bool> {
 
 // Parallel execution of two tasks (await both)
 async fn parallel2(task1: Function, task2: Function) Future<bool> {
-    val r1 = await task1();
-    val r2 = await task2();
+    await all([task1, task2]);
     return true;
 }
 
 // Parallel execution of three tasks (await all)
 async fn parallel3(task1: Function, task2: Function, task3: Function) Future<bool> {
-    val r1 = await task1();
-    val r2 = await task2();
-    val r3 = await task3();
+    await all([task1, task2, task3]);
     return true;
 }

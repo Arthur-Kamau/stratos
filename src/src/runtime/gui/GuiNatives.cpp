@@ -1,3 +1,6 @@
+// Compiled out when Stratos is built without SDL2 (STRATOS_NO_GUI, see src/build.sh).
+#ifndef STRATOS_NO_GUI
+
 #include "stratos/NativeRegistry.h"
 #include "stratos/Interpreter.h"
 #include "stratos/gui/App.h"
@@ -2613,3 +2616,21 @@ void NativeRegistry::initGui() {
 }
 
 } // namespace stratos
+
+#else // STRATOS_NO_GUI
+
+#include "stratos/NativeRegistry.h"
+
+namespace stratos {
+
+// Without SDL2 there are no gui natives to register: NativeRegistry answers every
+// `gui` function itself, with an error that says the build has no GUI support.
+void NativeRegistry::initGui() {}
+void NativeRegistry::initAnimation() {}
+
+// The interpreter hands itself to the GUI for callbacks; there is nothing to hand it to
+void setGuiInterpreter(void*) {}
+
+} // namespace stratos
+
+#endif // STRATOS_NO_GUI

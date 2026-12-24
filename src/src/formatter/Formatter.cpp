@@ -1,621 +1,450 @@
 #include "stratos/Formatter.h"
-#include <iostream>
+
+#include <algorithm>
+#include <cctype>
+#include <unordered_set>
 
 namespace stratos {
 
-Formatter::Formatter() : indentLevel_(0), needsBlankLine_(false) {}
+namespace {
 
-std::string Formatter::format(const std::vector<std::unique_ptr<Stmt>>& statements) {
-    output_.str("");
-    output_.clear();
-    indentLevel_ = 0;
-    needsBlankLine_ = false;
+const int kIndentWidth = 4;
 
-    for (size_t i = 0; i < statements.size(); i++) {
-        if (needsBlankLine_ && i > 0) {
-            newline();
-        }
-        statements[i]->accept(*this);
-        needsBlankLine_ = true;
-    }
-
-    return output_.str();
+bool isWordStart(char c) {
+    return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
 }
 
-void Formatter::indent() {
-    for (int i = 0; i < indentLevel_; i++) {
-        output_ << "    ";
-    }
+bool isWordChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
 
-void Formatter::newline() {
-    output_ << "\n";
+bool isDigit(char c) {
+    return c >= '0' && c <= '9';
 }
 
-void Formatter::space() {
-    output_ << " ";
-}
-
-void Formatter::write(const std::string& text) {
-    output_ << text;
-}
-
-void Formatter::formatBlock(const std::vector<std::unique_ptr<Stmt>>& statements, bool addBraces) {
-    if (addBraces) {
-        write("{");
-        newline();
-    }
-
-    indentLevel_++;
-    for (const auto& stmt : statements) {
-        indent();
-        stmt->accept(*this);
-    }
-    indentLevel_--;
-
-    if (addBraces) {
-        indent();
-        write("}");
-    }
-}
-
-void Formatter::formatArguments(const std::vector<std::unique_ptr<Expr>>& args) {
-    for (size_t i = 0; i < args.size(); i++) {
-        args[i]->accept(*this);
-        if (i < args.size() - 1) {
-            write(",");
-            space();
-        }
-    }
-}
-
-// Expression visitors
-void Formatter::visit(BinaryExpr& expr) {
-    expr.left->accept(*this);
-    if (expr.op.type == TokenType::PLUS_PLUS || expr.op.type == TokenType::MINUS_MINUS) {
-        write(expr.op.lexeme); // i++ / i-- : the right operand is the implicit 1
-        return;
-    }
-    space();
-    write(expr.op.lexeme);
-    space();
-    expr.right->accept(*this);
-}
-
-void Formatter::visit(UnaryExpr& expr) {
-    write(expr.op.lexeme);
-    expr.right->accept(*this);
-}
-
-// Helper to escape special characters in string literals
-std::string escapeString(const std::string& input) {
-    std::string output;
-    for (char c : input) {
-        switch (c) {
-            case '\n': output += "\\n"; break;
-            case '\r': output += "\\r"; break;
-            case '\t': output += "\\t"; break;
-            case '\"': output += "\\\""; break;
-            case '\\': output += "\\\\"; break;
-            default: output += c;
-        }
-    }
-    return output;
-}
-
-void Formatter::visit(LiteralExpr& expr) {
-    if (expr.type == TokenType::STRING) {
-        write("\"");
-        write(escapeString(expr.value));
-        write("\"");
-    } else {
-        write(expr.value);
-    }
-}
-
-void Formatter::visit(VariableExpr& expr) {
-    write(expr.name.lexeme);
-}
-
-void Formatter::visit(CallExpr& expr) {
-    expr.callee->accept(*this);
-    write("(");
-    formatArguments(expr.arguments);
-    write(")");
-}
-
-void Formatter::visit(IndexExpr& expr) {
-    expr.object->accept(*this);
-    write("[");
-    expr.index->accept(*this);
-    write("]");
-}
-
-void Formatter::visit(GroupingExpr& expr) {
-    write("(");
-    expr.expression->accept(*this);
-    write(")");
-}
-
-void Formatter::visit(CastExpr& expr) {
-    expr.expression->accept(*this);
-    space();
-    write("as");
-    if (expr.isSafe) {
-        write("?");
-    }
-    space();
-    write(expr.typeToken.lexeme);
-}
-
-void Formatter::visit(MapLiteralExpr& expr) {
-    write("{");
-    if (!expr.entries.empty()) {
-        indent();
-        newline();
-        indentLevel_++;
-        for (size_t i = 0; i < expr.entries.size(); ++i) {
-            indent();
-            write(expr.entries[i].first);
-            write(":");
-            space();
-            expr.entries[i].second->accept(*this);
-            if (i < expr.entries.size() - 1) {
-                write(",");
+// End of the string literal that starts at `i` (a `"`), following the lexer: escapes,
+// `${...}` with nested literals, and """...""" which may span lines.
+size_t endOfString(const std::string& s, size_t i) {
+    size_t n = s.size();
+    bool triple = i + 2 < n && s[i + 1] == '"' && s[i + 2] == '"';
+    size_t p = i + (triple ? 3 : 1);
+    auto atClose = [&]() {
+        if (s[p] != '"') return false;
+        if (!triple) return true;
+        return p + 2 < n && s[p + 1] == '"' && s[p + 2] == '"';
+    };
+    while (p < n && !atClose()) {
+        if (s[p] == '\\') {
+            p += 2;
+        } else if (s[p] == '$' && p + 1 < n && s[p + 1] == '{') {
+            p += 2;
+            int depth = 1;
+            while (p < n && depth > 0) {
+                if (s[p] == '"') {
+                    p++;
+                    while (p < n && s[p] != '"') {
+                        if (s[p] == '\\' && p + 1 < n) p++;
+                        p++;
+                    }
+                    if (p >= n) break;
+                    p++;
+                    continue;
+                }
+                if (s[p] == '{') depth++;
+                if (s[p] == '}') depth--;
+                p++;
             }
-            newline();
-        }
-        indentLevel_--;
-        indent();
-    }
-    write("}");
-}
-
-void Formatter::visit(ArrayLiteralExpr& expr) {
-    write("[");
-    for (size_t i = 0; i < expr.elements.size(); ++i) {
-        expr.elements[i]->accept(*this);
-        if (i < expr.elements.size() - 1) {
-            write(",");
-            space();
-        }
-    }
-    write("]");
-}
-
-void Formatter::visit(LambdaExpr& expr) {
-    write("(");
-    for (size_t i = 0; i < expr.params.size(); ++i) {
-        write(expr.params[i].lexeme);
-        if (i < expr.params.size() - 1) {
-            write(",");
-            space();
-        }
-    }
-    write(")");
-    space();
-    write("=>");
-    space();
-    
-    // Check if body is a BlockStmt to format nicely
-    if (auto block = dynamic_cast<BlockStmt*>(expr.body.get())) {
-        formatBlock(block->statements);
-    } else {
-        expr.body->accept(*this);
-    }
-}
-
-
-void Formatter::visit(AwaitExpr& expr) {
-    write("await");
-    space();
-    expr.expression->accept(*this);
-}
-
-void Formatter::visit(StructInitExpr& expr) {
-    write(expr.name.lexeme);
-    space();
-    write("{");
-    if (!expr.fields.empty()) {
-        indent();
-        newline();
-        indentLevel_++;
-        for (size_t i = 0; i < expr.fields.size(); ++i) {
-            indent();
-            write(expr.fields[i].first);
-            write(":");
-            space();
-            expr.fields[i].second->accept(*this);
-            if (i < expr.fields.size() - 1) {
-                write(",");
-            }
-            newline();
-        }
-        indentLevel_--;
-        indent();
-    }
-    write("}");
-}
-
-void Formatter::visit(WhenExpr& expr) {
-    write("when");
-    if (expr.condition) {
-        space();
-        expr.condition->accept(*this);
-    }
-    space();
-    write("{");
-    newline();
-    indentLevel_++;
-    for (const auto& c : expr.cases) {
-        indent();
-        for (size_t i = 0; i < c.conditions.size(); ++i) {
-            c.conditions[i]->accept(*this);
-            if (i < c.conditions.size() - 1) {
-                write(",");
-                space();
-            }
-        }
-        space();
-        write("->");
-        space();
-        if (c.body) c.body->accept(*this);
-        newline();
-    }
-    indentLevel_--;
-    indent();
-    write("}");
-}
-
-void Formatter::visit(InterpolatedStringExpr& expr) {
-    write("\"");
-    for (const auto& part : expr.parts) {
-        if (part.isExpression && part.expression) {
-            write("${");
-            part.expression->accept(*this);
-            write("}");
         } else {
-            write(part.literal);
+            p++;
         }
     }
-    write("\"");
+    if (p >= n) return n;
+    return p + (triple ? 3 : 1);
 }
 
-// Statement visitors
-void Formatter::visit(VarDecl& stmt) {
-    write(stmt.isMutable ? "var" : "val");
-    space();
-    write(stmt.name.lexeme);
-
-    if (!stmt.typeName.empty()) {
-        write(":");
-        space();
-        write(stmt.typeName);
-    }
-
-    if (stmt.initializer) {
-        space();
-        write("=");
-        space();
-        stmt.initializer->accept(*this);
-    }
-
-    write(";");
-    newline();
-}
-
-void Formatter::visit(FunctionDecl& stmt) {
-    write("fn");
-    space();
-    write(stmt.name.lexeme);
-    write("(");
-
-    // Format parameters
-    for (size_t i = 0; i < stmt.parameters.size(); i++) {
-        write(stmt.parameters[i].name.lexeme);
-        if (!stmt.parameters[i].type.empty()) {
-            write(":");
-            space();
-            write(stmt.parameters[i].type);
-        }
-        if (i < stmt.parameters.size() - 1) {
-            write(",");
-            space();
-        }
-    }
-
-    write(")");
-
-    if (!stmt.returnType.empty() && stmt.returnType != "void") {
-        space();
-        write(stmt.returnType);
-    }
-
-    space();
-
-    // Body is a unique_ptr<vector>, so dereference it
-    if (stmt.body) {
-        formatBlock(*stmt.body);
+// End of the number that starts at `i`, following the lexer.
+size_t endOfNumber(const std::string& s, size_t i) {
+    size_t n = s.size();
+    size_t p = i + 1;
+    auto at = [&](size_t k) { return k < n ? s[k] : '\0'; };
+    auto digits = [&](auto ok) {
+        while (ok(at(p)) || (at(p) == '_' && ok(at(p + 1)))) p++;
+    };
+    auto hex = [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; };
+    auto bin = [](char c) { return c == '0' || c == '1'; };
+    auto oct = [](char c) { return c >= '0' && c <= '7'; };
+    char marker = at(p);
+    if (s[i] == '0' && (marker == 'x' || marker == 'X') && hex(at(p + 1))) {
+        p++;
+        digits(hex);
+    } else if (s[i] == '0' && (marker == 'b' || marker == 'B') && bin(at(p + 1))) {
+        p++;
+        digits(bin);
+    } else if (s[i] == '0' && (marker == 'o' || marker == 'O') && oct(at(p + 1))) {
+        p++;
+        digits(oct);
     } else {
-        write("{}");
-    }
-
-    newline();
-}
-
-void Formatter::visit(ClassDecl& stmt) {
-    write("class");
-    space();
-    write(stmt.name.lexeme);
-
-    if (stmt.superclass) {
-        space();
-        write("extends");
-        space();
-        stmt.superclass->accept(*this);
-    }
-
-    space();
-    write("{");
-    newline();
-
-    indentLevel_++;
-    for (const auto& method : stmt.methods) {
-        indent();
-        method->accept(*this);
-    }
-    indentLevel_--;
-
-    indent();
-    write("}");
-    newline();
-}
-
-void Formatter::visit(EnumDecl& stmt) {
-    write("enum");
-    space();
-    write(stmt.name.lexeme);
-    space();
-    write("{");
-    newline();
-
-    indentLevel_++;
-    for (size_t i = 0; i < stmt.values.size(); i++) {
-        indent();
-        write(stmt.values[i].lexeme);
-        if (i < stmt.values.size() - 1) {
-            write(",");
+        digits(isDigit);
+        if (at(p) == '.' && isDigit(at(p + 1))) {
+            p++;
+            digits(isDigit);
         }
-        newline();
-    }
-    indentLevel_--;
-
-    indent();
-    write("}");
-    newline();
-}
-
-void Formatter::visit(TypeAliasDecl& stmt) {
-    write("type");
-    space();
-    write(stmt.name.lexeme);
-    space();
-    write("=");
-    space();
-    write(stmt.aliasedType);
-    write(";");
-    newline();
-}
-
-void Formatter::visit(PackageDecl& stmt) {
-    write("package");
-    space();
-    write(stmt.name.lexeme);
-    write(";");
-    newline();
-
-    // `package x;` owns the rest of the file: the parser stores every following
-    // declaration in stmt.declarations, so they must be emitted from here.
-    for (const auto& decl : stmt.declarations) {
-        if (!decl) continue;
-        newline();
-        decl->accept(*this);
-    }
-}
-
-void Formatter::visit(UseStmt& stmt) {
-    write("use");
-    space();
-    write(stmt.moduleName.lexeme);
-    write(";");
-    newline();
-}
-
-void Formatter::visit(BlockStmt& stmt) {
-    formatBlock(stmt.statements);
-}
-
-void Formatter::visit(ExpressionStmt& stmt) {
-    stmt.expression->accept(*this);
-    write(";");
-    newline();
-}
-
-void Formatter::visit(PrintStmt& stmt) {
-    write("println(");
-    stmt.expression->accept(*this);
-    write(");");
-    newline();
-}
-
-void Formatter::visit(IfStmt& stmt) {
-    write("if");
-    space();
-    write("(");
-    stmt.condition->accept(*this);
-    write(")");
-    space();
-    stmt.thenBranch->accept(*this);
-
-    if (stmt.elseBranch) {
-        space();
-        write("else");
-        space();
-        stmt.elseBranch->accept(*this);
-    }
-    newline();
-}
-
-void Formatter::visit(WhileStmt& stmt) {
-    write("while");
-    space();
-    write("(");
-    stmt.condition->accept(*this);
-    write(")");
-    space();
-    stmt.body->accept(*this);
-    newline();
-}
-
-void Formatter::visit(ForStmt& stmt) {
-    write("for");
-    space();
-    write(stmt.isMutable ? "var" : "val");
-    space();
-    write(stmt.variable.lexeme);
-    if (!stmt.varType.empty()) {
-        write(":");
-        space();
-        write(stmt.varType);
-    }
-    space();
-    write("in");
-    space();
-    stmt.iterable->accept(*this);
-    space();
-    stmt.body->accept(*this);
-    newline();
-}
-
-void Formatter::visit(ReturnStmt& stmt) {
-    write("return");
-    if (stmt.value) {
-        space();
-        stmt.value->accept(*this);
-    }
-    write(";");
-    newline();
-}
-
-void Formatter::visit(BreakStmt& stmt) {
-    write("break;");
-    newline();
-}
-
-void Formatter::visit(ContinueStmt& stmt) {
-    write("continue;");
-    newline();
-}
-
-void Formatter::visit(DeferStmt& stmt) {
-    write("defer ");
-    if (stmt.statement) {
-        stmt.statement->accept(*this);
-    }
-}
-
-void Formatter::visit(DestructuringDecl& stmt) {
-    write(stmt.isMutable ? "var" : "val");
-    space();
-    write("(");
-    for (size_t i = 0; i < stmt.names.size(); ++i) {
-        write(stmt.names[i].lexeme);
-        if (i < stmt.names.size() - 1) {
-            write(",");
-            space();
+        if (at(p) == 'e' || at(p) == 'E') {
+            size_t look = p + 1;
+            if (at(look) == '+' || at(look) == '-') look++;
+            if (isDigit(at(look))) {
+                p = look;
+                digits(isDigit);
+            }
         }
     }
-    write(")");
-    space();
-    write("=");
-    space();
-    if (stmt.initializer) {
-        stmt.initializer->accept(*this);
-    }
-    write(";");
-    newline();
+    return p;
 }
 
-void Formatter::visit(TryStmt& stmt) {
-    write("try ");
-    if (stmt.tryBlock) stmt.tryBlock->accept(*this);
-    for (auto& clause : stmt.catches) {
-        write(" catch ");
-        if (!clause.variable.lexeme.empty()) {
-            write("(" + clause.variable.lexeme);
-            if (!clause.type.empty()) write(": " + clause.type);
-            write(") ");
-        }
-        if (clause.block) clause.block->accept(*this);
+// The operators of the lexer, longest first.
+const char* const kOperators[] = {"...", "..=", "..", "->", "=>", "==", "!=", "<=", ">=", "<<", ">>", "<-",
+                                  "&&", "||", "|>", "?.", "?:", "+=", "-=", "*=", "/=", "%=", "++", "--"};
+
+bool isOneOf(const std::string& text, std::initializer_list<const char*> options) {
+    for (const char* option : options) {
+        if (text == option) return true;
     }
-    if (stmt.finallyBlock) {
-        write(" finally ");
-        stmt.finallyBlock->accept(*this);
-    }
-    newline();
+    return false;
 }
 
-void Formatter::visit(ExpectExpr& expr) {
-    write("expect ");
-    if (expr.expression) expr.expression->accept(*this);
-    write(" else ");
-    if (expr.elseBlock) expr.elseBlock->accept(*this);
+std::string rightTrimmed(const std::string& text) {
+    size_t end = text.size();
+    while (end > 0 && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) end--;
+    return text.substr(0, end);
 }
 
-void Formatter::visit(SelectStmt& stmt) {
-    write("select");
-    space();
-    write("{");
-    newline();
-    indentLevel_++;
+} // namespace
 
-    for (const auto& selectCase : stmt.cases) {
-        indent();
-        if (selectCase.kind == SelectCase::Kind::DEFAULT) {
-            write("else:");
+std::vector<Formatter::Piece> Formatter::scan(const std::string& s) {
+    std::vector<Piece> pieces;
+    size_t n = s.size();
+    size_t i = 0;
+    bool space = false;
+    int newlines = 0;
+    int lineLead = 0;      // width of the white space that leads the current line
+    bool leading = true;   // still in that white space
+    auto add = [&](Kind kind, size_t end) {
+        Piece piece;
+        piece.kind = kind;
+        piece.text = s.substr(i, end - i);
+        piece.spaceBefore = space && newlines == 0;
+        piece.newlinesBefore = newlines;
+        piece.column = lineLead;
+        pieces.push_back(std::move(piece));
+        // A piece that spans lines (a block comment, a """ string) ends on a later line
+        size_t lastBreak = pieces.back().text.rfind('\n');
+        if (lastBreak != std::string::npos) lineLead = 0;
+        i = end;
+        space = false;
+        newlines = 0;
+        leading = false;
+    };
+    while (i < n) {
+        char c = s[i];
+        if (c == '\n') {
+            newlines++;
+            lineLead = 0;
+            leading = true;
+            i++;
+        } else if (c == ' ' || c == '\t' || c == '\r') {
+            space = true;
+            if (leading && c != '\r') lineLead += c == '\t' ? kIndentWidth : 1;
+            i++;
+        } else if (c == '/' && i + 1 < n && s[i + 1] == '/') {
+            size_t end = s.find('\n', i);
+            if (end == std::string::npos) end = n;
+            add(Kind::LineComment, end);
+            pieces.back().text = rightTrimmed(pieces.back().text);
+        } else if (c == '/' && i + 1 < n && s[i + 1] == '*') {
+            size_t end = s.find("*/", i + 2);
+            add(Kind::BlockComment, end == std::string::npos ? n : end + 2);
+        } else if (c == '"') {
+            add(Kind::String, endOfString(s, i));
+        } else if (c == '\'') {
+            // 'x' or '\n'; anything else is left to the parser to reject
+            size_t end = i + 1;
+            if (end < n && s[end] == '\\') end++;
+            if (end < n) end++;
+            if (end < n && s[end] == '\'') end++;
+            add(Kind::Char, end);
+        } else if (isDigit(c)) {
+            add(Kind::Number, endOfNumber(s, i));
+        } else if (isWordStart(c)) {
+            size_t end = i + 1;
+            while (end < n && isWordChar(s[end])) end++;
+            add(Kind::Word, end);
         } else {
-            write("case");
-            space();
-            if (selectCase.kind == SelectCase::Kind::RECEIVE && !selectCase.variable.lexeme.empty()) {
-                write(selectCase.variable.lexeme);
-                space();
-                write("<-");
-                space();
+            size_t length = 1;
+            for (const char* op : kOperators) {
+                size_t opLength = std::char_traits<char>::length(op);
+                if (s.compare(i, opLength, op) == 0) {
+                    length = opLength;
+                    break;
+                }
             }
-            if (selectCase.channel) {
-                selectCase.channel->accept(*this);
-            }
-            if (selectCase.kind == SelectCase::Kind::SEND && selectCase.sendValue) {
-                space();
-                write("<-");
-                space();
-                selectCase.sendValue->accept(*this);
-            }
-            write(":");
+            add(Kind::Punct, i + length);
         }
-        newline();
-        indentLevel_++;
-        if (selectCase.body) {
-            indent();
-            selectCase.body->accept(*this);
-        }
-        indentLevel_--;
+    }
+    return pieces;
+}
+
+// Keywords after which an expression starts: `return -1`, `if (x)`, `in [1, 2]`.
+bool Formatter::isControlKeyword(const std::string& word) {
+    static const std::unordered_set<std::string> words = {
+        "return", "if", "else", "while", "for", "in", "when", "case", "throw", "await",
+        "is", "as", "and", "or", "not", "catch", "yield"};
+    return words.count(word) > 0;
+}
+
+// True if an expression can end with this piece (so a following `-` is a subtraction
+// and a following `(` a call).
+bool Formatter::endsOperand(const Piece& piece) {
+    switch (piece.kind) {
+        case Kind::Word: return !isControlKeyword(piece.text);
+        case Kind::Number:
+        case Kind::String:
+        case Kind::Char: return true;
+        case Kind::Punct: return isOneOf(piece.text, {")", "]", "}"});
+        default: return false;
+    }
+}
+
+// The style's answer for the gap before pieces[next] (both pieces are on one line).
+bool Formatter::wantsSpace(const std::vector<Piece>& pieces, size_t next) {
+    const Piece& p = pieces[next - 1];
+    const Piece& n = pieces[next];
+    const bool kept = n.spaceBefore;
+    const bool pPunct = p.kind == Kind::Punct;
+    const bool nPunct = n.kind == Kind::Punct;
+    auto isAtom = [](const Piece& piece) {
+        return piece.kind == Kind::Word || piece.kind == Kind::Number || piece.kind == Kind::String ||
+               piece.kind == Kind::Char;
+    };
+
+    if (n.kind == Kind::LineComment || n.kind == Kind::BlockComment) return true;
+    if (p.kind == Kind::BlockComment) return kept;
+
+    if (nPunct && isOneOf(n.text, {",", ";"})) return false;
+    if (nPunct && isOneOf(n.text, {")", "]"})) return false;
+    if (pPunct && isOneOf(p.text, {"(", "["})) return false;
+
+    // Member access and ranges
+    if (nPunct && isOneOf(n.text, {".", "?."})) {
+        if (p.kind == Kind::Number) return kept;
+        return endsOperand(p) ? false : kept;
+    }
+    if (pPunct && isOneOf(p.text, {".", "?."})) {
+        return n.kind == Kind::Word ? false : kept;
+    }
+    if (nPunct && isOneOf(n.text, {"..", "..="})) return endsOperand(p) ? false : kept;
+    if (pPunct && isOneOf(p.text, {"..", "..="})) {
+        return (isAtom(n) || (nPunct && n.text == "(")) ? false : kept;
     }
 
-    indentLevel_--;
-    indent();
-    write("}");
-    newline();
+    if (pPunct && isOneOf(p.text, {",", ";"})) return true;
+
+    // Braces: `{}` when empty; otherwise the inside is the author's choice, since
+    // `{ return 1; }` and `{"a": 1}` are both usual
+    if (pPunct && p.text == "{") return (nPunct && n.text == "}") ? false : kept;
+    if (nPunct && n.text == "}") return kept;
+    if (nPunct && n.text == "{") return true;
+    if (pPunct && p.text == "}" && isAtom(n)) return true;
+    if (pPunct && isOneOf(p.text, {")", "]"}) && isAtom(n)) return true;
+
+    // Calls and indexing
+    if (nPunct && n.text == "(") {
+        if (p.kind == Kind::Word) return isControlKeyword(p.text);
+        if (pPunct && isOneOf(p.text, {")", "]"})) return false;
+    }
+    if (nPunct && n.text == "[") {
+        if (p.kind == Kind::Word) return isControlKeyword(p.text);
+        if (pPunct && isOneOf(p.text, {")", "]"})) return false;
+    }
+
+    // Operators that are always binary
+    auto alwaysBinary = [](const Piece& piece) {
+        return piece.kind == Kind::Punct &&
+               isOneOf(piece.text, {"=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
+                                    "=>", "->", "?:", "|>", "+", "/", "%"});
+    };
+    if (alwaysBinary(n) || alwaysBinary(p)) return true;
+
+    // `-` is a subtraction after an operand and a sign otherwise
+    if (nPunct && n.text == "-") return endsOperand(p) ? true : kept;
+    if (pPunct && p.text == "-") {
+        bool binary = next >= 2 && pieces[next - 1].newlinesBefore == 0 && endsOperand(pieces[next - 2]);
+        return binary;
+    }
+
+    // `*` between two operands is a multiplication (in `int*` it is part of a type)
+    auto startsOperand = [&](const Piece& piece) {
+        return isAtom(piece) || (piece.kind == Kind::Punct && isOneOf(piece.text, {"(", "-", "!", "["}));
+    };
+    if (nPunct && n.text == "*") {
+        bool binary = endsOperand(p) && next + 1 < pieces.size() && pieces[next + 1].newlinesBefore == 0 &&
+                      startsOperand(pieces[next + 1]);
+        return binary ? true : kept;
+    }
+    if (pPunct && p.text == "*") {
+        bool binary = next >= 2 && p.newlinesBefore == 0 && endsOperand(pieces[next - 2]) && startsOperand(n);
+        return binary ? true : kept;
+    }
+
+    // `x: int`, `"key": value`, `class A : B` (the side before the colon is kept)
+    if (pPunct && p.text == ":" && !(nPunct && n.text == ":")) return true;
+
+    if (isAtom(p) && isAtom(n)) return true;
+    return kept;
+}
+
+// As wantsSpace, but never joins two pieces whose text would then read as something
+// else (`- -x` must not become `--x`, `? .` not `?.`).
+bool Formatter::spaceBetween(const std::vector<Piece>& pieces, size_t next) {
+    if (wantsSpace(pieces, next)) return true;
+    const Piece& p = pieces[next - 1];
+    const Piece& n = pieces[next];
+    if (!n.spaceBefore) return false; // they were already adjacent in the source
+    std::vector<Piece> joined = scan(p.text + n.text);
+    bool same = joined.size() == 2 && joined[0].text == p.text && joined[1].text == n.text &&
+                joined[0].kind == p.kind && joined[1].kind == n.kind;
+    return !same;
+}
+
+std::string Formatter::format(const std::string& source) {
+    std::vector<Piece> pieces = scan(source);
+    std::string out;
+    if (pieces.empty()) return out;
+
+    struct Open {
+        int lineIndent;        // indentation of the line the bracket was opened on
+        bool caseBody = false; // inside `{`: the lines after a `case x:` line belong to it
+    };
+    std::vector<Open> open;
+    bool previousLineContinues = false; // the line before ended in an operator
+
+    auto isOpener = [](const Piece& piece) {
+        return piece.kind == Kind::Punct && isOneOf(piece.text, {"{", "(", "["});
+    };
+    auto isCloser = [](const Piece& piece) {
+        return piece.kind == Kind::Punct && isOneOf(piece.text, {"}", ")", "]"});
+    };
+    auto isComment = [](const Piece& piece) {
+        return piece.kind == Kind::LineComment || piece.kind == Kind::BlockComment;
+    };
+    auto endsInOperator = [](const Piece& piece) {
+        return piece.kind == Kind::Punct &&
+               isOneOf(piece.text, {"=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
+                                    "=>", "?:", "|>", "+", "-", "*", "/", "%", "<", ">"});
+    };
+    auto startsContinuation = [](const Piece& piece) {
+        return piece.kind == Kind::Punct &&
+               isOneOf(piece.text, {".", "?.", "&&", "||", "?:", "|>", "+", "/", "%", "==", "!=", "="});
+    };
+
+    size_t i = 0;
+    bool firstLine = true;
+    while (i < pieces.size()) {
+        // One line of the source: pieces[i .. end)
+        size_t end = i + 1;
+        while (end < pieces.size() && pieces[end].newlinesBefore == 0) end++;
+
+        // The last piece that is not a comment, and whether the line is a `case x:` label
+        size_t lastCode = end;
+        for (size_t k = end; k > i; --k) {
+            if (!isComment(pieces[k - 1])) {
+                lastCode = k - 1;
+                break;
+            }
+        }
+        const Piece& first = pieces[i];
+        bool hasCode = lastCode != end;
+        bool endsWithColon = hasCode && pieces[lastCode].kind == Kind::Punct && pieces[lastCode].text == ":";
+        bool caseLabel = first.kind == Kind::Word && endsWithColon &&
+                         (first.text == "case" || first.text == "default" || first.text == "else");
+        bool caseStart = first.kind == Kind::Word && first.text == "case";
+
+        // Indentation
+        int indent;
+        size_t leadingClosers = 0;
+        while (i + leadingClosers < end && isCloser(pieces[i + leadingClosers])) leadingClosers++;
+        if (leadingClosers > 0) {
+            size_t depthAfter = open.size() > leadingClosers ? open.size() - leadingClosers : 0;
+            indent = depthAfter < open.size() ? open[depthAfter].lineIndent : 0;
+        } else {
+            indent = open.empty() ? 0 : open.back().lineIndent + 1;
+            if (!open.empty() && open.back().caseBody && !caseLabel && !caseStart) indent++;
+            if (hasCode && (startsContinuation(first) || previousLineContinues)) indent++;
+        }
+
+        // Blank lines: at most one, none at the start of the file
+        if (!firstLine) {
+            out += '\n';
+            if (first.newlinesBefore > 1) out += '\n';
+        }
+        firstLine = false;
+        out.append(static_cast<size_t>(indent) * kIndentWidth, ' ');
+
+        for (size_t k = i; k < end; ++k) {
+            const Piece& piece = pieces[k];
+            if (k > i && spaceBetween(pieces, k)) out += ' ';
+            if (piece.kind == Kind::BlockComment && piece.text.find('\n') != std::string::npos) {
+                // The comment moves as a block: its later lines shift by as much as the
+                // line it starts on did
+                int shift = indent * kIndentWidth - piece.column;
+                size_t lineStart = 0;
+                bool firstCommentLine = true;
+                while (lineStart <= piece.text.size()) {
+                    size_t lineEnd = piece.text.find('\n', lineStart);
+                    if (lineEnd == std::string::npos) lineEnd = piece.text.size();
+                    std::string line = piece.text.substr(lineStart, lineEnd - lineStart);
+                    if (firstCommentLine) {
+                        out += rightTrimmed(line);
+                    } else {
+                        int width = 0;
+                        size_t content = 0;
+                        while (content < line.size() && (line[content] == ' ' || line[content] == '\t')) {
+                            width += line[content] == '\t' ? kIndentWidth : 1;
+                            content++;
+                        }
+                        std::string rest = rightTrimmed(line.substr(content));
+                        out += '\n';
+                        if (!rest.empty()) {
+                            out.append(static_cast<size_t>(std::max(0, width + (k == i ? shift : 0))), ' ');
+                            out += rest;
+                        }
+                    }
+                    firstCommentLine = false;
+                    if (lineEnd == piece.text.size()) break;
+                    lineStart = lineEnd + 1;
+                }
+            } else {
+                out += piece.text;
+            }
+
+            // Brackets
+            if (isOpener(piece)) {
+                open.push_back({indent, false});
+            } else if (isCloser(piece) && !open.empty()) {
+                open.pop_back();
+            }
+        }
+
+        if (hasCode) {
+            if (!open.empty() && pieces[lastCode].kind == Kind::Punct && pieces[lastCode].text != "{" &&
+                (caseLabel || caseStart)) {
+                open.back().caseBody = caseLabel;
+            }
+            previousLineContinues = endsInOperator(pieces[lastCode]);
+        }
+        i = end;
+    }
+    out += '\n';
+    return out;
 }
 
 } // namespace stratos

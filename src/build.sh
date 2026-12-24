@@ -4,13 +4,31 @@
 
 echo "Building Stratos interpreter with static runtime..."
 
+# Where the artifacts go: build/ (beside this script) unless STRATOS_BUILD_DIR names
+# another directory. Object files go to $BUILD_DIR/obj, which ignores itself for git.
+cd "$(dirname "$0")" || exit 1
+BUILD_DIR="${STRATOS_BUILD_DIR:-build}"
+OBJ_DIR="$BUILD_DIR/obj"
+
+# The GUI needs the SDL2, SDL2_ttf and SDL2_image development files. Without them the
+# interpreter is built without the GUI: gui functions then fail when called.
+if pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null; then
+    GUI_CFLAGS="$(pkg-config --cflags sdl2 SDL2_ttf SDL2_image)"
+    GUI_LIBS="$(pkg-config --libs sdl2 SDL2_ttf SDL2_image)"
+else
+    GUI_CFLAGS="-DSTRATOS_NO_GUI"
+    GUI_LIBS=""
+    echo "Note: SDL2, SDL2_ttf or SDL2_image development files not found (pkg-config): building without GUI support."
+fi
+
 # === PHASE 1: Build Static Runtime Library ===
 echo ""
 echo "Step 1: Building Stratos runtime static library..."
 echo "=============================================="
 
-# Create runtime build directory
-mkdir -p build/runtime
+# Create the object directory
+mkdir -p "$OBJ_DIR" || exit 1
+echo '*' > "$OBJ_DIR/.gitignore"
 
 # Runtime sources to compile
 # Note: AsyncRuntime.cpp temporarily excluded due to template compilation issues
@@ -35,9 +53,9 @@ RUNTIME_SOURCES=(
 # Compile each runtime source to object file with -fPIC
 RUNTIME_OBJS=""
 for src in "${RUNTIME_SOURCES[@]}"; do
-    obj_name="build/runtime/$(basename $src .cpp).o"
+    obj_name="$OBJ_DIR/$(basename $src .cpp).o"
     echo "  Compiling $src..."
-    g++ -std=c++20 -O2 -fPIC -I include -I libs/sqlite -I/usr/include/postgresql $(pkg-config --cflags sdl2 SDL2_ttf SDL2_image 2>/dev/null) -c $src -o $obj_name
+    g++ -std=c++20 -O2 -fPIC -I include -I libs/sqlite -I/usr/include/postgresql $GUI_CFLAGS -c $src -o $obj_name
 
     if [ $? -ne 0 ]; then
         echo "[FAILED] Runtime compilation failed: $src"
@@ -49,7 +67,7 @@ done
 
 # Compile SQLite separately with -fPIC
 echo "  Compiling SQLite..."
-gcc -O2 -fPIC -c libs/sqlite/sqlite3.c -o build/runtime/sqlite3.o
+gcc -O2 -fPIC -c libs/sqlite/sqlite3.c -o "$OBJ_DIR/sqlite3.o"
 
 if [ $? -ne 0 ]; then
     echo "[FAILED] SQLite compilation failed"
@@ -58,7 +76,8 @@ fi
 
 # Create static library archive
 echo "  Creating libstratos_runtime.a..."
-ar rcs build/libstratos_runtime.a $RUNTIME_OBJS build/runtime/sqlite3.o
+rm -f "$BUILD_DIR/libstratos_runtime.a"
+ar rcs "$BUILD_DIR/libstratos_runtime.a" $RUNTIME_OBJS "$OBJ_DIR/sqlite3.o"
 
 if [ $? -ne 0 ]; then
     echo "[FAILED] Failed to create static library"
@@ -66,10 +85,10 @@ if [ $? -ne 0 ]; then
 fi
 
 # Index the archive for faster linking
-ranlib build/libstratos_runtime.a
+ranlib "$BUILD_DIR/libstratos_runtime.a"
 
-echo "[SUCCESS] Runtime library created: build/libstratos_runtime.a"
-ls -lh build/libstratos_runtime.a
+echo "[SUCCESS] Runtime library created: $BUILD_DIR/libstratos_runtime.a"
+ls -lh "$BUILD_DIR/libstratos_runtime.a"
 
 # === PHASE 2: Build Stratos Compiler Binary ===
 echo ""
@@ -78,7 +97,7 @@ echo "=============================================="
 
 # Compile the main Stratos compiler, linking against the runtime library
 # Note: AsyncRuntime.cpp excluded due to template compilation issues
-g++ -std=c++20 -I include -I libs/sqlite -I/usr/include/postgresql $(pkg-config --cflags sdl2 SDL2_ttf SDL2_image 2>/dev/null) \
+g++ -std=c++20 -I include -I libs/sqlite -I/usr/include/postgresql $GUI_CFLAGS \
   src/main.cpp \
   src/lexer/Lexer.cpp \
   src/parser/Parser.cpp \
@@ -107,9 +126,9 @@ g++ -std=c++20 -I include -I libs/sqlite -I/usr/include/postgresql $(pkg-config 
   src/doc/HTMLDocGenerator.cpp \
   src/doc/MarkdownDocGenerator.cpp \
   src/doc/JSONDocGenerator.cpp \
-  build/libstratos_runtime.a \
-  -o build/stratos -lpthread -ldl -lssl -lcrypto -lpq -lmysqlclient -lhiredis \
-  $(pkg-config --libs sdl2 SDL2_ttf SDL2_image 2>/dev/null)
+  "$BUILD_DIR/libstratos_runtime.a" \
+  -o "$BUILD_DIR/stratos" -lpthread -ldl -lssl -lcrypto -lpq -lmysqlclient -lhiredis \
+  $GUI_LIBS
 
 if [ $? -eq 0 ]; then
     echo ""
@@ -118,11 +137,11 @@ if [ $? -eq 0 ]; then
     echo "=============================================="
     echo ""
     echo "Build artifacts:"
-    echo "  Compiler:        build/stratos"
-    echo "  Runtime library: build/libstratos_runtime.a"
+    echo "  Compiler:        $BUILD_DIR/stratos"
+    echo "  Runtime library: $BUILD_DIR/libstratos_runtime.a"
     echo ""
-    ls -lh build/stratos
-    ls -lh build/libstratos_runtime.a
+    ls -lh "$BUILD_DIR/stratos"
+    ls -lh "$BUILD_DIR/libstratos_runtime.a"
 else
     echo "[FAILED] Build failed"
     exit 1

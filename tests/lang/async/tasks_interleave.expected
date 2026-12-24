@@ -1,0 +1,6 @@
+start slow
+start fast
+end fast
+end slow
+slow fast
+after run

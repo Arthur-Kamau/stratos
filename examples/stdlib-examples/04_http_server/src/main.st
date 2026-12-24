@@ -51,14 +51,14 @@ fn main() {
 
     // GET /api/users - List all users
     api.get("/users", (req, res) => {
-        val userList = collections.newList<json.JsonValue>();
+        var userList: array<json.JsonValue> = [];
 
         users.values().forEach((user) => {
-            userList.add(user);
+            userList.push(user);
         });
 
         res.json(json.jsonObject({
-            users: json.jsonArray(userList.items),
+            users: json.jsonArray(userList),
             count: json.jsonNumberInt(users.length())
         }));
     });

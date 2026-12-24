@@ -1,36 +1,51 @@
 package main;
 
-/**
-*  types =>  int, number, double , string , bool, char
-*  
-*/
+use async;
 
-fn main(){
+// Tasks: an `async fn` starts running when it is called and gives a Future;
+// `await` waits for its result.
 
-   // mutable  and nullable 
-   var name_first  = "kamau" ;
-   //  mutable  and nullable  with explicit type
-   var name_second : string  = "kamau" ;
-   // mutable  and nullable  with explicit type string literal 
-   var name_second : string  = """ 
-       This
-       is 
-       a 
-       literal 
-   
-   """ ;
-      // mutable  and nullable
-    var letter : Char = 'v'  // ensure single quote
+async fn fetchAge(name: string) int {
+    await async.delay(30); // stands for slow work (a query, a request)
+    return name.length() * 10;
+}
 
-   // imutable and nullable
-   var userAge  = SomeFunction(); 
-   //  imutable  and nullable  with explicit type
-   var userHeight : int  = 145 ;
+async fn fetchCity(name: string) string {
+    await async.delay(10);
+    return "${name}ville";
+}
 
-   // non nullable and imutable 
-   var userLat  = 12.333 ; 
-   // non nullable and imutable   with explicit type
-   var userLong : double = 12.333 ; 
-   //  non nullable and mutable
-    var mutable userAngle : double = 12.333 ; 
+async fn run() {
+    // One task after the other
+    val age = await fetchAge("kamau");
+    println("age: ${age}");
+
+    // Two tasks at the same time: both are started before either is awaited
+    val ageTask = fetchAge("ada");
+    val cityTask = fetchCity("ada");
+    println("city: ${await cityTask}, age: ${await ageTask}");
+
+    // Any number of tasks, results in the order given
+    val ages = await async.all([fetchAge("al"), fetchAge("bea"), fetchAge("carl")]);
+    println("ages: ${ages}");
+
+    // Whichever finishes first
+    val first = await async.race([fetchCity("slow"), fetchAge("x")]);
+    println("first: ${first}");
+
+    // Give up on a task that takes too long
+    try {
+        await async.timeout(fetchAge("patience"), 5);
+    } catch (e) {
+        println("gave up: ${e.message}");
+    }
+
+    // Work on a result when it arrives, without waiting here
+    val shout = fetchCity("then").then((city) => city.toUpper());
+    println("shout: ${await shout}");
+}
+
+fn main() {
+    run();
+    println("done");
 }

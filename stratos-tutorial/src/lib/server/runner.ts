@@ -28,7 +28,9 @@ const CLEAN_ENV = {
 	PATH: '/usr/local/bin:/usr/bin:/bin',
 	HOME: '/tmp',
 	LANG: 'C.UTF-8',
-	STRATOS_STD: process.env.STRATOS_STD ?? join(REPO_ROOT, 'std')
+	STRATOS_STD: process.env.STRATOS_STD ?? join(REPO_ROOT, 'std'),
+	// Visitors' code may not start other programs: os.exec, os.system, os.spawn refuse.
+	STRATOS_NO_EXEC: '1'
 };
 
 const MEMORY_LIMIT_BYTES = Number(process.env.TUTORIAL_MEMORY_LIMIT_MB ?? 1024) * 1024 * 1024;

@@ -8,6 +8,16 @@
 #include <sstream>
 #include <filesystem>
 #include <chrono>
+#include <optional>
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -95,9 +105,11 @@ void printHelp() {
     std::string version = getVersion();
     std::cout << "Stratos Interpreter v" << version << "\n\n";
     std::cout << "Usage:\n";
-    std::cout << "  stratos <file.st>              Compile a single file to binary (output in build/)\n";
-    std::cout << "  stratos compile <file.st>      Compile a single file to binary (output in build/)\n";
-    std::cout << "  stratos compile <project_dir>  Compile project with stratos.conf (output in build/)\n";
+    std::cout << "  stratos <file.st>              Build an executable from a single file and run it\n";
+    std::cout << "  stratos compile <file.st>      Build an executable from a single file (output in build/)\n";
+    std::cout << "  stratos compile <project_dir>  Build an executable from a project (output in build/)\n";
+    std::cout << "                                 The executable bundles the sources with the interpreter;\n";
+    std::cout << "                                 -o <path> names it, -r runs it\n";
     std::cout << "  stratos generate-ir <file.st>  Generate LLVM IR (.ll) file (output in build/)\n";
     std::cout << "  stratos generate-ir <proj_dir> Generate IR for project (output in build/)\n";
     std::cout << "  stratos run <file.st>          Execute a Stratos program directly\n";
@@ -108,8 +120,8 @@ void printHelp() {
     std::cout << "  stratos check <directory>      Check all .st files in directory\n";
     std::cout << "  stratos fmt <file.st|.stui>     Format a Stratos source file\n";
     std::cout << "  stratos fmt <directory> --write Format all .st/.stui files in directory\n";
-    std::cout << "  stratos build                  Build project (looks for stratos.conf)\n";
-    std::cout << "  stratos build <project_dir>    Build project in specified directory\n";
+    std::cout << "  stratos build                  Build the project's executable (looks for stratos.conf)\n";
+    std::cout << "  stratos build <project_dir>    Build the executable of the project in that directory\n";
     std::cout << "  stratos new <project-name>     Create a new Stratos project\n";
     std::cout << "  stratos get                    Fetch all dependencies from stratos.conf\n";
     std::cout << "  stratos get <url>              Fetch a dependency from URL\n";
@@ -618,6 +630,406 @@ int handleSTUI(int argc, char* argv[]) {
     return 0;
 }
 
+// ============================================================================
+// BUNDLES - stratos build / stratos compile
+// ============================================================================
+//
+// Stratos has no native code generator that can compile real programs (the LLVM IR
+// generator covers a small part of the language; `stratos generate-ir` still exposes
+// it). `stratos build` and `stratos compile` therefore produce a *bundle*: a copy of
+// this executable with the program's sources and the standard library appended. Run,
+// the copy finds the bundle at its own end, unpacks it once into a cache directory and
+// interprets the program. The result is one file that runs without Stratos installed
+// (it needs the same shared libraries as `stratos` itself).
+//
+// Layout of the appended data:
+//   payload:  entry path, then for each file its path and contents
+//   trailer:  16 bytes of magic, 8 bytes payload size (little endian)
+
+static const char kBundleMagic[16] = {'S', 'T', 'R', 'A', 'T', 'O', 'S', 'B', 'U', 'N', 'D', 'L', 'E', '0', '1', '\n'};
+
+static std::string ownExecutablePath() {
+#if defined(__linux__)
+    char buffer[4096];
+    ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+    if (length > 0) return std::string(buffer, static_cast<size_t>(length));
+#elif defined(__APPLE__)
+    char buffer[4096];
+    uint32_t size = sizeof(buffer);
+    if (_NSGetExecutablePath(buffer, &size) == 0) return buffer;
+#elif defined(_WIN32)
+    char buffer[MAX_PATH];
+    DWORD length = GetModuleFileNameA(NULL, buffer, MAX_PATH);
+    if (length > 0) return std::string(buffer, length);
+#endif
+    return "";
+}
+
+static void putU32(std::string& out, uint32_t value) {
+    for (int i = 0; i < 4; ++i) out += static_cast<char>((value >> (8 * i)) & 0xff);
+}
+static void putU64(std::string& out, uint64_t value) {
+    for (int i = 0; i < 8; ++i) out += static_cast<char>((value >> (8 * i)) & 0xff);
+}
+static bool getU32(const std::string& in, size_t& pos, uint32_t& value) {
+    if (pos + 4 > in.size()) return false;
+    value = 0;
+    for (int i = 0; i < 4; ++i) value |= static_cast<uint32_t>(static_cast<unsigned char>(in[pos + i])) << (8 * i);
+    pos += 4;
+    return true;
+}
+static bool getU64(const std::string& in, size_t& pos, uint64_t& value) {
+    if (pos + 8 > in.size()) return false;
+    value = 0;
+    for (int i = 0; i < 8; ++i) value |= static_cast<uint64_t>(static_cast<unsigned char>(in[pos + i])) << (8 * i);
+    pos += 8;
+    return true;
+}
+
+// The size of the executable proper and, if a bundle is appended, its payload.
+static bool readBundle(const std::string& exePath, std::string* payload, uint64_t* plainSize) {
+    std::ifstream exe(exePath, std::ios::binary | std::ios::ate);
+    if (!exe.is_open()) return false;
+    uint64_t total = static_cast<uint64_t>(exe.tellg());
+    if (plainSize) *plainSize = total;
+    if (total < 24) return false;
+    std::string trailer(24, '\0');
+    exe.seekg(static_cast<std::streamoff>(total - 24));
+    exe.read(trailer.data(), 24);
+    if (!exe || trailer.compare(0, 16, std::string(kBundleMagic, 16)) != 0) return false;
+    size_t pos = 16;
+    uint64_t size = 0;
+    getU64(trailer, pos, size);
+    if (size > total - 24) return false;
+    if (plainSize) *plainSize = total - 24 - size;
+    if (payload) {
+        payload->assign(static_cast<size_t>(size), '\0');
+        exe.seekg(static_cast<std::streamoff>(total - 24 - size));
+        exe.read(payload->data(), static_cast<std::streamsize>(size));
+        if (!exe) return false;
+    }
+    return true;
+}
+
+static fs::path bundleCacheRoot() {
+    if (const char* dir = std::getenv("STRATOS_BUNDLE_CACHE"); dir && *dir) return fs::path(dir);
+#ifdef _WIN32
+    if (const char* dir = std::getenv("LOCALAPPDATA"); dir && *dir) return fs::path(dir) / "stratos" / "bundles";
+#else
+    if (const char* dir = std::getenv("XDG_CACHE_HOME"); dir && *dir) return fs::path(dir) / "stratos" / "bundles";
+    if (const char* dir = std::getenv("HOME"); dir && *dir) return fs::path(dir) / ".cache" / "stratos" / "bundles";
+#endif
+    return fs::temp_directory_path() / "stratos-bundles";
+}
+
+int handleRun(int argc, char* argv[]);
+int handleCheck(int argc, char* argv[]);
+std::optional<std::string> resolveEntryPoint(const std::string& inputPath);
+
+// Runs the program appended to this executable. Every command-line argument belongs to
+// the program (os.args()).
+static int runBundle(const std::string& payload, int argc, char* argv[]) {
+    // Unpack once per bundle: the directory is named after the payload's hash
+    uint64_t hash = 1469598103934665603ULL;
+    for (unsigned char c : payload) {
+        hash ^= c;
+        hash *= 1099511628211ULL;
+    }
+    std::ostringstream name;
+    name << std::hex << hash << "-" << payload.size();
+    std::error_code problem;
+    fs::path root = bundleCacheRoot();
+    fs::path home = root / name.str();
+
+    size_t pos = 0;
+    uint32_t entryLength = 0;
+    if (!getU32(payload, pos, entryLength) || pos + entryLength > payload.size()) {
+        std::cerr << "Error: this executable's program bundle is damaged\n";
+        return 1;
+    }
+    std::string entry = payload.substr(pos, entryLength);
+    pos += entryLength;
+
+    if (!fs::exists(home / ".complete")) {
+#ifdef _WIN32
+        unsigned long pid = GetCurrentProcessId();
+#else
+        unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+        fs::path staging = root / (name.str() + ".tmp-" + std::to_string(pid));
+        fs::remove_all(staging, problem);
+        fs::create_directories(staging, problem);
+        if (problem) {
+            std::cerr << "Error: cannot unpack the program into " << staging.string() << ": " << problem.message()
+                      << "\n       (set STRATOS_BUNDLE_CACHE to a writable directory)\n";
+            return 1;
+        }
+        while (pos < payload.size()) {
+            uint32_t pathLength = 0;
+            uint64_t size = 0;
+            if (!getU32(payload, pos, pathLength) || pos + pathLength > payload.size()) break;
+            std::string relative = payload.substr(pos, pathLength);
+            pos += pathLength;
+            if (!getU64(payload, pos, size) || size > payload.size() - pos) {
+                std::cerr << "Error: this executable's program bundle is damaged\n";
+                return 1;
+            }
+            fs::path relativePath(relative);
+            bool safe = !relative.empty() && relativePath.is_relative();
+            for (const auto& part : relativePath) safe = safe && part != "..";
+            if (!safe) {
+                std::cerr << "Error: this executable's program bundle is damaged\n";
+                return 1;
+            }
+            fs::path target = staging / relativePath;
+            fs::create_directories(target.parent_path(), problem);
+            std::ofstream file(target, std::ios::binary | std::ios::trunc);
+            file.write(payload.data() + pos, static_cast<std::streamsize>(size));
+            if (!file) {
+                std::cerr << "Error: cannot write " << target.string() << "\n";
+                return 1;
+            }
+            pos += static_cast<size_t>(size);
+        }
+        std::ofstream(staging / ".complete") << "ok\n";
+        fs::rename(staging, home, problem);
+        if (problem) {
+            // Another start of the same program got there first: use its copy
+            fs::remove_all(staging, problem);
+            if (!fs::exists(home / ".complete")) {
+                std::cerr << "Error: cannot unpack the program into " << home.string() << "\n";
+                return 1;
+            }
+        }
+    }
+
+    std::string stdDir = (home / "std").string();
+#ifdef _WIN32
+    _putenv_s("STRATOS_STD", stdDir.c_str());
+#else
+    setenv("STRATOS_STD", stdDir.c_str(), 1);
+#endif
+    std::vector<std::string> programArgs;
+    for (int i = 1; i < argc; ++i) programArgs.push_back(argv[i]);
+    NativeRegistry::setProgramArgs(programArgs);
+
+    std::vector<std::string> runArgs = {argv[0], "run", (home / entry).string()};
+    std::vector<char*> runArgv;
+    for (auto& arg : runArgs) runArgv.push_back(arg.data());
+    return handleRun(static_cast<int>(runArgv.size()), runArgv.data());
+}
+
+// The std directory that this stratos uses, to copy into a bundle.
+static std::optional<fs::path> findStdDirectory() {
+    std::vector<fs::path> candidates;
+    if (const char* dir = std::getenv("STRATOS_STD"); dir && *dir) candidates.push_back(dir);
+    std::string exe = ownExecutablePath();
+    if (!exe.empty()) {
+        fs::path binDir = fs::path(exe).parent_path();
+        candidates.push_back(binDir.parent_path().parent_path() / "std");
+        candidates.push_back(binDir.parent_path() / "lib" / "stratos" / "std");
+        candidates.push_back(binDir.parent_path() / "share" / "stratos" / "std");
+    }
+    candidates.push_back(fs::current_path() / "std");
+    for (const auto& candidate : candidates) {
+        if (fs::is_regular_file(candidate / "math" / "init.st") || fs::is_regular_file(candidate / "io" / "init.st")) {
+            return candidate;
+        }
+    }
+    return std::nullopt;
+}
+
+// Writes an executable that runs `inputPath` (a project directory or a .st file).
+static int writeBundle(const std::string& inputPath, const std::string& requestedOutput, bool verbose,
+                       std::string* writtenPath) {
+    std::error_code problem;
+    fs::path input = fs::absolute(inputPath).lexically_normal();
+    if (input.filename().empty()) input = input.parent_path(); // "dir/" names dir
+    bool isProject = fs::is_directory(input);
+    if (isProject && !fs::exists(input / "stratos.conf")) {
+        std::cerr << "Error: Directory provided but no stratos.conf found.\n";
+        std::cerr << "Use 'stratos compile <file.st>' for single files or ensure stratos.conf exists for project compilation.\n";
+        return 1;
+    }
+    if (!isProject && !fs::is_regular_file(input)) {
+        std::cerr << "Error: Input path not found: " << inputPath << std::endl;
+        return 1;
+    }
+
+    // What to run, and where the executable goes
+    std::string name;
+    fs::path sourceRoot;
+    std::string entry;
+    fs::path output;
+    if (isProject) {
+        auto configOpt = ProjectConfigParser::parse((input / "stratos.conf").string());
+        if (!configOpt) {
+            std::cerr << "Error: Failed to parse stratos.conf\n";
+            return 1;
+        }
+        name = configOpt->name.empty() ? input.filename().string() : configOpt->name;
+        sourceRoot = input;
+        entry = "app";
+        output = configOpt->output.empty() ? input / "build" / name : input / configOpt->output;
+    } else {
+        name = input.stem().string();
+        sourceRoot = input.parent_path();
+        entry = "app/" + input.filename().string();
+        output = sourceRoot / "build" / name;
+    }
+    if (!requestedOutput.empty()) output = fs::absolute(requestedOutput);
+    output = output.lexically_normal();
+#ifdef _WIN32
+    if (output.extension() != ".exe") output += ".exe";
+#endif
+
+    auto entryFile = resolveEntryPoint(input.string());
+    if (!entryFile) {
+        std::cerr << "Error: No entry point found (set build.entry in stratos.conf, or add src/main.st)\n";
+        return 1;
+    }
+    if (fs::path(*entryFile).extension() == ".stui") {
+        std::cerr << "Error: a .stui entry point is built with: stratos compile " << inputPath << " --target web\n";
+        return 1;
+    }
+
+    // The program must be valid: a bundle of a program that does not check is no use
+    {
+        std::vector<std::string> checkArgs = {"stratos", "check", *entryFile};
+        std::vector<char*> checkArgv;
+        for (auto& arg : checkArgs) checkArgv.push_back(arg.data());
+        std::ostringstream quiet;
+        std::streambuf* saved = std::cout.rdbuf(verbose ? std::cout.rdbuf() : quiet.rdbuf());
+        // Modules of the program are looked up from the project's directory
+        fs::path startedIn = fs::current_path(problem);
+        fs::current_path(sourceRoot, problem);
+        int status = handleCheck(static_cast<int>(checkArgv.size()), checkArgv.data());
+        fs::current_path(startedIn, problem);
+        std::cout.rdbuf(saved);
+        if (status != 0) {
+            std::cerr << "✗ Build failed: " << *entryFile << " does not pass 'stratos check'\n";
+            return 1;
+        }
+    }
+
+    auto stdDir = findStdDirectory();
+    if (!stdDir) {
+        std::cerr << "Error: cannot find the standard library to put in the executable.\n";
+        std::cerr << "       Set STRATOS_STD to the directory that holds math/, io/, strings/, ...\n";
+        return 1;
+    }
+
+    // Collect the files: the whole project (a single file: the .st files beside it)
+    const uint64_t kMaxBytes = 256ULL * 1024 * 1024;
+    const size_t kMaxFiles = 20000;
+    std::vector<std::pair<std::string, fs::path>> files;
+    uint64_t totalBytes = 0;
+    auto skipDirectory = [&](const fs::path& dir) {
+        std::string leaf = dir.filename().string();
+        return leaf == ".git" || leaf == "node_modules" || leaf == "dist" ||
+               (leaf == "build" && dir.parent_path() == sourceRoot) ||
+               fs::equivalent(dir, output.parent_path(), problem);
+    };
+    auto collect = [&](const fs::path& root, const std::string& prefix, bool onlySources) -> bool {
+        for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, problem);
+             it != fs::recursive_directory_iterator(); it.increment(problem)) {
+            if (problem) break;
+            if (it->is_directory(problem)) {
+                if (it->is_symlink(problem) || skipDirectory(it->path())) it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file(problem) || it->is_symlink(problem)) continue;
+            if (onlySources && it->path().extension() != ".st" && it->path().filename() != "stratos.conf") continue;
+            if (fs::equivalent(it->path(), output, problem)) continue;
+            totalBytes += it->file_size(problem);
+            files.emplace_back(prefix + "/" + fs::relative(it->path(), root, problem).generic_string(), it->path());
+            if (totalBytes > kMaxBytes || files.size() > kMaxFiles) return false;
+        }
+        return true;
+    };
+    bool fits = collect(*stdDir, "std", true) && collect(sourceRoot, "app", !isProject);
+    if (!fits) {
+        std::cerr << "Error: " << sourceRoot.string() << " holds too much to bundle (more than "
+                  << kMaxFiles << " files or 256 MB).\n";
+        if (!isProject) std::cerr << "       Put the program in its own directory, or make it a project (stratos new).\n";
+        return 1;
+    }
+    std::sort(files.begin(), files.end());
+
+    std::string payload;
+    putU32(payload, static_cast<uint32_t>(entry.size()));
+    payload += entry;
+    for (const auto& [relative, path] : files) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) {
+            std::cerr << "Error: cannot read " << path.string() << "\n";
+            return 1;
+        }
+        std::stringstream contents;
+        contents << file.rdbuf();
+        std::string data = contents.str();
+        putU32(payload, static_cast<uint32_t>(relative.size()));
+        payload += relative;
+        putU64(payload, data.size());
+        payload += data;
+        if (verbose) std::cout << "  + " << relative << "\n";
+    }
+
+    // This executable (without a bundle of its own), then the payload and the trailer
+    std::string exePath = ownExecutablePath();
+    uint64_t plainSize = 0;
+    if (exePath.empty()) {
+        std::cerr << "Error: cannot locate the stratos executable to copy\n";
+        return 1;
+    }
+    readBundle(exePath, nullptr, &plainSize);
+    std::ifstream exe(exePath, std::ios::binary);
+    if (!exe.is_open() || plainSize == 0) {
+        std::cerr << "Error: cannot read " << exePath << "\n";
+        return 1;
+    }
+    fs::create_directories(output.parent_path(), problem);
+    fs::path staging = output;
+    staging += ".tmp";
+    {
+        std::ofstream out(staging, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            std::cerr << "Error: cannot write " << staging.string() << "\n";
+            return 1;
+        }
+        std::vector<char> buffer(1 << 16);
+        uint64_t left = plainSize;
+        while (left > 0 && exe) {
+            exe.read(buffer.data(), static_cast<std::streamsize>(std::min<uint64_t>(left, buffer.size())));
+            std::streamsize got = exe.gcount();
+            if (got <= 0) break;
+            out.write(buffer.data(), got);
+            left -= static_cast<uint64_t>(got);
+        }
+        std::string trailer(kBundleMagic, 16);
+        putU64(trailer, payload.size());
+        out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+        out.write(trailer.data(), static_cast<std::streamsize>(trailer.size()));
+        out.flush();
+        if (!out || left != 0) {
+            std::cerr << "Error: cannot write " << staging.string() << "\n";
+            fs::remove(staging, problem);
+            return 1;
+        }
+    }
+    fs::permissions(staging, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                 fs::perms::others_read | fs::perms::others_exec, problem);
+    fs::rename(staging, output, problem);
+    if (problem) {
+        std::cerr << "Error: cannot write " << output.string() << ": " << problem.message() << "\n";
+        fs::remove(staging, problem);
+        return 1;
+    }
+    if (writtenPath) *writtenPath = output.string();
+    std::cout << "✓ Built " << output.string() << " (" << files.size() << " files bundled with the interpreter)\n";
+    return 0;
+}
+
 int handleCompile(int argc, char* argv[]) {
     // Parse arguments
     std::string inputPath;
@@ -864,287 +1276,20 @@ int handleCompile(int argc, char* argv[]) {
         }
     }
 
-    // Check if input is a directory (project)
-    if (fs::is_directory(inputPath)) {
-        // Check if it's a project (has stratos.conf)
-        fs::path projectPath = fs::path(inputPath);
-        fs::path configPath = projectPath / "stratos.conf";
-        bool isProject = fs::exists(configPath);
-
-        if (!isProject) {
-            std::cerr << "Error: Directory provided but no stratos.conf found.\n";
-            std::cerr << "Use 'stratos compile <file.st>' for single files or ensure stratos.conf exists for project compilation.\n";
-            return 1;
-        }
-
-        // Create build folder in the project directory
-        fs::path buildDir = projectPath / "build";
-        if (!fs::exists(buildDir)) {
-            fs::create_directories(buildDir);
-            if (verbose) std::cout << "Created build directory: " << buildDir << "\n";
-        }
-
-        std::cout << "Compiling project in: " << inputPath << "\n";
-
-        // Parse project config to get entry point or sources
-        auto configOpt = ProjectConfigParser::parse(configPath.string());
-        if (!configOpt) {
-            std::cerr << "Error: Failed to parse stratos.conf\n";
-            return 1;
-        }
-
-        ProjectConfig config = *configOpt;
-        std::string projectRoot = ProjectConfigParser::getProjectRoot(configPath.string());
-
-        // Determine source files
-        std::vector<std::string> sourceFiles;
-        if (!config.sources.empty()) {
-            for (const auto& src : config.sources) {
-                std::string fullPath = projectRoot + "/" + src;
-                if (fs::exists(fullPath)) {
-                    sourceFiles.push_back(fullPath);
-                }
-            }
-        } else if (!config.entry.empty()) {
-            sourceFiles.push_back(projectRoot + "/" + config.entry);
-        } else {
-            std::cerr << "Error: No entry point or source files specified in stratos.conf\n";
-            return 1;
-        }
-
-        // Determine output binary name
-        std::string binaryName = config.name;
-#ifdef _WIN32
-        binaryName += ".exe";
-#endif
-        std::string binaryOutputPath = (buildDir / binaryName).string();
-        if (!outputPath.empty()) {
-            binaryOutputPath = outputPath;
-        }
-
-        // Generate IR for all source files
-        std::string intermediateLL = (buildDir / (config.name + ".ll")).string();
-
-        // Extract memory configuration
-        MemoryModeConfig memConfig;
-        memConfig.gcEnabled = config.memory.gc;
-        memConfig.allowManualMemory = config.memory.allowManual;
-        if (verbose && !memConfig.gcEnabled) {
-            std::cout << "  [Memory]    GC disabled (manual memory management mode)\n";
-        }
-
-        if (verbose) std::cout << "Compiling " << sourceFiles.size() << " file(s)...\n";
-        CompileResult result = compileMultipleFiles(sourceFiles, intermediateLL, verbose, projectRoot, memConfig);
-
-        if (!result.success) {
-            std::cerr << "Compilation failed: " << result.errorMessage << std::endl;
-            return 1;
-        }
-
-        if (verbose) std::cout << "Generated IR: " << intermediateLL << std::endl;
-        if (verbose) std::cout << "Compiling to binary: " << binaryOutputPath << std::endl;
-
-        // Initialize runtime link configuration
-        RuntimeLinkConfig linkConfig;
-
-        if (verbose) {
-            std::cout << "\nCompilation configuration:" << std::endl;
-            std::cout << "  Platform: " << platformToString(linkConfig.getPlatform()) << std::endl;
-            std::cout << "  Optimization: " << optLevelToString(optLevel) << std::endl;
-            std::cout << "  Static linking: " << (linkConfig.isFullStaticSupported() ? "Full" : "Partial") << std::endl;
-            std::cout << "  Runtime library: " << linkConfig.getRuntimeLibraryPath() << std::endl;
-        }
-
-        // Get static linking flags
-        std::string staticFlags = linkConfig.getStaticLinkFlags(optLevel);
-
-        // Build clang command
-        std::stringstream clangCmdStream;
-        clangCmdStream << "clang \"" << intermediateLL << "\" ";
-        clangCmdStream << staticFlags;
-        clangCmdStream << "-o \"" << binaryOutputPath << "\"";
-        std::string clangCmd = clangCmdStream.str();
-
-        if (verbose) {
-            std::cout << "\nExecuting clang command:" << std::endl;
-            std::cout << clangCmd << std::endl;
-        }
-
-        int clangResult = std::system(clangCmd.c_str());
-
-        if (clangResult != 0) {
-            std::cerr << "\nError: Clang compilation failed." << std::endl;
-            std::cerr << "Ensure 'clang' is in your PATH and static libraries are available." << std::endl;
-
-            if (!linkConfig.isFullStaticSupported()) {
-                std::cerr << "\nNote: Your platform (" << platformToString(linkConfig.getPlatform())
-                          << ") has limited static linking support." << std::endl;
-                std::cerr << "The binary may still have some dynamic system dependencies." << std::endl;
-            }
-
-            std::cerr << "\nTroubleshooting:" << std::endl;
-            std::cerr << "  1. Verify runtime library exists: " << linkConfig.getRuntimeLibraryPath() << std::endl;
-            std::cerr << "  2. On Linux, install static libraries: sudo apt install libssl-dev" << std::endl;
-            std::cerr << "  3. Run with -v flag for detailed output" << std::endl;
-
-            return 1;
-        }
-
-        // Verify the binary
-        if (verbose) {
-            std::cout << "\n=== Binary Information ===" << std::endl;
-
-            // Show file type
-            std::string fileCmd = "file \"" + binaryOutputPath + "\"";
-            std::system(fileCmd.c_str());
-
-            // Show size
-            std::cout << "\nBinary size: ";
-            std::string sizeCmd = "ls -lh \"" + binaryOutputPath + "\" | awk '{print $5}'";
-            std::system(sizeCmd.c_str());
-
-            // Show dependencies (Linux only)
-            if (linkConfig.getPlatform() == Platform::Linux) {
-                std::cout << "\nDependency check:" << std::endl;
-                std::string lddCmd = "ldd \"" + binaryOutputPath + "\" 2>&1";
-                std::system(lddCmd.c_str());
-            }
-        }
-
-        std::cout << "✓ Successfully compiled project to " << binaryOutputPath << std::endl;
-
-        if (runBinary) {
-            if (verbose) std::cout << "Executing binary: " << binaryOutputPath << std::endl;
-            std::string runCmd = "\"" + binaryOutputPath + "\"";
-            int runResult = std::system(runCmd.c_str());
-            return runResult;
-        }
-
-        return 0;
-
-    } else if (fs::is_regular_file(inputPath)) {
-        // Single file compilation
-        // Create build folder in the same directory as the file
-        fs::path filePath = fs::path(inputPath);
-        fs::path fileDir = filePath.parent_path();
-        if (fileDir.empty()) fileDir = fs::current_path();
-
-        fs::path buildDir = fileDir / "build";
-        if (!fs::exists(buildDir)) {
-            fs::create_directories(buildDir);
-            if (verbose) std::cout << "Created build directory: " << buildDir << "\n";
-        }
-
-        // Default output path handling
-        std::string binaryOutputPath = outputPath;
-        if (binaryOutputPath.empty()) {
-            std::string filename = filePath.stem().string();
-            binaryOutputPath = (buildDir / filename).string();
-#ifdef _WIN32
-            binaryOutputPath += ".exe";
-#endif
-        }
-
-        // Generate intermediate .ll file
-        fs::path intermediateLL = buildDir / (filePath.stem().string() + ".ll");
-
-        if (verbose) std::cout << "Compiling IR..." << std::endl;
-
-        CompileResult result = compileFile(inputPath, intermediateLL.string(), verbose);
-
-        if (!result.success) {
-            std::cerr << "Compilation failed: " << result.errorMessage << std::endl;
-            return 1;
-        }
-
-        if (verbose) std::cout << "Generated IR: " << result.outputFilePath << std::endl;
-        if (verbose) std::cout << "Compiling to binary: " << binaryOutputPath << std::endl;
-
-        // Initialize runtime link configuration
-        RuntimeLinkConfig linkConfig;
-
-        if (verbose) {
-            std::cout << "\nCompilation configuration:" << std::endl;
-            std::cout << "  Platform: " << platformToString(linkConfig.getPlatform()) << std::endl;
-            std::cout << "  Optimization: " << optLevelToString(optLevel) << std::endl;
-            std::cout << "  Static linking: " << (linkConfig.isFullStaticSupported() ? "Full" : "Partial") << std::endl;
-            std::cout << "  Runtime library: " << linkConfig.getRuntimeLibraryPath() << std::endl;
-        }
-
-        // Get static linking flags
-        std::string staticFlags = linkConfig.getStaticLinkFlags(optLevel);
-
-        // Build clang command
-        std::stringstream clangCmdStream;
-        clangCmdStream << "clang \"" << result.outputFilePath << "\" ";
-        clangCmdStream << staticFlags;
-        clangCmdStream << "-o \"" + binaryOutputPath << "\"";
-        std::string clangCmd = clangCmdStream.str();
-
-        if (verbose) {
-            std::cout << "\nExecuting clang command:" << std::endl;
-            std::cout << clangCmd << std::endl;
-        }
-
-        int clangResult = std::system(clangCmd.c_str());
-
-        if (clangResult != 0) {
-            std::cerr << "\nError: Clang compilation failed." << std::endl;
-            std::cerr << "Ensure 'clang' is in your PATH and static libraries are available." << std::endl;
-
-            if (!linkConfig.isFullStaticSupported()) {
-                std::cerr << "\nNote: Your platform (" << platformToString(linkConfig.getPlatform())
-                          << ") has limited static linking support." << std::endl;
-                std::cerr << "The binary may still have some dynamic system dependencies." << std::endl;
-            }
-
-            std::cerr << "\nTroubleshooting:" << std::endl;
-            std::cerr << "  1. Verify runtime library exists: " << linkConfig.getRuntimeLibraryPath() << std::endl;
-            std::cerr << "  2. On Linux, install static libraries: sudo apt install libssl-dev" << std::endl;
-            std::cerr << "  3. Run with -v flag for detailed output" << std::endl;
-
-            return 1;
-        }
-
-        // Verify the binary
-        if (verbose) {
-            std::cout << "\n=== Binary Information ===" << std::endl;
-
-            // Show file type
-            std::string fileCmd = "file \"" + binaryOutputPath + "\"";
-            std::system(fileCmd.c_str());
-
-            // Show size
-            std::cout << "\nBinary size: ";
-            std::string sizeCmd = "ls -lh \"" + binaryOutputPath + "\" | awk '{print $5}'";
-            std::system(sizeCmd.c_str());
-
-            // Show dependencies (Linux only)
-            if (linkConfig.getPlatform() == Platform::Linux) {
-                std::cout << "\nDependency check:" << std::endl;
-                std::string lddCmd = "ldd \"" + binaryOutputPath + "\" 2>&1";
-                std::system(lddCmd.c_str());
-            }
-        }
-
-        if (!verbose && !runBinary) {
-             std::cout << "Successfully compiled " << inputPath << " to " << binaryOutputPath << std::endl;
-        }
-
-        if (runBinary) {
-            if (verbose) std::cout << "Executing binary: " << binaryOutputPath << std::endl;
-            // On Windows, we might need to quote the command if it has spaces
-            std::string runCmd = "\"" + binaryOutputPath + "\"";
-            int runResult = std::system(runCmd.c_str());
-            return runResult;
-        }
-
-        return 0;
-
-    } else {
-        std::cerr << "Error: Input path not found: " << inputPath << std::endl;
-        return 1;
+    // Native target: an executable that carries the program and the interpreter
+    // (see BUNDLES above; optimisation flags have nothing to act on and are accepted
+    // for compatibility)
+    (void)optLevel;
+    std::string builtPath;
+    int status = writeBundle(inputPath, outputPath, verbose, &builtPath);
+    if (status != 0) return status;
+    if (runBinary) {
+        if (verbose) std::cout << "Executing: " << builtPath << std::endl;
+        std::cout.flush();
+        std::string runCmd = "\"" + builtPath + "\"";
+        return std::system(runCmd.c_str()) == 0 ? 0 : 1;
     }
+    return 0;
 }
 
 // ============================================================================
@@ -1279,9 +1424,15 @@ int handleRun(int argc, char* argv[]) {
         }
     }
 
-    // Parse remaining options
+    // Parse remaining options; everything after `--` belongs to the program (os.args())
     for (int i = argIdx; i < argc; i++) {
         std::string arg = argv[i];
+        if (arg == "--") {
+            std::vector<std::string> programArgs;
+            for (int k = i + 1; k < argc; k++) programArgs.push_back(argv[k]);
+            NativeRegistry::setProgramArgs(programArgs);
+            break;
+        }
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
         } else if (arg == "--devtools") {
@@ -1903,38 +2054,9 @@ int handleBuild(int argc, char* argv[]) {
         return 1;
     }
 
-    // Determine output path
-    std::string outputPath;
-    if (!config.output.empty()) {
-        outputPath = projectRoot + "/" + config.output + ".ll";
-    } else {
-        outputPath = projectRoot + "/build/" + config.name + ".ll";
-    }
-
-    // Ensure output directory exists
-    fs::path outPath(outputPath);
-    fs::create_directories(outPath.parent_path());
-
-    // Extract memory configuration
-    MemoryModeConfig memConfig;
-    memConfig.gcEnabled = config.memory.gc;
-    memConfig.allowManualMemory = config.memory.allowManual;
-    if (verbose && !memConfig.gcEnabled) {
-        std::cout << "Memory mode: GC disabled (manual memory management)\n";
-    }
-
-    // Compile
-    std::cout << "Compiling " << sourceFiles.size() << " file(s)...\n";
-    CompileResult result = compileMultipleFiles(sourceFiles, outputPath, verbose, projectRoot, memConfig);
-
-    if (result.success) {
-        std::cout << "✓ Build successful in " << result.compilationTime << "ms\n";
-        std::cout << "Output: " << outputPath << "\n";
-        return 0;
-    } else {
-        std::cerr << "✗ Build failed: " << result.errorMessage << std::endl;
-        return 1;
-    }
+    // An executable that carries the program and the interpreter (see BUNDLES above).
+    // The output path is build.output from stratos.conf, or build/<name>.
+    return writeBundle(projectDir, "", verbose, nullptr);
 }
 
 // ============================================================================
@@ -2343,8 +2465,10 @@ int handleFmt(int argc, char* argv[]) {
                     }
                 }
 
+                // The formatter lays out the source text itself (see Formatter.h); the parse
+                // above only establishes that the file is valid Stratos.
                 Formatter formatter;
-                formattedCode = formatter.format(statements);
+                formattedCode = formatter.format(source);
 
                 // Safety net: formatting may only change whitespace. If the formatted text
                 // does not lex to the same token sequence as the source, the formatter has
@@ -2648,6 +2772,13 @@ int main(int argc, char* argv[]) {
 
     // Initialize runtime systems
     NativeRegistry::getInstance().initializeStdlib();
+
+    // An executable made by `stratos build` carries its program: run it
+    {
+        std::string self = ownExecutablePath();
+        std::string payload;
+        if (!self.empty() && readBundle(self, &payload, nullptr)) return runBundle(payload, argc, argv);
+    }
 
     if (argc < 2) {
         std::cerr << "Error: No input file or command specified.\n\n";

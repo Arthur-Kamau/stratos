@@ -254,6 +254,58 @@ void Lexer::string() {
                 case '"': value += '"'; break;
                 case '0': value += '\0'; break;
                 case '$': value += '$'; break; // Escape $ to prevent interpolation
+                case '\'': value += '\''; break;
+                case 'e': value += '\x1b'; break;
+                case 'b': value += '\b'; break;
+                case 'f': value += '\f'; break;
+                case 'x': {
+                    // \xHH: one byte
+                    int code = 0, digits = 0;
+                    while (digits < 2 && std::isxdigit(static_cast<unsigned char>(peek()))) {
+                        char digit = advance();
+                        code = code * 16 + (std::isdigit(static_cast<unsigned char>(digit)) ? digit - '0'
+                                            : std::tolower(static_cast<unsigned char>(digit)) - 'a' + 10);
+                        ++digits;
+                    }
+                    if (digits == 0) {
+                        std::cerr << "Invalid \\x escape in string literal at line " << line << std::endl;
+                    } else {
+                        value += static_cast<char>(code);
+                    }
+                    break;
+                }
+                case 'u': {
+                    // \uXXXX or \u{X...}: a code point, stored as UTF-8
+                    unsigned long code = 0;
+                    int digits = 0;
+                    bool braced = peek() == '{';
+                    if (braced) advance();
+                    while (digits < (braced ? 6 : 4) && std::isxdigit(static_cast<unsigned char>(peek()))) {
+                        char digit = advance();
+                        code = code * 16 + (std::isdigit(static_cast<unsigned char>(digit)) ? digit - '0'
+                                            : std::tolower(static_cast<unsigned char>(digit)) - 'a' + 10);
+                        ++digits;
+                    }
+                    if (braced && peek() == '}') advance();
+                    if (digits == 0 || code > 0x10FFFF) {
+                        std::cerr << "Invalid \\u escape in string literal at line " << line << std::endl;
+                    } else if (code < 0x80) {
+                        value += static_cast<char>(code);
+                    } else if (code < 0x800) {
+                        value += static_cast<char>(0xC0 | (code >> 6));
+                        value += static_cast<char>(0x80 | (code & 0x3F));
+                    } else if (code < 0x10000) {
+                        value += static_cast<char>(0xE0 | (code >> 12));
+                        value += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                        value += static_cast<char>(0x80 | (code & 0x3F));
+                    } else {
+                        value += static_cast<char>(0xF0 | (code >> 18));
+                        value += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+                        value += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                        value += static_cast<char>(0x80 | (code & 0x3F));
+                    }
+                    break;
+                }
                 default:
                     std::cerr << "Invalid escape sequence in string literal at line " << line << std::endl;
                     value += escaped; // Include the character anyway

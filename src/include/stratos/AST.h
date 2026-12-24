@@ -208,6 +208,7 @@ public:
 class MapLiteralExpr : public Expr {
 public:
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> entries;
+    bool intKeys = false; // Every key was written as an integer: {1: "one"}
 
     MapLiteralExpr(std::vector<std::pair<std::string, std::unique_ptr<Expr>>> entries)
         : entries(std::move(entries)) {}
@@ -369,6 +370,7 @@ public:
     std::unique_ptr<DocComment> documentation;
     bool isStruct = false;    // declared with `struct`
     bool isInterface = false; // declared with `interface`
+    std::vector<Token> interfaces; // Further parents in `class C : Base, P, Q` (after `superclass`)
 
     ClassDecl(Token name, std::unique_ptr<VariableExpr> superclass, std::vector<std::unique_ptr<Stmt>> methods)
         : name(name), superclass(std::move(superclass)), methods(std::move(methods)), documentation(nullptr) {}

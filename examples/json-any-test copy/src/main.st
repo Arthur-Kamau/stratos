@@ -48,7 +48,7 @@ fn main() {
     
     // Unmarshal using 'user' instance as a prototype/template
     // Unmarshal using 'user' instance as a prototype/template
-    val newUser = json.unmarshal(inputJson, user).expect("Failed to parse JSON") as User;
+    val newUser = json.jsonUnmarshal(inputJson, user) as User;
     
     log.info("Restored User Name: " + newUser.name);
     log.info("Restored User City: " + newUser.address.city);
