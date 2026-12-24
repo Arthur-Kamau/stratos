@@ -1,0 +1,1 @@
+Method 'area' of class 'Square' does not match interface 'Shape': it is declared as fn area(scale: float) float

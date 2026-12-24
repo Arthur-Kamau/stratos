@@ -89,14 +89,25 @@ fn goWithArgs(action: Function, args: Array<any>) void;
 fn newChannel<T>(capacity: int) Channel<T>;
 fn newBufferedChannel<T>(capacity: int) Channel<T>;
 
-// Select statement (for channel operations)
+// select(cases) waits until one of the cases can go ahead, runs its handler and
+// returns its index. A receive case is ready when its channel holds a value (the
+// handler takes it with receive()) or is closed; a send case sends its value.
+// Build the cases with recvCase and sendCase.
 fn select(cases: Array<SelectCase>) int;
 
 class SelectCase {
-    var channel: Channel<any>;
-    var send: bool;
-    var value: Optional<any>;
-    var handler: Function;
+    pub var channel: Channel<any>;
+    pub var send: bool;
+    pub var value: Optional<any>;
+    pub var handler: Function;
+}
+
+fn recvCase(channel: any, handler: Function) SelectCase {
+    return SelectCase { channel: channel, send: false, value: None, handler: handler };
+}
+
+fn sendCase(channel: any, value: any, handler: Function) SelectCase {
+    return SelectCase { channel: channel, send: true, value: Some(value), handler: handler };
 }
 
 // Mutex creation
@@ -111,13 +122,17 @@ fn newSemaphore(capacity: int) Semaphore;
 // Thread info
 fn getThreadId() int;
 fn getThreadCount() int;
-fn setMaxThreads(count: int) void;
 
-// Atomic operations
-fn atomicAdd(ptr: int*, value: int) int;
-fn atomicCompareAndSwap(ptr: int*, old: int, new: int) bool;
-fn atomicLoad(ptr: int*) int;
-fn atomicStore(ptr: int*, value: int) void;
+// An integer that goroutines can change without a mutex: each method is one step
+// that no other goroutine can come between.
+class AtomicInt {
+    pub fn load() int;
+    pub fn store(value: int) void;
+    pub fn add(delta: int) int;                          // the new value
+    pub fn compareAndSwap(expected: int, value: int) bool;
+}
+
+fn newAtomicInt(initial: int) AtomicInt;
 
 // ============================================================================
 // Pure Stratos implementations
@@ -134,9 +149,12 @@ fn spawn<T>(task: Function<Result<T, Error>>) Future<T> {
 
     go(() => {
         val taskResult = task();
-        future.result = Some(taskResult);
-        future.done = true;
-        future.channel.send(taskResult);
+        // A cancelled future keeps the "cancelled" error it was given
+        if !future.done {
+            future.result = Some(taskResult);
+            future.done = true;
+            future.channel.send(taskResult);
+        }
     });
 
     return future;
@@ -301,42 +319,14 @@ fn newRateLimiter(requestsPerSecond: int) RateLimiter {
 
 // Timeout wrapper - task should return Result<T, Error>
 fn withTimeout<T>(task: Function<Result<T, Error>>, timeout: Duration) Result<T, Error> {
-    val done = newChannel<Result<T, Error>>(1);
-    var timedOut = false;
-
-    go(() => {
-        val taskResult = task();
-        if !timedOut {
-            done.send(taskResult);
-        }
-    });
-
-    val timer = time.newTimer(timeout);
-
-    // Wait for either completion or timeout
-    val selectResult = select([
-        SelectCase {
-            channel: done,
-            send: false,
-            handler: () => {
-                val received = done.receive();
-                if received.isSome() {
-                    return received.unwrap();
-                }
-                return Result.err("Channel closed unexpectedly");
-            }
-        },
-        SelectCase {
-            channel: timer.channel,
-            send: false,
-            handler: () => {
-                timedOut = true;
-                return Result.err("Timeout exceeded");
-            }
-        }
-    ]);
-
-    return selectResult;
+    val future = spawn(task);
+    val outcome = future.getWithTimeout(timeout);
+    if !future.isDone() {
+        // The task goes on in the background; its result is dropped
+        future.cancel();
+        return Err("Timeout exceeded");
+    }
+    return outcome;
 }
 
 // Retry with concurrent attempts

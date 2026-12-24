@@ -1,0 +1,14 @@
+negative to u64: Error { message: "Value -1 does not fit in u64 (0..18446744073709551615), the declared type of 'x'" }
+u64 to i64: Error { message: "Value 18446744073709551615 does not fit in i64 (-9223372036854775808..9223372036854775807), the declared type of 'x'" }
+big to int: Error { message: "Value 9223372036854775808 does not fit in int (-2147483648..2147483647), the declared type of 'x'" }
+in range: accepted
+cast -1 to u64: Error { message: "Value -1 does not fit in u64 (0..18446744073709551615)" }
+cast 300 to u8: Error { message: "Value 300 does not fit in u8 (0..255)" }
+255
+cast 255 to u8: accepted
+cast big to i64: Error { message: "Value 9223372036854775808 does not fit in i64 (-9223372036854775808..9223372036854775807)" }
+18000000000000000000
+cast double to u64: accepted
+cast huge double to u64: Error { message: "Value 1e+30 does not fit in u64" }
+None
+Some(7)

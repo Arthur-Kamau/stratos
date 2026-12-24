@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -8,6 +9,12 @@
 #include <memory>
 
 namespace stratos {
+
+// STRATOS_NO_NET=1 turns off everything that opens a socket or resolves a name
+inline bool networkDisabled() {
+    const char* flag = std::getenv("STRATOS_NO_NET");
+    return flag && std::string(flag) == "1";
+}
 
 // Forward declarations
 class Value;

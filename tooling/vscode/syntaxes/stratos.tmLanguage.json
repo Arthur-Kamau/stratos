@@ -30,22 +30,61 @@
 		"strings": {
 			"patterns": [
 				{
+					"begin": "\"\"\"",
+					"end": "\"\"\"",
+					"name": "string.quoted.triple.stratos",
+					"patterns": [
+						{
+							"match": "\\\\(n|r|t|0|\\\\|\"|'|\\$|u\\{[0-9A-Fa-f]+\\})",
+							"name": "constant.character.escape.stratos"
+						},
+						{
+							"begin": "\\$\\{",
+							"end": "\\}",
+							"name": "meta.interpolation.stratos",
+							"patterns": [
+								{ "include": "$self" }
+							]
+						},
+						{
+							"match": "\\$[A-Za-z_][A-Za-z0-9_]*",
+							"name": "variable.other.interpolated.stratos"
+						}
+					]
+				},
+				{
 					"begin": "\"",
 					"end": "\"",
 					"name": "string.quoted.double.stratos",
 					"patterns": [
 						{
-							"match": "\\\\(n|r|t|\\\\|\"|')",
+							"match": "\\\\(n|r|t|0|\\\\|\"|'|\\$|u\\{[0-9A-Fa-f]+\\})",
 							"name": "constant.character.escape.stratos"
+						},
+						{
+							"begin": "\\$\\{",
+							"end": "\\}",
+							"name": "meta.interpolation.stratos",
+							"patterns": [
+								{ "include": "$self" }
+							]
+						},
+						{
+							"match": "\\$[A-Za-z_][A-Za-z0-9_]*",
+							"name": "variable.other.interpolated.stratos"
 						}
 					]
+				},
+				{
+					"match": "'(\\\\.|[^'\\\\])'",
+					"name": "string.quoted.single.char.stratos"
 				}
 			]
 		},
 		"keywords": {
 			"patterns": [
 				{
-					"match": "\\b(if|else|while|for|return|when|break|continue|do|with)\\b",
+					"match": "\\b(if|else|while|for|return|when|break|continue|loop|try|catch|finally|throw|defer|select|case|go|expect|async|await|step|downTo)\\b",
 					"name": "keyword.control.flow.stratos"
 				},
 				{
@@ -101,7 +140,7 @@
 					"name": "constant.language.boolean.stratos"
 				},
 				{
-					"match": "\\b(None|Some|null)\\b",
+					"match": "\\b(None|Some|Ok|Err|null|nil)\\b",
 					"name": "constant.language.null.stratos"
 				},
 				{
@@ -113,23 +152,23 @@
 					"name": "variable.language.super.stratos"
 				},
 				{
-					"match": "\\b(0[xX][0-9A-Fa-f]+|0[bB][01]+|[0-9]+)\\b",
-					"name": "constant.numeric.integer.stratos"
+					"match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b",
+					"name": "constant.numeric.float.stratos"
 				},
 				{
-					"match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b",
-					"name": "constant.numeric.float.stratos"
+					"match": "\\b(0[xX][0-9A-Fa-f_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)\\b",
+					"name": "constant.numeric.integer.stratos"
 				}
 			]
 		},
 		"types": {
 			"patterns": [
 				{
-					"match": "\\b(int|bit|byte|char)\\b",
+					"match": "\\b(int|bit|byte|char|i8|i16|i32|i64|u8|u16|u32|u64|usize|isize)\\b",
 					"name": "storage.type.numeric.stratos"
 				},
 				{
-					"match": "\\b(double|float)\\b",
+					"match": "\\b(double|float|f32|f64)\\b",
 					"name": "storage.type.numeric.stratos"
 				},
 				{
@@ -141,11 +180,11 @@
 					"name": "storage.type.boolean.stratos"
 				},
 				{
-					"match": "\\b(void|unit)\\b",
+					"match": "\\b(void|unit|any)\\b",
 					"name": "storage.type.void.stratos"
 				},
 				{
-					"match": "\\b(Optional|list|set|array|tuple|map)\\b",
+					"match": "\\b(Optional|Result|list|set|array|tuple|map)\\b",
 					"name": "storage.type.collection.stratos"
 				},
 				{
@@ -169,6 +208,14 @@
 		"operators": {
 			"patterns": [
 				{
+					"match": "(=>|->|<-)",
+					"name": "keyword.operator.arrow.stratos"
+				},
+				{
+					"match": "(\\.\\.=|\\.\\.\\.|\\.\\.)",
+					"name": "keyword.operator.range.stratos"
+				},
+				{
 					"match": "(\\|>)",
 					"name": "keyword.operator.pipe.stratos"
 				},
@@ -189,7 +236,7 @@
 					"name": "keyword.operator.logical.stratos"
 				},
 				{
-					"match": "(=|\\+=|-=|\\*=|/=)",
+					"match": "(\\+=|-=|\\*=|/=|%=|=)",
 					"name": "keyword.operator.assignment.stratos"
 				},
 				{

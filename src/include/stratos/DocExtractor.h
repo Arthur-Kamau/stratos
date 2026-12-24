@@ -64,6 +64,12 @@ public:
     void visit(SelectStmt& stmt) override {}
     void visit(TryStmt& stmt) override {}
     void visit(ExpectExpr& expr) override {}
+    void visit(IfExpr&) override {}
+    void visit(ThrowExpr&) override {}
+    void visit(ElvisExpr&) override {}
+    void visit(SafeNavExpr&) override {}
+    void visit(SteppedRangeExpr&) override {}
+    void visit(GoStmt&) override {}
 
 private:
     std::string sourceFile_;

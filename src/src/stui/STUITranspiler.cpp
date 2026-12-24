@@ -746,7 +746,7 @@ std::unique_ptr<Expr> STUITranspiler::transpileWidget(const WidgetNode& widget,
                 if (i > 0) lambdaSource += ", ";
                 lambdaSource += lam->params[i].lexeme;
             }
-            lambdaSource += ") {\n" + body + "\n}";
+            lambdaSource += ") {\n" + body + "\n};";
 
             // Parse the lambda using Stratos lexer/parser
             try {
@@ -804,9 +804,14 @@ std::unique_ptr<Expr> STUITranspiler::transpileWidget(const WidgetNode& widget,
                 searchPos = eb + 1;
             }
 
-            // For each referenced state, generate a bindText call
-            // bindText(stateName.id, widgetId, fn() string { return "interpolated string"; })
+            // A text that shows state is kept up to date with one call:
+            // bindText(widgetId, fn() string { return "interpolated string"; })
+            // The function reads every state it shows, so it runs again when one changes.
+            bool bound = false;
             for (const auto& stateName : referencedStates) {
+                if (bound) break;
+                bound = true;
+                (void)stateName;
                 // Build the format lambda that reconstructs the interpolated string
                 // The lambda body: return "Count: " + toString(count.get())
                 // We'll use an interpolated string with .get() calls
@@ -834,7 +839,7 @@ std::unique_ptr<Expr> STUITranspiler::transpileWidget(const WidgetNode& widget,
                     }
                     fmtPos = eb + 1;
                 }
-                fmtLambdaSrc += "\";\n}";
+                fmtLambdaSrc += "\";\n};";
 
                 try {
                     static const std::string stuiBindFile = "<stui-bindtext>";
@@ -848,10 +853,8 @@ std::unique_ptr<Expr> STUITranspiler::transpileWidget(const WidgetNode& widget,
                         if (exprStmt && exprStmt->expression) {
                             auto fmtLambda = std::unique_ptr<Expr>(exprStmt->expression.release());
 
-                            // Generate: bindText(stateName.id, widgetId, fmtLambda)
+                            // Generate: bindText(widgetId, fmtLambda)
                             std::vector<std::unique_ptr<Expr>> bindArgs;
-                            // stateName.id → member access (dotted identifier)
-                            bindArgs.push_back(makeVar(stateName + ".id"));
                             bindArgs.push_back(makeVar(tmpVar));
                             bindArgs.push_back(std::move(fmtLambda));
                             setupStmts.push_back(makeExprStmt(makeCall("bindText", std::move(bindArgs))));

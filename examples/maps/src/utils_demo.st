@@ -2,234 +2,147 @@ package main;
 
 use io;
 
-fn printHeader(title: string) void {
-    println("\n" + "=".repeat(50));
-    println(title);
-    println("=".repeat(50));
-}
+// The map methods beyond literals: called from main() in main.st.
 
 fn printSection(num: int, title: string) void {
     println("\n" + num + ". " + title);
     println("-".repeat(40));
 }
 
-fn main() {
+fn utilsDemo() void {
     printHeader("Map Utility Functions Demo");
 
     // =================================================================
-    // 1. first, last, firstValue, lastValue
+    // 1. set, get, has, first, last
     // =================================================================
-    printSection(1, "first(), last(), firstValue(), lastValue()");
+    printSection(1, "set(), get(), has(), first(), last()");
 
-    val config = maps.create();
-    val config2 = config.set("host", "localhost");
-    val config3 = config2.set("port", "8080");
-    val config4 = config3.set("database", "mydb");
-    val config5 = config4.set("timeout", "30");
+    var config: map<string, string> = {};
+    config.set("host", "localhost");
+    config.set("port", "8080");
+    config["database"] = "mydb";
+    config["timeout"] = "30";
 
-    println("Configuration map with " + config5.size() + " entries");
-    println("  first() key: " + config5.first());
-    println("  firstValue(): " + config5.firstValue());
-    println("  last() key: " + config5.last());
-    println("  lastValue(): " + config5.lastValue());
+    println("Configuration map with " + config.size() + " entries");
+    println("  host: " + config["host"]);
+    println("  get(\"port\"): " + config.get("port"));
+    println("  get(\"missing\"): " + config.get("missing"));
+    println("  get(\"missing\") ?: \"none\": " + (config.get("missing") ?: "none"));
+    println("  has(\"database\"): " + config.has("database"));
 
-    val empty = maps.create();
+    // first() and last() give the entries with the smallest and the largest key
+    val first = config.first().unwrap();
+    val last = config.last().unwrap();
+    println("  first(): " + first.first + " = " + first.second);
+    println("  last(): " + last.first + " = " + last.second);
+
+    val empty: map<string, string> = {};
     println("\nEmpty map:");
-    println("  first(): '" + empty.first() + "' (returns empty)");
-    println("  last(): '" + empty.last() + "' (returns empty)");
+    println("  first(): " + empty.first());
+    println("  isEmpty(): " + empty.isEmpty());
 
     // =================================================================
     // 2. merge
     // =================================================================
     printSection(2, "merge() - Combining Maps");
 
-    val defaults = maps.create();
-    val defaults2 = defaults.set("theme", "light");
-    val defaults3 = defaults2.set("language", "en");
-    val defaults4 = defaults3.set("notifications", "on");
+    val defaults: map<string, string> = {"theme": "light", "language": "en", "notifications": "on"};
+    val userPrefs: map<string, string> = {"theme": "dark", "fontSize": "14"};
 
-    val userPrefs = maps.create();
-    val userPrefs2 = userPrefs.set("theme", "dark");
-    val userPrefs3 = userPrefs2.set("fontSize", "14");
+    println("Default settings: " + defaults.keys().join(", "));
+    println("User preferences: " + userPrefs.keys().join(", "));
 
-    println("Default settings:");
-    println("  Size: " + defaults4.size());
-    println("  Keys: " + defaults4.keys().join(", "));
-
-    println("\nUser preferences:");
-    println("  Size: " + userPrefs3.size());
-    println("  Keys: " + userPrefs3.keys().join(", "));
-
-    val merged = defaults4.merge(userPrefs3);
+    // A map is a value: `settings` is a copy, and merge changes only the copy
+    var settings = defaults;
+    settings.merge(userPrefs);
     println("\nMerged settings:");
-    println("  Size: " + merged.size());
-    println("  Keys: " + merged.keys().join(", "));
-    println("  theme (overridden): " + merged["theme"]);
-    println("  language (from defaults): " + merged["language"]);
-    println("  fontSize (from user): " + merged["fontSize"]);
+    println("  Size: " + settings.size());
+    println("  Keys: " + settings.keys().join(", "));
+    println("  theme (overridden): " + settings["theme"]);
+    println("  language (from defaults): " + settings["language"]);
+    println("  fontSize (from user): " + settings["fontSize"]);
+    println("  defaults still has theme: " + defaults["theme"]);
 
     // =================================================================
-    // 3. entries and fromEntries
+    // 3. entries, keys, values
     // =================================================================
-    printSection(3, "entries() and fromEntries()");
+    printSection(3, "entries(), keys(), values()");
 
-    val userData = maps.create();
-    val userData2 = userData.set("username", "alice");
-    val userData3 = userData2.set("email", "alice@example.com");
-    val userData4 = userData3.set("role", "admin");
+    val user: map<string, string> = {"username": "alice", "email": "alice@example.com", "role": "admin"};
 
-    val entriesArray = userData4.entries();
-    println("Map as entries array:");
-    println("  Length: " + entriesArray.length());
-    println("  [0]: " + entriesArray[0]);
-    println("  [1]: " + entriesArray[1]);
-    println("  [2]: " + entriesArray[2]);
-    println("  All: " + entriesArray.join(", "));
-
-    // Save to file and reload
-    io.writeFile("user_data.txt", entriesArray.join("\n"));
-    println("\n✓ Saved entries to file");
-
-    val loadedEntries = io.readFile("user_data.txt").split("\n");
-    val reconstructed = maps.fromEntries(loadedEntries);
-
-    println("✓ Loaded entries from file");
-    println("Reconstructed map:");
-    println("  Size: " + reconstructed.size());
-    println("  username: " + reconstructed["username"]);
-    println("  email: " + reconstructed["email"]);
-
-    io.remove("user_data.txt");
-    println("✓ Cleaned up file");
+    println("Entries, in key order:");
+    for entry in user.entries() {
+        println("  " + entry.first + " -> " + entry.second);
+    }
+    println("Keys: " + user.keys().join(", "));
+    println("Values: " + user.values().join(", "));
 
     // =================================================================
     // 4. containsValue
     // =================================================================
     printSection(4, "containsValue() - Search by Value");
 
-    val inventory = maps.create();
-    val inventory2 = inventory.set("item1", "laptop");
-    val inventory3 = inventory2.set("item2", "mouse");
-    val inventory4 = inventory3.set("item3", "keyboard");
-    val inventory5 = inventory4.set("item4", "laptop");
-
-    println("Inventory: " + inventory5.keys().length() + " items");
-    println("  Values: " + inventory5.values().join(", "));
-
-    println("\nSearching for values:");
-    println("  containsValue('laptop'): " + inventory5.containsValue("laptop"));
-    println("  containsValue('monitor'): " + inventory5.containsValue("monitor"));
-    println("  containsValue('mouse'): " + inventory5.containsValue("mouse"));
+    val inventory: map<string, string> = {"item1": "laptop", "item2": "mouse", "item3": "keyboard"};
+    println("  containsValue(\"mouse\"): " + inventory.containsValue("mouse"));
+    println("  containsValue(\"monitor\"): " + inventory.containsValue("monitor"));
 
     // =================================================================
-    // 5. Practical: Configuration Override System
+    // 5. remove and clear
     // =================================================================
-    printSection(5, "Practical: Configuration Override");
+    printSection(5, "remove() and clear()");
 
-    val systemDefaults = maps.create();
-    val systemDefaults2 = systemDefaults.set("max_connections", "100");
-    val systemDefaults3 = systemDefaults2.set("timeout", "60");
-    val systemDefaults4 = systemDefaults3.set("debug", "false");
-    val systemDefaults5 = systemDefaults4.set("log_level", "info");
-
-    val envConfig = maps.create();
-    val envConfig2 = envConfig.set("debug", "true");
-    val envConfig3 = envConfig2.set("log_level", "debug");
-
-    val userConfig = maps.create();
-    val userConfig2 = userConfig.set("max_connections", "50");
-
-    // Merge in order: defaults -> environment -> user
-    val finalConfig = systemDefaults5.merge(envConfig3).merge(userConfig2);
-
-    println("Final configuration (3-level merge):");
-    println("  max_connections: " + finalConfig["max_connections"] + " (user override)");
-    println("  timeout: " + finalConfig["timeout"] + " (system default)");
-    println("  debug: " + finalConfig["debug"] + " (env override)");
-    println("  log_level: " + finalConfig["log_level"] + " (env override)");
-    println("  Total keys: " + finalConfig.size());
+    var cache: map<string, string> = {"user:123": "Alice", "user:456": "Bob", "user:789": "Charlie"};
+    println("Cache entries: " + cache.size());
+    cache.remove("user:456");
+    println("After remove(\"user:456\"): " + cache.keys().join(", "));
+    println("  has(\"user:456\"): " + cache.has("user:456"));
+    cache.clear();
+    println("After clear(): size " + cache.size() + ", isEmpty " + cache.isEmpty());
 
     // =================================================================
-    // 6. Practical: Key-Value Cache with Metadata
+    // 6. Counting with a map
     // =================================================================
-    printSection(6, "Practical: Cache System");
+    printSection(6, "Practical: Counting Words");
 
-    val cache = maps.create();
-    val cache2 = cache.set("user:123", "Alice");
-    val cache3 = cache2.set("user:456", "Bob");
-    val cache4 = cache3.set("user:789", "Charlie");
-
-    println("Cache status:");
-    println("  Total entries: " + cache4.size());
-    println("  isEmpty: " + cache4.isEmpty());
-    println("  First cached key: " + cache4.first());
-    println("  Last cached key: " + cache4.last());
-
-    println("\nCache lookups:");
-    println("  has('user:123'): " + cache4.has("user:123"));
-    println("  has('user:999'): " + cache4.has("user:999"));
-
-    // Get all user IDs
-    val userIds = cache4.keys();
-    println("\nAll cached user IDs:");
-    println("  " + userIds.join(", "));
-
-    // Clear cache
-    val clearedCache = cache4.clear();
-    println("\nAfter clearing:");
-    println("  Size: " + clearedCache.size());
-    println("  isEmpty: " + clearedCache.isEmpty());
+    var counts: map<string, int> = {};
+    for word in "the quick fox jumps over the lazy dog the end".split(" ") {
+        counts[word] = (counts.get(word) ?: 0) + 1;
+    }
+    for word in counts {
+        if counts[word] > 1 {
+            println("  " + word + ": " + counts[word]);
+        }
+    }
+    println("  distinct words: " + counts.size());
 
     // =================================================================
-    // 7. Practical: Data Export/Import
+    // 7. Saving a map to a file and reading it back
     // =================================================================
-    printSection(7, "Practical: Data Serialization");
+    printSection(7, "Practical: Save and Restore");
 
-    val appState = maps.create();
-    val appState2 = appState.set("window_width", "1920");
-    val appState3 = appState2.set("window_height", "1080");
-    val appState4 = appState3.set("theme", "dark");
-    val appState5 = appState4.set("last_file", "/home/user/document.txt");
+    val state: map<string, string> = {"window_width": "1920", "window_height": "1080", "theme": "dark"};
+    var lines: array<string> = [];
+    for entry in state.entries() {
+        lines.push(entry.first + "=" + entry.second);
+    }
 
-    // Export to entries
-    val exported = appState5.entries();
-    println("Exported state: " + exported.length() + " entries");
-    println("  Format: key:value");
-    println("  Sample: " + exported.first());
+    val dir = io.tempDir("stratos-maps").unwrap();
+    val path = io.join([dir, "app_state.dat"]);
+    io.writeFile(path, lines.join("\n"));
+    println("Saved " + lines.length() + " entries");
 
-    // Save to file
-    val serialized = exported.join("|");
-    io.writeFile("app_state.dat", serialized);
-    println("✓ Saved to app_state.dat");
+    var restored: map<string, string> = {};
+    for line in io.readFile(path).unwrap().split("\n") {
+        val parts = line.split("=");
+        restored[parts[0]] = parts[1];
+    }
+    io.removeDirAll(dir);
 
-    // Load and restore
-    val loaded = io.readFile("app_state.dat");
-    val deserialized = loaded.split("|");
-    val restoredState = maps.fromEntries(deserialized);
+    println("Restored state:");
+    println("  Size: " + restored.size());
+    println("  window_width: " + restored["window_width"]);
+    println("  theme: " + restored["theme"]);
+    println("  same as the original: " + (restored == state));
 
-    println("\nRestored state:");
-    println("  Size: " + restoredState.size());
-    println("  window_width: " + restoredState["window_width"]);
-    println("  theme: " + restoredState["theme"]);
-
-    io.remove("app_state.dat");
-    println("✓ Cleaned up");
-
-    // =================================================================
-    // Summary
-    // =================================================================
-    printHeader("Map Utilities Summary");
-
-    println("\n✓ first() - Get first key");
-    println("✓ last() - Get last key");
-    println("✓ firstValue() - Get first value");
-    println("✓ lastValue() - Get last value");
-    println("✓ merge(other) - Combine two maps");
-    println("✓ entries() - Convert to array of 'key:value'");
-    println("✓ fromEntries(array) - Create map from entries");
-    println("✓ containsValue(value) - Search by value");
-
-    println("\n" + "=".repeat(50));
-    println("All map utility functions work perfectly!");
-    println("=".repeat(50));
+    printHeader("Map Utilities Demo Complete");
 }

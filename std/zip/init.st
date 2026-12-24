@@ -26,6 +26,9 @@ fn listArchive(archivePath: string) Result<Array<string>, Error>;
 fn addToArchive(archivePath: string, filePath: string) Result<void, Error>;
 fn removeFromArchive(archivePath: string, fileName: string) Result<void, Error>;
 
+// Everything in a directory, named relative to it
+fn archiveDirectory(dirPath: string, archivePath: string) Result<void, Error>;
+
 // ============================================================================
 // Pure Stratos implementations
 // ============================================================================
@@ -59,24 +62,7 @@ fn decompressToString(inputPath: string) Result<string, Error> {
 
 // Compress directory to archive
 fn compressDirectory(dirPath: string, archivePath: string) Result<void, Error> {
-    val filesResult = io.readDir(dirPath);
-
-    if !filesResult.ok() {
-        return io.Result<void, Error> {
-            value: null,
-            error: filesResult.err(),
-            isOk: false
-        };
-    }
-
-    var filePaths = Array<string>();
-    for val file in filesResult.unwrap() {
-        if !file.isDirectory {
-            filePaths.add(io.join([dirPath, file.name]));
-        }
-    }
-
-    return createArchive(archivePath, filePaths);
+    return archiveDirectory(dirPath, archivePath);
 }
 
 // Extract archive to directory

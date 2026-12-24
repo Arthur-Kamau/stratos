@@ -132,12 +132,15 @@ std::unique_ptr<Stmt> Parser::declaration() {
 
         bool isPublic = match({TokenType::PUB});
 
-        // `private` states the default (not `pub`) explicitly
+        // `private` states the default (not `pub`) explicitly; on a top-level function,
+        // which other packages may call by default, it keeps the function to its package
+        bool isPrivate = false;
         if (!isPublic && checkWord("private") &&
             (peekTypeAt(1) == TokenType::FN || peekTypeAt(1) == TokenType::VAR || peekTypeAt(1) == TokenType::VAL ||
              peekTypeAt(1) == TokenType::CLASS || peekTypeAt(1) == TokenType::STRUCT ||
              peekTypeAt(1) == TokenType::ENUM || peekTypeAt(1) == TokenType::ASYNC)) {
             advance();
+            isPrivate = true;
         }
 
         if (match({TokenType::VAR, TokenType::VAL})) {
@@ -148,12 +151,12 @@ std::unique_ptr<Stmt> Parser::declaration() {
         if (check(TokenType::ASYNC) && peekTypeAt(1) != TokenType::DOT) {
             advance();
             consume(TokenType::FN, "Expect 'fn' after 'async'.");
-            return fnDeclaration("function", true, true);
+            return fnDeclaration("function", !isPrivate, true);
         }
         // `fn name(...)` declares a function; `fn(...) { ... }` is a function value
         if (check(TokenType::FN) && peekTypeAt(1) != TokenType::LEFT_PAREN) {
             advance();
-            return fnDeclaration("function", true); // Top level functions are public by default (exported)
+            return fnDeclaration("function", !isPrivate); // Top level functions are public by default (exported)
         }
         if (match({TokenType::CLASS, TokenType::INTERFACE})) return classDeclaration();
         if (match({TokenType::STRUCT})) return structDeclaration();
@@ -373,11 +376,24 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
                     peekTypeAt(1) == TokenType::VAL || peekTypeAt(1) == TokenType::CONSTRUCTOR)) {
             advance(); // `private` states the default explicitly
         }
+        // `override fn`: a parent class or interface must have the method (checked later)
+        bool isOverride = false;
+        if (checkWord("override") && (peekTypeAt(1) == TokenType::FN || peekTypeAt(1) == TokenType::ASYNC)) {
+            advance();
+            isOverride = true;
+        }
+        bool isAsync = false;
+        if (check(TokenType::ASYNC) && peekTypeAt(1) == TokenType::FN) {
+            advance();
+            isAsync = true;
+        }
 
         if (match({TokenType::VAR, TokenType::VAL})) {
             methods.push_back(varDeclaration(isPublic));
         } else if (match({TokenType::FN})) {
-             methods.push_back(fnDeclaration("method", isPublic));
+             auto method = fnDeclaration("method", isPublic, isAsync);
+             if (auto* function = dynamic_cast<FunctionDecl*>(method.get())) function->isOverride = isOverride;
+             methods.push_back(std::move(method));
         } else if (match({TokenType::CONSTRUCTOR})) {
             // Parse constructor as a special function named "constructor"
             Token ctorName = previous(); // "constructor" keyword
@@ -418,9 +434,12 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
 
             // Create a FunctionDecl with name "constructor"
             methods.push_back(std::make_unique<FunctionDecl>(ctorName, std::move(parameters), returnType, std::move(body), true));
+        } else if (match({TokenType::SEMICOLON})) {
+            // A stray ';' between members
         } else {
-             // Skip unknown things inside class for now to avoid infinite loops
-             advance();
+            Token found = advance(); // Step over it so the error is reported once
+            throw ParseError("Expect a field (var/val), a method (fn) or a constructor in the body of '" +
+                             name.lexeme + "'. Found: " + found.lexeme, found.line, found.column);
         }
     }
     consume(TokenType::RIGHT_BRACE, "Expect '}' after class body.");
@@ -573,6 +592,7 @@ std::unique_ptr<Stmt> Parser::packageDeclaration() {
 
 std::unique_ptr<Stmt> Parser::useStatement() {
     Token moduleName;
+    std::vector<Token> symbols;
     // Allow 'async' keyword as a module name
     if (check(TokenType::ASYNC)) {
         moduleName = advance();
@@ -590,6 +610,7 @@ std::unique_ptr<Stmt> Parser::useStatement() {
                 do {
                     Token symbol = consumeMemberName("Expect a name in the import list.");
                     importedNames[symbol.lexeme] = module;
+                    symbols.push_back(symbol);
                 } while (match({TokenType::COMMA}));
             }
             consume(TokenType::RIGHT_BRACE, "Expect '}' after the import list.");
@@ -610,7 +631,9 @@ std::unique_ptr<Stmt> Parser::useStatement() {
         advance();
     }
 
-    return std::make_unique<UseStmt>(moduleName);
+    auto use = std::make_unique<UseStmt>(moduleName);
+    use->symbols = std::move(symbols);
+    return use;
 }
 
 // --- Statements ---
@@ -645,20 +668,15 @@ std::unique_ptr<Stmt> Parser::statement() {
     }
     if (checkWord("throw") && peekTypeAt(1) != TokenType::DOT && peekTypeAt(1) != TokenType::EQUAL &&
         peekTypeAt(1) != TokenType::SEMICOLON && peekTypeAt(1) != TokenType::LEFT_PAREN) {
-        // throw <expr>;   (lowered to the __throw intrinsic)
+        // throw <expr>;
         Token keyword = advance();
         std::unique_ptr<Expr> value = expression();
         consume(TokenType::SEMICOLON, "Expect ';' after throw value.");
-        std::vector<std::unique_ptr<Expr>> args;
-        args.push_back(std::move(value));
-        Token callee{TokenType::IDENTIFIER, "__throw", keyword.line, keyword.column, keyword.file};
-        Token paren{TokenType::RIGHT_PAREN, ")", keyword.line, keyword.column, keyword.file};
-        return std::make_unique<ExpressionStmt>(std::make_unique<CallExpr>(
-            std::make_unique<VariableExpr>(callee), paren, std::move(args)));
+        return std::make_unique<ExpressionStmt>(std::make_unique<ThrowExpr>(keyword, std::move(value)));
     }
     if (checkWord("go") && (peekTypeAt(1) == TokenType::FN || peekTypeAt(1) == TokenType::IDENTIFIER ||
                             peekTypeAt(1) == TokenType::THIS)) {
-        // go fn() { ... };   /   go worker(ch);   (lowered to the __go intrinsic)
+        // go fn() { ... };   /   go worker(ch);
         Token keyword = advance();
         std::unique_ptr<Expr> target = expression();
         consume(TokenType::SEMICOLON, "Expect ';' after go statement.");
@@ -671,12 +689,7 @@ std::unique_ptr<Stmt> Parser::statement() {
             thunk->spawnsCall = true;
             target = std::move(thunk);
         }
-        std::vector<std::unique_ptr<Expr>> args;
-        args.push_back(std::move(target));
-        Token callee{TokenType::IDENTIFIER, "__go", keyword.line, keyword.column, keyword.file};
-        Token paren{TokenType::RIGHT_PAREN, ")", keyword.line, keyword.column, keyword.file};
-        return std::make_unique<ExpressionStmt>(std::make_unique<CallExpr>(
-            std::make_unique<VariableExpr>(callee), paren, std::move(args)));
+        return std::make_unique<GoStmt>(keyword, std::move(target));
     }
 
     return expressionStatement();
@@ -779,14 +792,17 @@ std::unique_ptr<Expr> Parser::whenExpression() {
             consume(TokenType::ARROW, "Expect '->' after case conditions.");
         }
 
-        // Parse body: a block, or a single statement terminated by ';'
+        // Parse body: a block, or a single statement. An expression ends with ';', ',',
+        // the end of the line or the closing brace; other statements with ';'
         std::unique_ptr<Stmt> body;
         if (match({TokenType::LEFT_BRACE})) {
             body = block();
             // Tolerate an optional separator after a block body
             if (check(TokenType::COMMA) || check(TokenType::SEMICOLON)) advance();
         } else {
+            whenArmBody = true;
             body = statement();
+            whenArmBody = false;
         }
 
         cases.push_back(WhenCase(std::move(caseConditions), std::move(body), isElse));
@@ -852,6 +868,7 @@ std::unique_ptr<Expr> Parser::parseInterpolatedString(const std::string& templat
                 Lexer exprLexer(exprStr, "<interpolation>");
                 auto exprTokens = exprLexer.scanTokens();
                 Parser exprParser(exprTokens);
+                exprParser.moduleAliases = moduleAliases; // `use strings as text;` holds in here too
                 auto expr = exprParser.parseExpression();
                 if (expr) {
                     parts.push_back(InterpolatedPart(std::move(expr)));
@@ -1065,6 +1082,8 @@ std::unique_ptr<Stmt> Parser::block() {
 }
 
 std::unique_ptr<Stmt> Parser::expressionStatement() {
+    bool armBody = whenArmBody;
+    whenArmBody = false;
     bool startsWithWhen = check(TokenType::WHEN);
     std::unique_ptr<Expr> expr = expression();
     if (startsWithWhen && dynamic_cast<WhenExpr*>(expr.get())) {
@@ -1084,6 +1103,13 @@ std::unique_ptr<Stmt> Parser::expressionStatement() {
         expr = std::make_unique<BinaryExpr>(std::move(expr), op,
                                             std::make_unique<LiteralExpr>("1", TokenType::NUMBER));
     }
+    if (armBody && !check(TokenType::SEMICOLON)) {
+        // The body of a `when` arm also ends at a ',', at the end of its line, or at the
+        // brace that closes the `when`
+        if (match({TokenType::COMMA}) || check(TokenType::RIGHT_BRACE) || peek().line > previous().line) {
+            return std::make_unique<ExpressionStmt>(std::move(expr));
+        }
+    }
     consume(TokenType::SEMICOLON, "Expect ';' after expression.");
     return std::make_unique<ExpressionStmt>(std::move(expr));
 }
@@ -1097,20 +1123,13 @@ std::unique_ptr<Expr> Parser::expression() {
 std::unique_ptr<Expr> Parser::assignment() {
     std::unique_ptr<Expr> expr = range(); 
 
-    // Ternary conditional: cond ? a : b  (lowered to the same intrinsic as `if (c) a else b`)
+    // Ternary conditional: cond ? a : b  (the same node as `if (c) a else b`)
     if (match({TokenType::QUESTION})) {
         Token q = previous();
         std::unique_ptr<Expr> thenExpr = assignment();
         consume(TokenType::COLON, "Expect ':' in conditional expression.");
         std::unique_ptr<Expr> elseExpr = assignment();
-        std::vector<std::unique_ptr<Expr>> args;
-        args.push_back(std::move(expr));
-        args.push_back(std::move(thenExpr));
-        args.push_back(std::move(elseExpr));
-        return std::make_unique<CallExpr>(
-            std::make_unique<VariableExpr>(Token{TokenType::IDENTIFIER, "__if_expr", q.line, q.column, q.file}),
-            Token{TokenType::RIGHT_PAREN, ")", q.line, q.column, q.file},
-            std::move(args));
+        return std::make_unique<IfExpr>(q, std::move(expr), std::move(thenExpr), std::move(elseExpr));
     }
 
     if (match({TokenType::EQUAL, TokenType::PLUS_EQUAL, TokenType::MINUS_EQUAL, TokenType::STAR_EQUAL,
@@ -1139,15 +1158,6 @@ bool Parser::isAssignmentTarget(Expr* expr) {
         return binary->op.type == TokenType::DOT && dynamic_cast<VariableExpr*>(binary->right.get());
     }
     return false;
-}
-
-// Builds a call of a parser intrinsic (`__elvis`, `__safe_nav`, `__range`, ...)
-static std::unique_ptr<Expr> intrinsicCall(const std::string& name, const Token& at,
-                                           std::vector<std::unique_ptr<Expr>> args) {
-    return std::make_unique<CallExpr>(
-        std::make_unique<VariableExpr>(Token{TokenType::IDENTIFIER, name, at.line, at.column, at.file}),
-        Token{TokenType::RIGHT_PAREN, ")", at.line, at.column, at.file},
-        std::move(args));
 }
 
 std::unique_ptr<Expr> Parser::range() {
@@ -1179,17 +1189,9 @@ std::unique_ptr<Expr> Parser::range() {
     if (!descending && !step) {
         return std::make_unique<BinaryExpr>(std::move(expr), op, std::move(right));
     }
-    // Lowered to __range(from, to, inclusive, step, descending)
     if (!step) step = std::make_unique<LiteralExpr>("1", TokenType::NUMBER);
-    std::vector<std::unique_ptr<Expr>> args;
-    args.push_back(std::move(expr));
-    args.push_back(std::move(right));
-    args.push_back(inclusive ? std::make_unique<LiteralExpr>("true", TokenType::TRUE)
-                             : std::make_unique<LiteralExpr>("false", TokenType::FALSE));
-    args.push_back(std::move(step));
-    args.push_back(descending ? std::make_unique<LiteralExpr>("true", TokenType::TRUE)
-                              : std::make_unique<LiteralExpr>("false", TokenType::FALSE));
-    return intrinsicCall("__range", op, std::move(args));
+    return std::make_unique<SteppedRangeExpr>(op, std::move(expr), std::move(right), std::move(step), inclusive,
+                                              descending);
 }
 
 std::unique_ptr<Expr> Parser::pipe() {
@@ -1296,9 +1298,7 @@ std::unique_ptr<Expr> Parser::elvis() {
             jump = std::make_unique<ContinueStmt>(previous());
         } else if (checkWord("throw")) {
             Token keyword = advance();
-            std::vector<std::unique_ptr<Expr>> thrown;
-            thrown.push_back(expression());
-            fallback = intrinsicCall("__throw", keyword, std::move(thrown));
+            fallback = std::make_unique<ThrowExpr>(keyword, expression());
         } else {
             fallback = elvis(); // right-associative
         }
@@ -1307,10 +1307,7 @@ std::unique_ptr<Expr> Parser::elvis() {
             cases.emplace_back(std::vector<std::unique_ptr<Expr>>{}, std::move(jump), true);
             fallback = std::make_unique<WhenExpr>(nullptr, std::move(cases));
         }
-        std::vector<std::unique_ptr<Expr>> args;
-        args.push_back(std::move(expr));
-        args.push_back(std::move(fallback));
-        expr = intrinsicCall("__elvis", op, std::move(args));
+        expr = std::make_unique<ElvisExpr>(op, std::move(expr), std::move(fallback));
     }
     return expr;
 }
@@ -1498,7 +1495,7 @@ std::unique_ptr<Expr> Parser::call() {
             expr = std::make_unique<IndexExpr>(std::move(expr), std::move(index), bracket);
         } else if (match({TokenType::QUESTION_DOT})) {
             // a?.b and a?.m(x): None when a has no value, otherwise the member of the
-            // value (unwrapped if a is Some). Lowered to __safe_nav(a, (it) => it.b).
+            // value (unwrapped if a is Some): the function (it) => it.b applied to it.
             Token op = previous();
             Token name = consumeMemberName("Expect property name after '?.'.");
             Token it{TokenType::IDENTIFIER, "__it", op.line, op.column, op.file};
@@ -1511,11 +1508,9 @@ std::unique_ptr<Expr> Parser::call() {
             std::vector<std::unique_ptr<Stmt>> stmts;
             stmts.push_back(std::make_unique<ReturnStmt>(
                 Token{TokenType::RETURN, "return", op.line, op.column, op.file}, std::move(member)));
-            std::vector<std::unique_ptr<Expr>> args;
-            args.push_back(std::move(expr));
-            args.push_back(std::make_unique<LambdaExpr>(std::vector<Token>{it},
-                                                        std::make_unique<BlockStmt>(std::move(stmts))));
-            expr = intrinsicCall("__safe_nav", op, std::move(args));
+            expr = std::make_unique<SafeNavExpr>(
+                op, std::move(expr),
+                std::make_unique<LambdaExpr>(std::vector<Token>{it}, std::make_unique<BlockStmt>(std::move(stmts))));
         } else if (match({TokenType::DOT})) {
              Token dot = previous();
              Token name = consumeMemberName("Expect property name after '.'.");
@@ -1653,6 +1648,12 @@ std::unique_ptr<Expr> Parser::primary() {
             Token keyword = advance();
             std::unique_ptr<Expr> value = headExpression();
             consume(TokenType::ELSE, "Expect 'else' after expect expression.");
+            // `else (e) { ... }` names the failure: the Err payload, the thrown value, or None
+            Token errorName{TokenType::IDENTIFIER, "", keyword.line, keyword.column, keyword.file};
+            if (match({TokenType::LEFT_PAREN})) {
+                errorName = consume(TokenType::IDENTIFIER, "Expect a name for the failure after 'else ('.");
+                consume(TokenType::RIGHT_PAREN, "Expect ')' after the failure name.");
+            }
             consume(TokenType::LEFT_BRACE, "Expect '{' after 'else' in expect expression.");
             bool saved = noStructInit;
             noStructInit = false;
@@ -1664,7 +1665,9 @@ std::unique_ptr<Expr> Parser::primary() {
                 throw;
             }
             noStructInit = saved;
-            return std::make_unique<ExpectExpr>(keyword, std::move(value), std::move(elseBlock));
+            auto expect = std::make_unique<ExpectExpr>(keyword, std::move(value), std::move(elseBlock));
+            expect->errorName = errorName;
+            return expect;
         }
     }
 
@@ -1816,6 +1819,7 @@ std::unique_ptr<Expr> Parser::primary() {
 
     // Handle If-Expression (Ternary)
     if (match({TokenType::IF})) {
+        Token ifKeyword = previous();
         consume(TokenType::LEFT_PAREN, "Expect '(' after 'if'.");
         std::unique_ptr<Expr> condition = expression();
         consume(TokenType::RIGHT_PAREN, "Expect ')' after condition.");
@@ -1823,19 +1827,7 @@ std::unique_ptr<Expr> Parser::primary() {
         consume(TokenType::ELSE, "Expect 'else' for if-expression.");
         std::unique_ptr<Expr> elseExpr = expression();
         
-        // Map to a specialized TernaryExpr or (mis)use CallExpr/IfStmt?
-        // Ideally we need TernaryExpr in AST.
-        // For now, let's treat it as a Call to a special intrinsic "if_expr(cond, then, else)"
-        // This avoids changing AST structure mid-flight.
-        std::vector<std::unique_ptr<Expr>> args;
-        args.push_back(std::move(condition));
-        args.push_back(std::move(thenExpr));
-        args.push_back(std::move(elseExpr));
-        return std::make_unique<CallExpr>(
-            std::make_unique<VariableExpr>(Token{TokenType::IDENTIFIER, "__if_expr", 0, 0}), 
-            Token{TokenType::RIGHT_PAREN, ")", 0, 0}, 
-            std::move(args)
-        );
+        return std::make_unique<IfExpr>(ifKeyword, std::move(condition), std::move(thenExpr), std::move(elseExpr));
     }
 
     if (match({TokenType::LEFT_PAREN})) {

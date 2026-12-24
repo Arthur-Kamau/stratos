@@ -345,16 +345,6 @@ fn newRestAPI(basePath: string) RestAPI {
     return RestAPI(basePath);
 }
 
-// WebSocket upgrade (simplified)
-class WebSocket {
-    pub var conn: net.Conn;
-    pub var onMessage: Function<string, void>;
-    pub var onClose: Function;
-
-    pub fn send(message: string) void;
-    pub fn close() void;
-}
-
 // Server-Sent Events
 class SSE {
     pub var clients: Array<Response>;

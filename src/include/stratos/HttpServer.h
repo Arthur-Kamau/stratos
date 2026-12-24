@@ -163,7 +163,11 @@ public:
     // Server management
     int createServer(int routerId);
     ServerData* getServer(int serverId);
-    bool startServer(int serverId, int port, Interpreter* interpreter);
+    // Binds and listens; returns the port in use (the system picks one for port 0), or
+    // -1 with `problem` set. An empty address means every interface.
+    int bindServer(int serverId, const std::string& address, int port, std::string& problem);
+    // Serves requests until stopServer
+    void serve(int serverId, Interpreter* interpreter);
     void stopServer(int serverId);
 
     // Handler storage

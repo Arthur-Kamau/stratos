@@ -48,6 +48,9 @@ struct RuntimeValue {
 
     ValueType value;
     std::string type; // "int", "double", "string", "char", "bool", "void", "object", "array<T>"
+    // For a plain enum value (an int, its ordinal): its name, "Color.Red", which is what
+    // it prints as. Copies keep it; a value computed from it is a plain int.
+    const std::string* enumLabel = nullptr;
 
     // Default constructor: void value
     RuntimeValue() : value(std::monostate{}), type("void") {}
@@ -208,8 +211,30 @@ public:
     RuntimeValue callFunction(const std::string& name, const std::vector<RuntimeValue>& args);
 
     // HTTP handler execution (public for HttpServerManager access)
-    void executeHttpHandler(const RuntimeValue& handler, HttpRequestInternal& req, HttpResponseInternal& res);
-    bool executeHttpMiddleware(const RuntimeValue& middleware, HttpRequestInternal& req, HttpResponseInternal& res);
+    void executeHttpChain(const std::vector<RuntimeValue>& middleware, const RuntimeValue* handler,
+                          HttpRequestInternal& req, HttpResponseInternal& res);
+    // Refuses (an error) when STRATOS_NO_NET=1: for anything that opens a socket or
+    // resolves a name
+    void requireNetAllowed(const std::string& function);
+    void checkIntegerRange(const std::string& shown, const RuntimeValue& value, const std::string& type,
+                           const std::string& where);
+    // Enum name ("Color", and "module.Color" for one of a module) -> the names of its values by ordinal
+    std::unordered_map<std::string, std::vector<const std::string*>> enumLabels;
+    RuntimeValue labelEnumResult(const std::string& module, const std::string& function, RuntimeValue value);
+    RuntimeValue nativeCall(const std::string& moduleName, const std::string& functionName,
+                            const std::vector<RuntimeValue>& args);
+    // The elements of an array value of any storage (false if it is not an array)
+    static bool elementsOf(const RuntimeValue& value, std::vector<RuntimeValue>& out) { return arrayElements(value, out); }
+    bool callMoreStdModule(const std::string& module, const std::string& function, const std::vector<RuntimeValue>& args);
+    bool callMoreStdObjectMethod(const std::shared_ptr<ClassInstance>& instance, const std::string& method,
+                                 const std::vector<RuntimeValue>& args);
+    bool resolveIPv4(const std::string& host, int port, void* out, std::string& problem);
+    bool waitForSocket(int fd, bool forWrite, long long timeoutMs);
+    RuntimeValue openSocket(bool tcp, bool server, const std::string& host, int port, const std::string& what);
+    RuntimeValue httpRequest(const std::string& method, const std::string& url, const std::string& body,
+                             const std::unordered_map<std::string, std::any>& headers, long long timeoutMs);
+    // Set by a std method that fills its first argument (Conn.read(buffer))
+    std::optional<RuntimeValue> outArgument;
 
     // Debug engine integration
     void setDebugEngine(DebugEngine* engine);
@@ -252,7 +277,17 @@ public:
     void visit(DestructuringDecl& stmt) override;
     void visit(SelectStmt& stmt) override;
     void visit(TryStmt& stmt) override;
+    // The Stratos functions that were running when the error with this message was raised
+    // on this thread ("  at name (file:line)" lines, innermost first); empty if unknown
+    static std::string errorTraceFor(const std::string& what);
+
     void visit(ExpectExpr& expr) override;
+    void visit(IfExpr& expr) override;
+    void visit(ThrowExpr& expr) override;
+    void visit(ElvisExpr& expr) override;
+    void visit(SafeNavExpr& expr) override;
+    void visit(SteppedRangeExpr& expr) override;
+    void visit(GoStmt& stmt) override;
 
     // Runtime environment (variable storage) - public for Closure access
     struct Environment {
@@ -343,8 +378,10 @@ private:
         // Uses std::optional<std::reference_wrapper<>> for safe non-owning semantics
         std::optional<std::reference_wrapper<std::unique_ptr<std::vector<std::unique_ptr<Stmt>>>>> body;
         bool isAsync = false;
+        const std::string* file = nullptr; // Where it is declared (a token of the AST)
     };
     std::unordered_map<std::string, Function> functions;
+
 
     // Class storage
     struct Class {
@@ -422,6 +459,10 @@ private:
     static RuntimeValue mapKey(const RuntimeValue& map, const std::string& key);
     static RuntimeValue makeResult(bool isOk, const RuntimeValue& payload);
     static bool isNoneValue(const RuntimeValue& value);
+    static bool unwrapPresent(RuntimeValue& subject);
+    bool callsSuperConstructor(FunctionDecl* constructor);
+    std::unordered_map<const FunctionDecl*, bool> superCallingConstructors;
+    static void seeThroughOptional(RuntimeValue& receiver, const std::string& member);
     bool valuesEqual(const RuntimeValue& a, const RuntimeValue& b, int depth = 0);
     bool comparesByContent(const std::string& className);
     bool valueIsType(const RuntimeValue& value, const std::string& typeName);
@@ -539,7 +580,12 @@ private:
         std::string errorText;
         std::vector<RuntimeValue> roots;
         std::weak_ptr<ClassInstance> future;
+        bool counted = false;     // the program waits for it before it exits
+        std::weak_ptr<TaskState> parent; // the task that started it
     };
+    // The loser of a race or a task that ran out of time: the program no longer waits
+    // for it (nor for the tasks it started), and its failure is not reported
+    void abandonTask(const std::shared_ptr<TaskState>& state);
     std::unordered_map<int, std::shared_ptr<TaskState>> tasks;
     std::vector<std::thread::id> finishedTaskThreads;
     int nextTaskId = 1;

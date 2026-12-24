@@ -1,0 +1,23 @@
+{"a": "x", "b": [1, 2]}
+{
+  "empty": [],
+  "list": [
+    1,
+    {
+      "k": true
+    }
+  ],
+  "text": "a \"b\" {c}"
+}
+true
+true
+true
+2
+// kept
+true
+{
+  "n": 1
+}
+
+1
+true

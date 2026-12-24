@@ -6,7 +6,7 @@
 #   pass    must exit 0 within the timeout
 #   fail    known to fail (the note says why); reported as "known". If it starts
 #           passing, the run fails until the line is changed to `pass`.
-#   gui     opens a window; skipped (needs a display)
+#   gui     opens a window; not run (needs a display), but it must pass `stratos check`
 #   server  runs until stopped; skipped
 #   manual  needs setup the suite does not do (network, a compiled library); skipped
 # A project directory that is not listed fails the run, so new examples cannot be
@@ -114,6 +114,15 @@ while IFS= read -r line; do
         gui|server|manual)
             skipped=$((skipped + 1))
             [ "$VERBOSE" = true ] && echo "skip      $name  ($status${note:+: $note})"
+            # A GUI example cannot run here, but it must still pass `stratos check`
+            # (for a .stui file: the checks on the program it is turned into)
+            if [ "$status" = gui ]; then
+                log="$WORK/$(tr '/ ' '__' <<<"$name").check.log"
+                if ! (cd "$WORK/examples/$name" && timeout "$TIMEOUT" "$BIN" check . > "$log" 2>&1 < /dev/null); then
+                    report_problem "CHECK     $name  (skipped as gui, but does not pass 'stratos check')"
+                    grep -m3 -iE 'error|failed' "$log" | cut -c1-200 | sed 's/^/            /'
+                fi
+            fi
             continue ;;
         pass|fail) ;;
         *) report_problem "BADSTATUS $name  (unknown status '$status')"; continue ;;

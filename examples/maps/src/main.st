@@ -35,4 +35,7 @@ fn main() {
     println("\nMaps created successfully!");
     println("Features: literal syntax { key: value }");
     println("=".repeat(50));
+
+    // The map methods: see utils_demo.st
+    utilsDemo();
 }

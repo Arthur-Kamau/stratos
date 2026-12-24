@@ -1,0 +1,1 @@
+'user' may be None (its type is 'User?'): use 'user?.name', or check it first

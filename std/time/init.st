@@ -42,7 +42,7 @@ class Duration {
 }
 
 class Ticker {
-    var channel: Channel<Time>;
+    pub var channel: Channel<Time>;
     var interval: Duration;
 
     pub fn stop() void;

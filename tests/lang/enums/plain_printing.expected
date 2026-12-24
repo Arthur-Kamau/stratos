@@ -1,0 +1,14 @@
+Color.Red
+Color.Green
+Color.Red and Color.Blue
+Color.Custom(1, 2, 3)
+colour Color.Blue
+[Color.Red, Color.Green]
+[Color.Blue]
+joined: Color.Red
+0
+2
+true
+LogLevel.WARN
+true
+true

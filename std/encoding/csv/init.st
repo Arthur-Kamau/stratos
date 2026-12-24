@@ -13,19 +13,19 @@ use io;
 // ============================================================================
 
 class Reader {
-    var delimiter: string;
-    var comment: string;
-    var lazyQuotes: bool;
-    var trimLeadingSpace: bool;
-    var fieldsPerRecord: int;  // -1 for variable
+    pub var delimiter: string;
+    pub var comment: string;
+    pub var lazyQuotes: bool;
+    pub var trimLeadingSpace: bool;
+    pub var fieldsPerRecord: int;  // -1 for variable
 
     pub fn read(input: string) Result<Array<Array<string>>, Error>;
     pub fn readRecord(line: string) Result<Array<string>, Error>;
 }
 
 class Writer {
-    var delimiter: string;
-    var useCRLF: bool;
+    pub var delimiter: string;
+    pub var useCRLF: bool;
 
     pub fn write(records: Array<Array<string>>) string;
     pub fn writeRecord(record: Array<string>) string;

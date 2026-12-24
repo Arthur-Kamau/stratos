@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
+#include <functional>
 
 namespace stratos {
 
@@ -61,6 +62,12 @@ public:
     void visit(SelectStmt& stmt) override;
     void visit(TryStmt& stmt) override;
     void visit(ExpectExpr& expr) override;
+    void visit(IfExpr& expr) override;
+    void visit(ThrowExpr& expr) override;
+    void visit(ElvisExpr& expr) override;
+    void visit(SafeNavExpr& expr) override;
+    void visit(SteppedRangeExpr& expr) override;
+    void visit(GoStmt& stmt) override;
 
 private:
     SymbolTable symbolTable;
@@ -85,6 +92,18 @@ private:
 
     void error(const std::string& message); // Generic (no loc)
     void error(Token token, const std::string& message); // With loc
+    void warning(Token token, const std::string& message); // Printed; does not fail the check
+
+    // Optional values known to hold a value at this point ("u", "this.next"): narrowed by
+    // `if u != None`, `if u.isSome()`, `if u == None { return; }`, `u != None && ...`
+    std::unordered_set<std::string> presentOptionals;
+    std::vector<std::string> assignedPaths; // Paths assigned since some branch began
+    bool whenIsStatement = false;            // The `when` being visited is a statement
+    size_t pipedArguments = 0;               // Arguments the next call receives from `|>`
+    void collectPresence(Expr* condition, bool whenTrue, std::vector<std::string>& paths);
+    void forgetPresence(const std::string& path);
+    void visitNarrowed(const std::vector<std::string>& present, const std::function<void()>& visitBranch);
+    bool isNonOptionalType(const std::string& type);
     void errorWithSuggestion(Token token, const std::string& message, const std::string& suggestion); // With suggestion (Rust-style)
     void defineNativeFunctions(); // define print, etc.
 
@@ -98,13 +117,28 @@ private:
         std::vector<std::string> fields;        // In declaration order
         std::vector<std::string> implemented;   // Methods with a body
         std::vector<std::string> required;      // Methods without one
+        // Per method: its parameter and return types ("float,int->string") and how to show it
+        std::unordered_map<std::string, std::pair<std::string, std::string>> signatures;
     };
     std::unordered_map<std::string, ClassShape> classShapes;
     void noteClassShape(ClassDecl& decl);
     std::unordered_map<std::string, std::unordered_set<std::string>> declaredWithoutBody; // module -> functions
     std::unordered_map<std::string, std::unordered_set<std::string>> declaredWithBody;
     void noteModuleFunction(const std::string& modulePath, FunctionDecl& decl);
+    void checkLiteralElements(const Token& name, const std::string& declared, Expr* literal, const std::string& whole);
     bool isUnimplemented(const std::string& module, const std::string& function);
+    std::string missingBehind(const std::string& module, const std::string& function);
+    std::unordered_map<std::string, std::unordered_set<std::string>> privateModuleFunctions; // module -> `private fn`
+    std::string loadingModule;   // the std module whose bodies are being analysed, or ""
+    std::unordered_map<std::string, std::unordered_set<std::string>> moduleCalls; // module.function -> bare calls
+    // std/NATIVE_IN_INTERPRETER: what the interpreter implements without a body in std
+    std::unordered_set<std::string> implementedInInterpreter;
+    bool implementedListLoaded = false;
+    void loadImplementedList(const std::string& moduleFile, const std::string& module);
+    std::unordered_set<std::string> listedModules;    // modules of an std that has the list
+    std::unordered_set<std::string> unjudgedModules;  // modules of an std without it
+    std::unordered_map<std::string, std::string> stdClassModules; // class -> module that declares it
+    bool isUnimplementedMethod(const std::string& className, const std::string& method);
     std::unordered_map<std::string, std::unordered_set<std::string>> enumVariants;
     void noteEnum(EnumDecl& decl);
     bool breaksOut(Stmt* stmt);
@@ -116,6 +150,8 @@ private:
     bool isKnownTypeName(const std::string& typeName);
     void checkTypeName(const Token& at, const std::string& typeName);
     bool definitelyReturns(Stmt* stmt);
+    bool definitelyLeaves(Stmt* stmt);
+    void checkWhenCoverage(WhenExpr& when);
     void loadModule(const std::string& moduleName); // Load module definitions
     std::string inferType(Expr* expr); // Infer the type of an expression
     void checkGCSyntax(Token token, const std::string& className); // Check for GC syntax when GC is disabled

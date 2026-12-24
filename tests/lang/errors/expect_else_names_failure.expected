@@ -1,0 +1,7 @@
+find: bad id -3
+lookup: None
+ok 10 100 10
+load: not found 90
+skipped: bad id 0
+value 10, outer
+error: Division by zero

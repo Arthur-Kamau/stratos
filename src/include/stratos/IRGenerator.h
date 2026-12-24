@@ -66,6 +66,12 @@ public:
     void visit(SelectStmt& stmt) override;
     void visit(TryStmt& stmt) override;
     void visit(ExpectExpr& expr) override;
+    void visit(IfExpr& expr) override;
+    void visit(ThrowExpr& expr) override;
+    void visit(ElvisExpr& expr) override;
+    void visit(SafeNavExpr& expr) override;
+    void visit(SteppedRangeExpr& expr) override;
+    void visit(GoStmt& stmt) override;
 
 private:
     std::ofstream out;

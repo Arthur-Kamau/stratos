@@ -1,0 +1,12 @@
+https Example.com 8443 /a/b x=1&y=2 top
+example.com 80 /
+true
+true
+POST
+/items
+new
+text/plain
+example.com
+the body
+true
+HTTP/1.1 404 Not Found|Content-Type: text/plain|X-Test: 1|Content-Length: 7||missing

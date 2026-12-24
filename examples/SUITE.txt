@@ -1,7 +1,7 @@
 # Status of every project under examples/, checked by scripts/test-all.sh.
 #   pass    must exit 0
 #   fail    known failure; the note says why. Change to `pass` when it is fixed.
-#   gui     opens a window (skipped: needs a display)
+#   gui     opens a window (not run: needs a display; it must still pass `stratos check`)
 #   server  runs until stopped (skipped)
 #   manual  needs setup the suite does not do (skipped)
 # Names are paths under examples/. A name may contain spaces; the status is the last
@@ -54,7 +54,7 @@ lifecycle-hooks                 gui
 linq-demo                       pass
 logical-or-not                  pass
 loops                           pass
-maps                            fail  # utils_demo.st is written for a `maps` module API that no longer exists (maps.create(), set() returning a new map, entries as text); needs a rewrite
+maps                            pass
 math_and_recursion              pass
 math-lib                        pass
 method_test                     pass

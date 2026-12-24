@@ -1,0 +1,3 @@
+element 2 of 'names' is of type 'int', but 'names' is declared as 'Array<string>'
+the value for "eve" of 'ages' is of type 'string', but 'ages' is declared as 'Map<string,int>'
+element 2 of 'grid' is of type 'string', but 'grid' is declared as 'Array<Array<int>>'

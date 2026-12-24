@@ -1,0 +1,4 @@
+Runtime error: Division by zero
+  at ratio (runtime_error_trace.st:4)
+  at average (runtime_error_trace.st:12)
+  at main (runtime_error_trace.st:23)

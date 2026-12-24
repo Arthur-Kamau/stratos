@@ -1,0 +1,3 @@
+None cannot be returned: the function is declared to return 'string'
+None cannot be assigned to 'count': its type is 'int'
+None cannot be assigned to 'user': its type is 'User'

@@ -36,16 +36,6 @@ class Process {
     pub fn wait() int;
 }
 
-class EnvVars {
-    var vars: Map<string, string>;
-
-    pub fn get(key: string) string;
-    pub fn set(key: string, value: string) void;
-    pub fn unset(key: string) void;
-    pub fn has(key: string) bool;
-    pub fn all() Map<string, string>;
-}
-
 // ============================================================================
 // Native function declarations
 // ============================================================================

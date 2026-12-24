@@ -119,52 +119,57 @@ std::vector<std::pair<int, HttpRoute*>> HttpServerManager::getAllRoutes() {
     return allRoutes;
 }
 
-bool HttpServerManager::startServer(int serverId, int port, Interpreter* interpreter) {
+int HttpServerManager::bindServer(int serverId, const std::string& address, int port, std::string& problem) {
     ServerData* server = getServer(serverId);
     if (!server) {
-        std::cerr << "Server not found: " << serverId << std::endl;
-        return false;
+        problem = "Server not found: " + std::to_string(serverId);
+        return -1;
     }
 
-    // Create socket
     int serverSocket = socket(AF_INET, SOCK_STREAM, 0);
     if (serverSocket < 0) {
-        std::cerr << "Failed to create socket" << std::endl;
-        return false;
+        problem = "Failed to create socket";
+        return -1;
     }
-
-    // Set socket options
     int opt = 1;
     setsockopt(serverSocket, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    // Bind
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = INADDR_ANY;
-    addr.sin_port = htons(port);
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    if (!address.empty() && address != "0.0.0.0") {
+        std::string host = address == "localhost" ? "127.0.0.1" : address;
+        if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
+            problem = "Not an IPv4 address: " + address;
+            close(serverSocket);
+            return -1;
+        }
+    }
 
     if (bind(serverSocket, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        std::cerr << "Failed to bind to port " << port << std::endl;
+        problem = "Failed to bind to port " + std::to_string(port);
         close(serverSocket);
-        return false;
+        return -1;
     }
-
-    // Listen
     if (listen(serverSocket, 128) < 0) {
-        std::cerr << "Failed to listen" << std::endl;
+        problem = "Failed to listen";
         close(serverSocket);
-        return false;
+        return -1;
     }
+    socklen_t length = sizeof(addr);
+    if (getsockname(serverSocket, (struct sockaddr*)&addr, &length) == 0) port = ntohs(addr.sin_port);
 
     server->serverSocket = serverSocket;
     server->port = port;
     server->running = true;
+    return port;
+}
 
-    // Run server loop (blocking in main thread for simplicity)
-    runServerLoop(server, interpreter);
-
-    return true;
+void HttpServerManager::serve(int serverId, Interpreter* interpreter) {
+    ServerData* server = getServer(serverId);
+    if (server && server->running) runServerLoop(server, interpreter);
 }
 
 void HttpServerManager::stopServer(int serverId) {
@@ -351,7 +356,7 @@ void HttpServerManager::runServerLoop(ServerData* server, Interpreter* interpret
         pfd.fd = server->serverSocket;
         pfd.events = POLLIN;
 
-        int pollResult = poll(&pfd, 1, 1000);  // 1 second timeout
+        int pollResult = poll(&pfd, 1, 50);  // look again soon: stopServer ends the loop
 
         if (pollResult < 0) {
             if (errno == EINTR) continue;
@@ -469,32 +474,12 @@ void HttpServerManager::handleClient(int clientSocket, ServerData* server, Inter
             }
         }
 
-        // Execute middleware chain
-        bool shouldContinue = true;
+        // Run the chain: each middleware, then the route handler
+        std::vector<RuntimeValue> chain;
         for (int middlewareId : middlewareChain) {
-            RuntimeValue* middleware = getHandler(middlewareId);
-            if (middleware) {
-                // Execute middleware - it can modify req/res and optionally stop the chain
-                // The middleware should call next() to continue; if it doesn't, we stop
-                bool middlewareCalledNext = interpreter->executeHttpMiddleware(*middleware, req, res);
-
-                // Check if response was already sent (e.g., auth failure)
-                if (res.statusCode >= 400 || !middlewareCalledNext) {
-                    shouldContinue = false;
-                    break;
-                }
-            }
+            if (RuntimeValue* middleware = getHandler(middlewareId)) chain.push_back(*middleware);
         }
-
-        // Execute route handler if middleware chain completed successfully
-        if (shouldContinue) {
-            RuntimeValue* handler = getHandler(matchedRoute->handlerId);
-            if (handler) {
-                // Create Request and Response RuntimeValues and call the handler
-                // This is done through the interpreter's executeHttpHandler method
-                interpreter->executeHttpHandler(*handler, req, res);
-            }
-        }
+        interpreter->executeHttpChain(chain, getHandler(matchedRoute->handlerId), req, res);
     }
 
     // Send response

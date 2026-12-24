@@ -45,16 +45,16 @@ class JsonValue {
 }
 
 class JsonEncoder {
-    var indent: string;
-    var sortKeys: bool;
+    pub var indent: string;
+    pub var sortKeys: bool;
 
     pub fn encode(value: JsonValue) string;
     pub fn encodeToFile(value: JsonValue, path: string) Result<void, Error>;
 }
 
 class JsonDecoder {
-    var allowComments: bool;
-    var allowTrailingCommas: bool;
+    pub var allowComments: bool;
+    pub var allowTrailingCommas: bool;
 
     pub fn decode(json: string) Result<JsonValue, Error>;
     pub fn decodeFromFile(path: string) Result<JsonValue, Error>;

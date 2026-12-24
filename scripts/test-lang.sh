@@ -6,6 +6,9 @@
 #   <name>.error     the program must exit non-zero; every non-empty line of the
 #                    file must appear somewhere in its combined stdout+stderr
 #
+# A case can `use` a module of its own: tests/lang/<area>/src/<module>/init.st (files
+# under src/ and deps/ are modules for the cases beside them, not cases).
+#
 # tests/lang/KNOWN_FAILING lists cases (as <area>/<name>) that describe intended
 # behaviour not implemented yet. A listed case that fails is reported as "known".
 # A listed case that passes is an error (remove it from the list), and so is an
@@ -86,9 +89,17 @@ run_case() {
 
 # Formats a passing case and checks the formatted program prints the same output.
 fmt_case() {
-    local st="$1" base="${1%.st}" tmp="$WORK/fmt/$(basename "$1")" out
+    local st="$1" base="${1%.st}" area out tmp
+    area="$(basename "$(dirname "$1")")"
+    tmp="$WORK/fmt/$area/$(basename "$1")"
     REASON=""
-    mkdir -p "$WORK/fmt"
+    mkdir -p "$WORK/fmt/$area"
+    # The modules of the cases in this area (src/, deps/) are found beside the copy too
+    for modules in src deps; do
+        if [ -d "$(dirname "$st")/$modules" ] && [ ! -e "$WORK/fmt/$area/$modules" ]; then
+            ln -s "$(dirname "$st")/$modules" "$WORK/fmt/$area/$modules"
+        fi
+    done
     if ! timeout "$TIMEOUT" "$BIN" fmt "$st" >"$tmp" 2>"$WORK/stderr"; then
         REASON="fmt failed: $(head -2 "$WORK/stderr" | tr '\n' ' ')"; return 1
     fi
@@ -130,7 +141,7 @@ while IFS= read -r st; do
             echo "$REASON" | sed 's/^/         /'
         fi
     fi
-done < <(find "$SUITE" -name '*.st' | sort)
+done < <(find "$SUITE" -name '*.st' -not -path '*/src/*' -not -path '*/deps/*' | sort)
 
 if [ $UPDATE_KNOWN -eq 1 ]; then
     if [ -n "$FILTER" ]; then

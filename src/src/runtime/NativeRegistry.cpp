@@ -1,4 +1,10 @@
 #include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
+#include <openssl/rand.h>
+#include <openssl/bio.h>
+#include <openssl/err.h>
+#include <openssl/crypto.h>
 #include "stratos/NativeRegistry.h"
 #include "stratos/Logger.h"
 #include "stratos/FFI.h"
@@ -9,6 +15,9 @@
 #include <dlfcn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <termios.h>
+#include <poll.h>
 #endif
 #include <random>
 #include <chrono>
@@ -45,6 +54,8 @@
 #endif
 
 namespace stratos {
+
+static void requireNetAllowed(const std::string& function);
 
 std::string formatDouble(double value) {
     std::ostringstream out;
@@ -3459,18 +3470,6 @@ void NativeRegistry::initCrypto() {
         return ss.str();
     }, FunctionSignature{{}, "string"});
 
-    // bcrypt is not implemented: OpenSSL has no bcrypt and no bcrypt library is linked.
-    // These used to return a fixed hash and accept every password, which is worse than
-    // failing. They now raise an error so callers cannot mistake it for real hashing.
-    registerFunction("crypto", "bcrypt", [](const std::vector<std::any>& args) -> std::any {
-        throw std::runtime_error("crypto.bcrypt is not implemented in this build (no bcrypt library linked)");
-        return std::string();
-    });
-
-    registerFunction("crypto", "bcryptVerify", [](const std::vector<std::any>& args) -> std::any {
-        throw std::runtime_error("crypto.bcryptVerify is not implemented in this build (no bcrypt library linked)");
-        return false;
-    });
 }
 
 // ============================================================================
@@ -3519,6 +3518,410 @@ static const ZlibApi& zlibApi() {
     return api;
 }
 #endif
+
+static std::vector<std::string> stringList(const std::any& value);
+
+#ifndef _WIN32
+// --- .zip archives (PKZIP: stored or deflated entries, no zip64, no encryption) ---
+
+// zlib's z_stream, as the library lays it out
+struct ZStream {
+    const unsigned char* nextIn = nullptr;
+    unsigned int availIn = 0;
+    unsigned long totalIn = 0;
+    unsigned char* nextOut = nullptr;
+    unsigned int availOut = 0;
+    unsigned long totalOut = 0;
+    const char* msg = nullptr;
+    void* state = nullptr;
+    void* zalloc = nullptr;
+    void* zfree = nullptr;
+    void* opaque = nullptr;
+    int dataType = 0;
+    unsigned long adler = 0;
+    unsigned long reserved = 0;
+};
+
+struct RawZlibApi {
+    int (*deflateInit2)(ZStream*, int, int, int, int, int, const char*, int) = nullptr;
+    int (*deflate)(ZStream*, int) = nullptr;
+    int (*deflateEnd)(ZStream*) = nullptr;
+    int (*inflateInit2)(ZStream*, int, const char*, int) = nullptr;
+    int (*inflate)(ZStream*, int) = nullptr;
+    int (*inflateEnd)(ZStream*) = nullptr;
+    unsigned long (*crc32)(unsigned long, const unsigned char*, unsigned int) = nullptr;
+    const char* (*version)() = nullptr;
+};
+
+static const RawZlibApi& rawZlibApi() {
+    static RawZlibApi api = [] {
+        RawZlibApi found;
+        void* library = nullptr;
+        for (const char* name : {"libz.so.1", "libz.so", "libz.1.dylib", "libz.dylib"}) {
+            library = dlopen(name, RTLD_NOW);
+            if (library) break;
+        }
+        if (!library) return found;
+        found.deflateInit2 = reinterpret_cast<decltype(found.deflateInit2)>(dlsym(library, "deflateInit2_"));
+        found.deflate = reinterpret_cast<decltype(found.deflate)>(dlsym(library, "deflate"));
+        found.deflateEnd = reinterpret_cast<decltype(found.deflateEnd)>(dlsym(library, "deflateEnd"));
+        found.inflateInit2 = reinterpret_cast<decltype(found.inflateInit2)>(dlsym(library, "inflateInit2_"));
+        found.inflate = reinterpret_cast<decltype(found.inflate)>(dlsym(library, "inflate"));
+        found.inflateEnd = reinterpret_cast<decltype(found.inflateEnd)>(dlsym(library, "inflateEnd"));
+        found.crc32 = reinterpret_cast<decltype(found.crc32)>(dlsym(library, "crc32"));
+        found.version = reinterpret_cast<decltype(found.version)>(dlsym(library, "zlibVersion"));
+        return found;
+    }();
+    if (!api.deflateInit2 || !api.deflate || !api.deflateEnd || !api.inflateInit2 || !api.inflate ||
+        !api.inflateEnd || !api.crc32 || !api.version) {
+        throw std::runtime_error("zip: the zlib library (libz) was not found on this system");
+    }
+    return api;
+}
+
+// Deflate without the zlib header (what a .zip entry holds)
+static bool rawDeflate(const std::string& input, std::string& output) {
+    const RawZlibApi& z = rawZlibApi();
+    ZStream stream;
+    if (z.deflateInit2(&stream, 6, 8, -15, 8, 0, z.version(), static_cast<int>(sizeof(ZStream))) != 0) return false;
+    std::vector<unsigned char> chunk(1 << 16);
+    stream.nextIn = reinterpret_cast<const unsigned char*>(input.data());
+    size_t offset = 0;
+    int status = 0;
+    do {
+        if (stream.availIn == 0 && offset < input.size()) {
+            size_t take = std::min<size_t>(input.size() - offset, 1u << 30);
+            stream.nextIn = reinterpret_cast<const unsigned char*>(input.data()) + offset;
+            stream.availIn = static_cast<unsigned int>(take);
+            offset += take;
+        }
+        stream.nextOut = chunk.data();
+        stream.availOut = static_cast<unsigned int>(chunk.size());
+        status = z.deflate(&stream, offset >= input.size() ? 4 : 0);
+        output.append(reinterpret_cast<char*>(chunk.data()), chunk.size() - stream.availOut);
+    } while (status == 0);
+    z.deflateEnd(&stream);
+    return status == 1;
+}
+
+static bool rawInflate(const std::string& input, size_t expected, std::string& output) {
+    const RawZlibApi& z = rawZlibApi();
+    ZStream stream;
+    if (z.inflateInit2(&stream, -15, z.version(), static_cast<int>(sizeof(ZStream))) != 0) return false;
+    std::vector<unsigned char> chunk(1 << 16);
+    stream.nextIn = reinterpret_cast<const unsigned char*>(input.data());
+    stream.availIn = static_cast<unsigned int>(input.size());
+    int status = 0;
+    output.reserve(std::min<size_t>(expected, 1u << 26));
+    do {
+        stream.nextOut = chunk.data();
+        stream.availOut = static_cast<unsigned int>(chunk.size());
+        status = z.inflate(&stream, 0);
+        output.append(reinterpret_cast<char*>(chunk.data()), chunk.size() - stream.availOut);
+        // An entry that grows past what its header says is not trusted (a zip bomb)
+        if (output.size() > expected) {
+            status = -1;
+            break;
+        }
+    } while (status == 0 && (stream.availIn > 0 || stream.availOut == 0));
+    z.inflateEnd(&stream);
+    return status == 1 && output.size() == expected;
+}
+
+struct ZipEntry {
+    std::string name;
+    uint16_t method = 0;       // 0 stored, 8 deflated
+    uint16_t time = 0, date = 0;
+    uint32_t crc = 0;
+    uint32_t packedSize = 0, size = 0;
+    uint32_t attributes = 0;   // Unix mode in the high 16 bits
+    std::string packed;
+};
+
+static uint32_t zipCrc(const std::string& data) {
+    const RawZlibApi& z = rawZlibApi();
+    unsigned long crc = z.crc32(0, nullptr, 0);
+    size_t offset = 0;
+    while (offset < data.size()) {
+        size_t take = std::min<size_t>(data.size() - offset, 1u << 30);
+        crc = z.crc32(crc, reinterpret_cast<const unsigned char*>(data.data()) + offset, static_cast<unsigned int>(take));
+        offset += take;
+    }
+    return static_cast<uint32_t>(crc);
+}
+
+static uint16_t le16(const std::string& data, size_t at) {
+    return static_cast<uint16_t>(static_cast<unsigned char>(data[at]) | (static_cast<unsigned char>(data[at + 1]) << 8));
+}
+static uint32_t le32(const std::string& data, size_t at) {
+    return static_cast<uint32_t>(le16(data, at)) | (static_cast<uint32_t>(le16(data, at + 2)) << 16);
+}
+static void put16(std::string& out, uint32_t value) {
+    out += static_cast<char>(value & 0xff);
+    out += static_cast<char>((value >> 8) & 0xff);
+}
+static void put32(std::string& out, uint32_t value) {
+    put16(out, value & 0xffff);
+    put16(out, value >> 16);
+}
+
+// A name that stays inside the directory an archive is extracted to
+static bool safeEntryName(const std::string& name) {
+    if (name.empty() || name[0] == '/' || name[0] == '\\' || name.find('\0') != std::string::npos) return false;
+    if (name.size() > 1 && name[1] == ':') return false;
+    std::string part;
+    for (size_t i = 0; i <= name.size(); ++i) {
+        if (i == name.size() || name[i] == '/' || name[i] == '\\') {
+            if (part == "..") return false;
+            part.clear();
+        } else {
+            part += name[i];
+        }
+    }
+    return true;
+}
+
+static bool readZip(const std::string& path, std::vector<ZipEntry>& entries, std::string& problem) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) {
+        problem = "Failed to open archive: " + path;
+        return false;
+    }
+    std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    auto bad = [&](const std::string& why) {
+        problem = "Not a valid zip archive (" + why + "): " + path;
+        return false;
+    };
+    if (data.size() < 22) return bad("too short");
+    // The end record is the last thing in the file, before a comment of at most 65535 bytes
+    size_t end = std::string::npos;
+    for (size_t at = data.size() - 22;; --at) {
+        if (le32(data, at) == 0x06054b50 && at + 22 + le16(data, at + 20) == data.size()) {
+            end = at;
+            break;
+        }
+        if (at == 0 || data.size() - at > 22 + 65535) break;
+    }
+    if (end == std::string::npos) return bad("no end record");
+    size_t count = le16(data, end + 10);
+    size_t directorySize = le32(data, end + 12);
+    size_t at = le32(data, end + 16);
+    if (count == 0xffff || at == 0xffffffff) return bad("zip64 archives are not supported");
+    if (at > end || directorySize > end - at) return bad("the directory is out of range");
+    for (size_t i = 0; i < count; ++i) {
+        if (at + 46 > end || le32(data, at) != 0x02014b50) return bad("a directory entry is damaged");
+        ZipEntry entry;
+        uint16_t madeBy = le16(data, at + 4);
+        uint16_t flags = le16(data, at + 8);
+        entry.method = le16(data, at + 10);
+        entry.time = le16(data, at + 12);
+        entry.date = le16(data, at + 14);
+        entry.crc = le32(data, at + 16);
+        entry.packedSize = le32(data, at + 20);
+        entry.size = le32(data, at + 24);
+        size_t nameLength = le16(data, at + 28), extraLength = le16(data, at + 30), commentLength = le16(data, at + 32);
+        entry.attributes = (madeBy >> 8) == 3 ? le32(data, at + 38) : 0;
+        size_t local = le32(data, at + 42);
+        if (at + 46 + nameLength > end) return bad("a name is out of range");
+        entry.name = data.substr(at + 46, nameLength);
+        at += 46 + nameLength + extraLength + commentLength;
+        if (flags & 1) return bad("encrypted entries are not supported");
+        if (entry.method != 0 && entry.method != 8) {
+            return bad("entry '" + entry.name + "' uses compression method " + std::to_string(entry.method));
+        }
+        if (entry.packedSize == 0xffffffff || entry.size == 0xffffffff) return bad("zip64 archives are not supported");
+        if (local + 30 > data.size() || le32(data, local) != 0x04034b50) return bad("an entry header is damaged");
+        size_t start = local + 30 + le16(data, local + 26) + le16(data, local + 28);
+        if (start > data.size() || entry.packedSize > data.size() - start) return bad("an entry is cut short");
+        entry.packed = data.substr(start, entry.packedSize);
+        entries.push_back(std::move(entry));
+    }
+    return true;
+}
+
+// The archive is written beside its place and moved there, so a failure leaves the old one
+static bool writeZip(const std::string& path, const std::vector<ZipEntry>& entries, std::string& problem) {
+    if (entries.size() >= 0xffff) {
+        problem = "Too many entries for a zip archive (zip64 is not supported): " + std::to_string(entries.size());
+        return false;
+    }
+    std::string temporary = path + ".tmp" + std::to_string(getpid());
+    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        problem = "Failed to write archive: " + path;
+        return false;
+    }
+    std::string directory;
+    uint64_t offset = 0;
+    for (const auto& entry : entries) {
+        auto fields = [&](std::string& record) {
+            put16(record, 20);                 // version needed: deflate
+            put16(record, 0x0800);             // names are UTF-8
+            put16(record, entry.method);
+            put16(record, entry.time);
+            put16(record, entry.date);
+            put32(record, entry.crc);
+            put32(record, entry.packedSize);
+            put32(record, entry.size);
+            put16(record, static_cast<uint32_t>(entry.name.size()));
+            put16(record, 0);                  // no extra field
+        };
+        std::string local;
+        put32(local, 0x04034b50);
+        fields(local);
+        local += entry.name;
+        put32(directory, 0x02014b50);
+        put16(directory, (3 << 8) | 20);       // made on Unix
+        fields(directory);
+        put16(directory, 0);                   // no comment
+        put16(directory, 0);                   // disk
+        put16(directory, 0);                   // internal attributes
+        put32(directory, entry.attributes);
+        put32(directory, static_cast<uint32_t>(offset));
+        directory += entry.name;
+        out.write(local.data(), static_cast<std::streamsize>(local.size()));
+        out.write(entry.packed.data(), static_cast<std::streamsize>(entry.packed.size()));
+        offset += local.size() + entry.packed.size();
+        if (offset + directory.size() > 0xfffffffeULL) {
+            out.close();
+            std::remove(temporary.c_str());
+            problem = "The archive would be larger than 4 GB (zip64 is not supported): " + path;
+            return false;
+        }
+    }
+    std::string end;
+    put32(end, 0x06054b50);
+    put16(end, 0);
+    put16(end, 0);
+    put16(end, static_cast<uint32_t>(entries.size()));
+    put16(end, static_cast<uint32_t>(entries.size()));
+    put32(end, static_cast<uint32_t>(directory.size()));
+    put32(end, static_cast<uint32_t>(offset));
+    put16(end, 0);
+    out.write(directory.data(), static_cast<std::streamsize>(directory.size()));
+    out.write(end.data(), static_cast<std::streamsize>(end.size()));
+    out.close();
+    std::error_code failure;
+    if (!out) failure = std::make_error_code(std::errc::io_error);
+    else std::filesystem::rename(temporary, path, failure);
+    if (failure) {
+        std::remove(temporary.c_str());
+        problem = "Failed to write archive: " + path;
+        return false;
+    }
+    return true;
+}
+
+// The entry for one file (or, with a name ending in '/', for a directory)
+static bool makeZipEntry(const std::filesystem::path& file, const std::string& name, ZipEntry& entry, std::string& problem) {
+    entry.name = name;
+    if (name.size() > 0xffff) {
+        problem = "Name too long for a zip archive: " + name;
+        return false;
+    }
+    struct stat info;
+    if (stat(file.c_str(), &info) != 0) {
+        problem = "Failed to open file: " + file.string();
+        return false;
+    }
+    std::tm local;
+    time_t modified = info.st_mtime;
+    localtime_r(&modified, &local);
+    int year = std::max(1980, local.tm_year + 1900);
+    entry.time = static_cast<uint16_t>((local.tm_hour << 11) | (local.tm_min << 5) | (local.tm_sec / 2));
+    entry.date = static_cast<uint16_t>(((year - 1980) << 9) | ((local.tm_mon + 1) << 5) | local.tm_mday);
+    entry.attributes = static_cast<uint32_t>(info.st_mode & 0xffff) << 16;
+    if (!name.empty() && name.back() == '/') {
+        entry.attributes |= 0x10;
+        return true;
+    }
+    std::ifstream in(file, std::ios::binary);
+    if (!in.is_open()) {
+        problem = "Failed to open file: " + file.string();
+        return false;
+    }
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (data.size() >= 0xffffffffULL) {
+        problem = "File too large for a zip archive (zip64 is not supported): " + file.string();
+        return false;
+    }
+    entry.size = static_cast<uint32_t>(data.size());
+    entry.crc = zipCrc(data);
+    std::string packed;
+    if (!data.empty() && rawDeflate(data, packed) && packed.size() < data.size()) {
+        entry.method = 8;
+        entry.packed = std::move(packed);
+    } else {
+        entry.method = 0;
+        entry.packed = std::move(data);
+    }
+    entry.packedSize = static_cast<uint32_t>(entry.packed.size());
+    return true;
+}
+
+static void putZipEntry(std::vector<ZipEntry>& entries, ZipEntry&& entry) {
+    for (auto& existing : entries) {
+        if (existing.name == entry.name) {
+            existing = std::move(entry);
+            return;
+        }
+    }
+    entries.push_back(std::move(entry));
+}
+
+// Adds `path` under `name`; a directory is added with everything in it. `skip` (the
+// archive being written) is left out.
+static bool addToZip(std::vector<ZipEntry>& entries, const std::filesystem::path& path, const std::string& name,
+                     const std::filesystem::path& skip, std::string& problem) {
+    namespace fs = std::filesystem;
+    std::error_code ignored;
+    if (!fs::exists(path, ignored)) {
+        problem = "No such file: " + path.string();
+        return false;
+    }
+    if (!fs::is_directory(path, ignored)) {
+        ZipEntry entry;
+        if (!makeZipEntry(path, name, entry, problem)) return false;
+        putZipEntry(entries, std::move(entry));
+        return true;
+    }
+    std::vector<fs::path> found;
+    for (auto it = fs::recursive_directory_iterator(path, fs::directory_options::skip_permission_denied, ignored);
+         it != fs::recursive_directory_iterator(); it.increment(ignored)) {
+        found.push_back(it->path());
+    }
+    std::sort(found.begin(), found.end());
+    if (!name.empty()) {
+        ZipEntry folder;
+        if (!makeZipEntry(path, name + "/", folder, problem)) return false;
+        putZipEntry(entries, std::move(folder));
+    }
+    for (const auto& item : found) {
+        if (!skip.empty() && fs::equivalent(item, skip, ignored)) continue;
+        bool isFolder = fs::is_directory(item, ignored);
+        if (!isFolder && !fs::is_regular_file(item, ignored)) continue;
+        std::string inner = fs::relative(item, path, ignored).generic_string();
+        ZipEntry entry;
+        if (!makeZipEntry(item, (name.empty() ? "" : name + "/") + inner + (isFolder ? "/" : ""), entry, problem)) return false;
+        putZipEntry(entries, std::move(entry));
+    }
+    return true;
+}
+
+// The name a path gets in an archive: the path itself when it is relative and stays
+// below where it starts, otherwise its last part
+static std::string zipNameFor(const std::string& given) {
+    std::filesystem::path path = std::filesystem::path(given).lexically_normal();
+    std::string name = path.generic_string();
+    while (!name.empty() && name.back() == '/') name.pop_back();
+    if (name.rfind("./", 0) == 0) name = name.substr(2);
+    if (path.is_absolute() || !safeEntryName(name) || name == ".") {
+        std::filesystem::path trimmed(name);
+        name = trimmed.filename().string();
+    }
+    return name;
+}
+#endif // !_WIN32
 
 void NativeRegistry::initZip() {
 #ifndef _WIN32
@@ -3598,6 +4001,116 @@ void NativeRegistry::initZip() {
         }
         z.gzclose(in);
         if (got < 0) return createErrResult(inputPath + " is not a valid gzip file");
+        return createOkResult(true, "bool");
+    });
+    // --- .zip archives ---
+    // zip.createArchive(archive, paths): a new .zip holding the files; a directory is
+    // added with everything in it. Names are the paths as given (the last part for an
+    // absolute path or one that leaves its starting directory).
+    registerFunction("zip", "createArchive", [](const std::vector<std::any>& args) -> std::any {
+        std::string archive = std::any_cast<std::string>(args.at(0));
+        std::vector<ZipEntry> entries;
+        std::string problem;
+        for (const auto& path : stringList(args.at(1))) {
+            if (!addToZip(entries, path, zipNameFor(path), archive, problem)) return createErrResult(problem);
+        }
+        if (!writeZip(archive, entries, problem)) return createErrResult(problem);
+        return createOkResult(true, "bool");
+    });
+    // zip.archiveDirectory(directory, archive): everything in the directory, named
+    // relative to it
+    registerFunction("zip", "archiveDirectory", [](const std::vector<std::any>& args) -> std::any {
+        std::string directory = std::any_cast<std::string>(args.at(0));
+        std::string archive = std::any_cast<std::string>(args.at(1));
+        if (!std::filesystem::is_directory(directory)) return createErrResult("Not a directory: " + directory);
+        std::vector<ZipEntry> entries;
+        std::string problem;
+        if (!addToZip(entries, directory, "", archive, problem)) return createErrResult(problem);
+        if (!writeZip(archive, entries, problem)) return createErrResult(problem);
+        return createOkResult(true, "bool");
+    });
+    // zip.listArchive(archive): the names in it, in archive order
+    registerFunction("zip", "listArchive", [](const std::vector<std::any>& args) -> std::any {
+        std::vector<ZipEntry> entries;
+        std::string problem;
+        if (!readZip(std::any_cast<std::string>(args.at(0)), entries, problem)) return createErrResult(problem);
+        std::vector<std::string> names;
+        for (const auto& entry : entries) names.push_back(entry.name);
+        return createOkResult(names, "array<string>");
+    });
+    // zip.extractArchive(archive, directory): writes every entry below the directory.
+    // An entry whose name would leave it ("../x", "/etc/x") stops the extraction.
+    registerFunction("zip", "extractArchive", [](const std::vector<std::any>& args) -> std::any {
+        namespace fs = std::filesystem;
+        std::string archive = std::any_cast<std::string>(args.at(0));
+        fs::path destination = std::any_cast<std::string>(args.at(1));
+        std::vector<ZipEntry> entries;
+        std::string problem;
+        if (!readZip(archive, entries, problem)) return createErrResult(problem);
+        for (const auto& entry : entries) {
+            if (!safeEntryName(entry.name)) {
+                return createErrResult("Refusing to extract '" + entry.name + "': it would be written outside " + destination.string());
+            }
+        }
+        std::error_code failure;
+        fs::create_directories(destination, failure);
+        if (failure) return createErrResult("Failed to create directory: " + destination.string());
+        for (const auto& entry : entries) {
+            std::string name = entry.name;
+            std::replace(name.begin(), name.end(), '\\', '/');
+            fs::path target = destination / name;
+            if (!name.empty() && name.back() == '/') {
+                fs::create_directories(target, failure);
+                if (failure) return createErrResult("Failed to create directory: " + target.string());
+                continue;
+            }
+            fs::create_directories(target.parent_path(), failure);
+            if (failure) return createErrResult("Failed to create directory: " + target.parent_path().string());
+            // A link put there earlier must not send the file somewhere else
+            if (fs::is_symlink(target, failure)) return createErrResult("Refusing to write through a link: " + target.string());
+            std::string data;
+            if (entry.method == 0) data = entry.packed;
+            else if (!rawInflate(entry.packed, entry.size, data)) return createErrResult("Damaged entry in archive: " + entry.name);
+            if (data.size() != entry.size || zipCrc(data) != entry.crc) {
+                return createErrResult("Damaged entry in archive (checksum): " + entry.name);
+            }
+            std::ofstream out(target, std::ios::binary | std::ios::trunc);
+            if (!out.is_open()) return createErrResult("Failed to write file: " + target.string());
+            out.write(data.data(), static_cast<std::streamsize>(data.size()));
+            out.close();
+            if (!out) return createErrResult("Failed to write file: " + target.string());
+            uint32_t mode = (entry.attributes >> 16) & 0777;
+            if (mode != 0) chmod(target.c_str(), mode);
+        }
+        return createOkResult(true, "bool");
+    });
+    // zip.addToArchive(archive, path): adds the file (or directory), replacing an entry
+    // of the same name; the archive is created if it is not there
+    registerFunction("zip", "addToArchive", [](const std::vector<std::any>& args) -> std::any {
+        std::string archive = std::any_cast<std::string>(args.at(0));
+        std::string path = std::any_cast<std::string>(args.at(1));
+        std::vector<ZipEntry> entries;
+        std::string problem;
+        if (std::filesystem::exists(archive) && !readZip(archive, entries, problem)) return createErrResult(problem);
+        if (!addToZip(entries, path, zipNameFor(path), archive, problem)) return createErrResult(problem);
+        if (!writeZip(archive, entries, problem)) return createErrResult(problem);
+        return createOkResult(true, "bool");
+    });
+    // zip.removeFromArchive(archive, name): removes the entry (a directory with all
+    // below it); an error if there is no such entry
+    registerFunction("zip", "removeFromArchive", [](const std::vector<std::any>& args) -> std::any {
+        std::string archive = std::any_cast<std::string>(args.at(0));
+        std::string name = std::any_cast<std::string>(args.at(1));
+        while (!name.empty() && name.back() == '/') name.pop_back();
+        std::vector<ZipEntry> entries, kept;
+        std::string problem;
+        if (!readZip(archive, entries, problem)) return createErrResult(problem);
+        for (auto& entry : entries) {
+            bool match = entry.name == name || entry.name.rfind(name + "/", 0) == 0;
+            if (!match) kept.push_back(std::move(entry));
+        }
+        if (kept.size() == entries.size()) return createErrResult("No entry '" + name + "' in " + archive);
+        if (!writeZip(archive, kept, problem)) return createErrResult(problem);
         return createOkResult(true, "bool");
     });
 #endif
@@ -5726,6 +6239,9 @@ void NativeRegistry::initHTTP() {
         auto server = std::make_shared<ClassInstance>();
         server->className = "Server";
         server->fields["__serverId"] = RuntimeValue(serverId);
+        server->fields["addr"] = RuntimeValue(std::string(""));
+        server->fields["port"] = RuntimeValue(0);
+        server->fields["running"] = RuntimeValue(false);
         server->fields["__routerId"] = RuntimeValue(routerId);
 
         return server;
@@ -5746,6 +6262,7 @@ void NativeRegistry::initPostgreSQL() {
     // __psql_connect(connectionString: string): int (handle ID)
     registerFunction("psql", "__psql_connect", [](const std::vector<std::any>& args) -> std::any {
         auto connStr = std::any_cast<std::string>(args[0]);
+        requireNetAllowed("psql.connect");
         PGconn* conn = PQconnectdb(connStr.c_str());
 
         if (PQstatus(conn) != CONNECTION_OK) {
@@ -6280,6 +6797,7 @@ void NativeRegistry::initMySQL() {
         auto database = std::any_cast<std::string>(args[3]);
         auto port = std::any_cast<int>(args[4]);
 
+        requireNetAllowed("mysql.connect");
         MYSQL* conn = mysql_init(nullptr);
         if (!conn) {
             throw std::runtime_error("Failed to initialize MySQL connection");
@@ -6640,6 +7158,7 @@ void NativeRegistry::initRedis() {
         auto host = std::any_cast<std::string>(args[0]);
         auto port = std::any_cast<int>(args[1]);
 
+        requireNetAllowed("redis.connect");
         redisContext* ctx = redisConnect(host.c_str(), port);
         if (!ctx) {
             throw std::runtime_error("Failed to allocate Redis context");
@@ -6661,6 +7180,7 @@ void NativeRegistry::initRedis() {
         auto port = std::any_cast<int>(args[1]);
         auto password = std::any_cast<std::string>(args[2]);
 
+        requireNetAllowed("redis.connect");
         redisContext* ctx = redisConnect(host.c_str(), port);
         if (!ctx) {
             throw std::runtime_error("Failed to allocate Redis context");
@@ -8155,6 +8675,12 @@ void NativeRegistry::initTemplate() {
 // ============================================================================
 
 // Process execution is refused when STRATOS_NO_EXEC=1 (a sandbox sets it).
+static void requireNetAllowed(const std::string& function) {
+    if (networkDisabled()) {
+        throw std::runtime_error(function + " is disabled: network access is turned off (STRATOS_NO_NET=1)");
+    }
+}
+
 static void requireExecAllowed(const std::string& function) {
     const char* flag = std::getenv("STRATOS_NO_EXEC");
     if (flag && std::string(flag) == "1") {
@@ -8238,6 +8764,173 @@ static std::vector<std::string>& storedProgramArgs() {
 }
 void NativeRegistry::setProgramArgs(const std::vector<std::string>& args) { storedProgramArgs() = args; }
 const std::vector<std::string>& NativeRegistry::programArgs() { return storedProgramArgs(); }
+
+
+// --- Helpers of the natives below ---
+
+// What log.setFormat and log.setFile set up: the program's log lines as text or as one
+// JSON object per line, on stderr or appended to a file. It takes the console sink's
+// place; the DevTools buffer stays.
+class ProgramLogSink : public LogSink {
+public:
+    static std::shared_ptr<ProgramLogSink> install() {
+        static std::shared_ptr<ProgramLogSink> sink = [] {
+            auto made = std::make_shared<ProgramLogSink>();
+            Logger& logger = Logger::instance();
+            logger.clearSinks();
+            logger.addSink(logger.getBufferSink());
+            logger.addSink(made);
+            return made;
+        }();
+        return sink;
+    }
+    void setJson(bool json) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        json_ = json;
+    }
+    bool openFile(const std::string& path) {
+        std::ofstream opened(path, std::ios::app);
+        if (!opened.is_open()) return false;
+        std::lock_guard<std::mutex> lock(mutex_);
+        file_ = std::move(opened);
+        toFile_ = true;
+        return true;
+    }
+    void write(const LogEntry& entry) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!json_ && !toFile_) {
+            console_.write(entry);
+            return;
+        }
+        auto seconds = std::chrono::system_clock::to_time_t(entry.timestamp);
+        auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(entry.timestamp.time_since_epoch()).count() % 1000;
+        std::tm parts;
+        std::ostringstream line;
+        std::vector<std::string> keys;
+        for (const auto& item : entry.data) keys.push_back(item.first);
+        std::sort(keys.begin(), keys.end());
+        if (json_) {
+            gmtime_r(&seconds, &parts);
+            line << "{\"time\":\"" << std::put_time(&parts, "%Y-%m-%dT%H:%M:%S") << '.' << std::setfill('0')
+                 << std::setw(3) << millis << "Z\",\"level\":\"" << logLevelToString(entry.level)
+                 << "\",\"message\":" << quoted(entry.message);
+            for (const auto& key : keys) line << "," << quoted(key) << ":" << quoted(entry.data.at(key));
+            line << "}";
+        } else {
+            localtime_r(&seconds, &parts);
+            line << std::put_time(&parts, "%Y-%m-%d %H:%M:%S") << '.' << std::setfill('0') << std::setw(3) << millis
+                 << " " << logLevelToString(entry.level) << " " << entry.message;
+            for (const auto& key : keys) line << " " << key << "=" << entry.data.at(key);
+        }
+        if (toFile_) file_ << line.str() << std::endl;
+        else std::cerr << line.str() << std::endl;
+    }
+
+private:
+    static std::string quoted(const std::string& text) {
+        std::string out = "\"";
+        for (char c : text) {
+            switch (c) {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (static_cast<unsigned char>(c) < 0x20) {
+                        char escaped[8];
+                        std::snprintf(escaped, sizeof(escaped), "\\u%04x", c);
+                        out += escaped;
+                    } else {
+                        out += c;
+                    }
+            }
+        }
+        return out + "\"";
+    }
+    std::mutex mutex_;
+    ConsoleSink console_{true};
+    std::ofstream file_;
+    bool toFile_ = false;
+    bool json_ = false;
+};
+
+static std::string base64Text(const std::string& bytes) {
+    std::string out(4 * ((bytes.size() + 2) / 3) + 1, '\0');
+    int length = EVP_EncodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                                 reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()));
+    out.resize(static_cast<size_t>(length));
+    return out;
+}
+
+static std::string base64Bytes(const std::string& text) {
+    if (text.empty() || text.size() % 4 != 0) return "";
+    std::string out(text.size(), '\0');
+    int length = EVP_DecodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                                 reinterpret_cast<const unsigned char*>(text.data()), static_cast<int>(text.size()));
+    if (length < 0) return "";
+    size_t padding = text.back() == '=' ? (text[text.size() - 2] == '=' ? 2 : 1) : 0;
+    out.resize(static_cast<size_t>(length) - padding);
+    return out;
+}
+
+static std::string pbkdf2Sha256(const std::string& password, const std::string& salt, int iterations) {
+    std::string key(32, '\0');
+    if (PKCS5_PBKDF2_HMAC(password.data(), static_cast<int>(password.size()),
+                          reinterpret_cast<const unsigned char*>(salt.data()), static_cast<int>(salt.size()), iterations,
+                          EVP_sha256(), 32, reinterpret_cast<unsigned char*>(key.data())) != 1) {
+        throw std::runtime_error("pbkdf2 failed");
+    }
+    return key;
+}
+
+// bcrypt through the system's libcrypt, found when the program runs. With an empty
+// `setting` a new salt for `rounds` is made; otherwise the password is hashed with the
+// setting (an existing hash). "" when libcrypt is not there or has no bcrypt.
+static std::string systemBcrypt(const std::string& password, const std::string& setting, int rounds) {
+#ifdef _WIN32
+    return "";
+#else
+    using GenSalt = char* (*)(const char*, unsigned long, const char*, int, char*, int);
+    using CryptRa = char* (*)(const char*, const char*, void**, int*);
+    static GenSalt genSalt = nullptr;
+    static CryptRa cryptRa = nullptr;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        for (const char* name : {"libcrypt.so.1", "libcrypt.so.2", "libcrypt.so", "libcrypt.dylib"}) {
+            void* library = dlopen(name, RTLD_NOW);
+            if (!library) continue;
+            genSalt = reinterpret_cast<GenSalt>(dlsym(library, "crypt_gensalt_rn"));
+            cryptRa = reinterpret_cast<CryptRa>(dlsym(library, "crypt_ra"));
+            if (genSalt && cryptRa) break;
+        }
+    });
+    if (!genSalt || !cryptRa) return "";
+    std::string use = setting;
+    if (use.empty()) {
+        char made[64] = {0};
+        if (!genSalt("$2b$", static_cast<unsigned long>(rounds), nullptr, 0, made, sizeof(made))) return "";
+        use = made;
+    }
+    void* data = nullptr;
+    int size = 0;
+    char* hashed = cryptRa(password.c_str(), use.c_str(), &data, &size);
+    std::string result = hashed ? hashed : "";
+    std::free(data);
+    return result.rfind("$2", 0) == 0 && result.size() >= 59 ? result : "";
+#endif
+}
+
+// A key read from PEM text. The caller frees it.
+static EVP_PKEY* pemKey(const std::vector<uint8_t>& pem, bool isPrivate, const std::string& what) {
+    BIO* memory = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
+    EVP_PKEY* key = isPrivate ? PEM_read_bio_PrivateKey(memory, nullptr, nullptr, nullptr)
+                              : PEM_read_bio_PUBKEY(memory, nullptr, nullptr, nullptr);
+    BIO_free(memory);
+    ERR_clear_error();
+    if (!key) throw std::runtime_error(what + ": not a PEM " + (isPrivate ? "private" : "public") + " key");
+    return key;
+}
 
 void NativeRegistry::initExtras() {
     // --- os: the program's arguments ---
@@ -8508,6 +9201,182 @@ void NativeRegistry::initExtras() {
             throw std::runtime_error("pbkdf2 failed");
         }
         return key;
+    });
+    // --- log: format and output file ---
+    registerFunction("log", "setFormat", [](const std::vector<std::any>& args) -> std::any {
+        int format = std::any_cast<int>(args.at(0));
+        if (format != 0 && format != 1) throw std::runtime_error("log.setFormat: unknown format " + std::to_string(format));
+        ProgramLogSink::install()->setJson(format == 1);
+        return std::any();
+    });
+    registerFunction("log", "setFile", [](const std::vector<std::any>& args) -> std::any {
+        std::string path = std::any_cast<std::string>(args.at(0));
+        if (!ProgramLogSink::install()->openFile(path)) return createErrResult("Failed to open log file: " + path);
+        return createOkResult(true, "bool");
+    });
+
+    // --- terminal ---
+    // terminal.getCursorPosition(): [row, column], counted from 1, as the terminal
+    // reports them; [0, 0] when input or output is not a terminal or it does not answer
+    registerFunction("terminal", "getCursorPosition", [](const std::vector<std::any>&) -> std::any {
+        std::vector<int> position = {0, 0};
+#ifndef _WIN32
+        if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) return position;
+        struct termios saved;
+        if (tcgetattr(STDIN_FILENO, &saved) != 0) return position;
+        struct termios raw = saved;
+        raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO);
+        raw.c_cc[VMIN] = 0;
+        raw.c_cc[VTIME] = 0;
+        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+        std::cout << "\x1b[6n" << std::flush;
+        std::string reply;
+        struct pollfd input = {STDIN_FILENO, POLLIN, 0};
+        while (reply.size() < 32 && poll(&input, 1, 500) > 0) {
+            char c = 0;
+            if (read(STDIN_FILENO, &c, 1) != 1) break;
+            reply += c;
+            if (c == 'R') break;
+        }
+        tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+        int row = 0, column = 0;
+        size_t start = reply.find("\x1b[");
+        if (start != std::string::npos && std::sscanf(reply.c_str() + start + 2, "%d;%d", &row, &column) == 2) {
+            position = {row, column};
+        }
+#endif
+        return position;
+    });
+
+    // --- crypto: password hashing ---
+    // crypto.bcrypt(password, rounds): a bcrypt hash ("$2b$...") made by the system's
+    // libcrypt. Where that is missing or has no bcrypt, a PBKDF2-HMAC-SHA256 hash that
+    // says so itself: "$pbkdf2-sha256$i=<iterations>$<salt>$<key>" (base64).
+    registerFunction("crypto", "bcrypt", [](const std::vector<std::any>& args) -> std::any {
+        std::string password = std::any_cast<std::string>(args.at(0));
+        int rounds = args.size() > 1 ? std::any_cast<int>(args[1]) : 10;
+        if (rounds < 4 || rounds > 31) throw std::runtime_error("crypto.bcrypt: rounds must be between 4 and 31");
+        std::string hash = systemBcrypt(password, "", rounds);
+        if (!hash.empty()) return hash;
+        unsigned char salt[16];
+        if (RAND_bytes(salt, sizeof(salt)) != 1) throw std::runtime_error("crypto.bcrypt: no random bytes available");
+        // 2^rounds blocks of bcrypt are matched with at least 600000 PBKDF2 rounds
+        int iterations = std::max(600000, rounds >= 20 ? 600000 : (1 << rounds) * 100);
+        std::string saltText(reinterpret_cast<char*>(salt), sizeof(salt));
+        return "$pbkdf2-sha256$i=" + std::to_string(iterations) + "$" + base64Text(saltText) + "$" +
+               base64Text(pbkdf2Sha256(password, saltText, iterations));
+    });
+    registerFunction("crypto", "bcryptVerify", [](const std::vector<std::any>& args) -> std::any {
+        std::string password = std::any_cast<std::string>(args.at(0));
+        std::string hash = std::any_cast<std::string>(args.at(1));
+        std::string expected;
+        const std::string prefix = "$pbkdf2-sha256$i=";
+        if (hash.rfind(prefix, 0) == 0) {
+            size_t saltAt = hash.find('$', prefix.size());
+            size_t keyAt = saltAt == std::string::npos ? saltAt : hash.find('$', saltAt + 1);
+            if (keyAt == std::string::npos) return false;
+            int iterations = std::atoi(hash.substr(prefix.size(), saltAt - prefix.size()).c_str());
+            if (iterations < 1 || iterations > 100000000) return false;
+            std::string salt = base64Bytes(hash.substr(saltAt + 1, keyAt - saltAt - 1));
+            expected = hash.substr(0, keyAt + 1) + base64Text(pbkdf2Sha256(password, salt, iterations));
+        } else if (hash.rfind("$2", 0) == 0) {
+            expected = systemBcrypt(password, hash, 0);
+            if (expected.empty()) {
+                throw std::runtime_error("crypto.bcryptVerify: this system's libcrypt cannot check bcrypt hashes");
+            }
+        } else {
+            return false;
+        }
+        return expected.size() == hash.size() && CRYPTO_memcmp(expected.data(), hash.data(), hash.size()) == 0;
+    });
+
+    // --- crypto: RSA (keys are PEM text as bytes) ---
+    // crypto.generateRSAKeyPair(bits): KeyPair { publicKey, privateKey }
+    registerFunction("crypto", "generateRSAKeyPair", [](const std::vector<std::any>& args) -> std::any {
+        int bits = std::any_cast<int>(args.at(0));
+        if (bits < 1024 || bits > 16384) throw std::runtime_error("crypto.generateRSAKeyPair: bits must be between 1024 and 16384");
+        EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+        EVP_PKEY* key = nullptr;
+        bool ok = context && EVP_PKEY_keygen_init(context) == 1 &&
+                  EVP_PKEY_CTX_set_rsa_keygen_bits(context, bits) == 1 && EVP_PKEY_keygen(context, &key) == 1;
+        if (context) EVP_PKEY_CTX_free(context);
+        if (!ok || !key) throw std::runtime_error("crypto.generateRSAKeyPair failed");
+        auto pem = [&](bool isPrivate) {
+            BIO* memory = BIO_new(BIO_s_mem());
+            if (isPrivate) PEM_write_bio_PrivateKey(memory, key, nullptr, nullptr, 0, nullptr, nullptr);
+            else PEM_write_bio_PUBKEY(memory, key);
+            char* text = nullptr;
+            long length = BIO_get_mem_data(memory, &text);
+            std::vector<uint8_t> bytes(text, text + length);
+            BIO_free(memory);
+            return bytes;
+        };
+        auto pair = std::make_shared<ClassInstance>();
+        pair->className = "KeyPair";
+        pair->fields["publicKey"] = RuntimeValue(std::any(pem(false)), "array<byte>");
+        pair->fields["privateKey"] = RuntimeValue(std::any(pem(true)), "array<byte>");
+        EVP_PKEY_free(key);
+        return pair;
+    });
+    // rsaEncrypt(plaintext, publicKey) and rsaDecrypt(ciphertext, privateKey): RSA-OAEP
+    auto rsaCrypt = [](const std::vector<std::any>& args, bool encrypt) -> std::any {
+        std::vector<uint8_t> input = byteList(args.at(0));
+        EVP_PKEY* key = pemKey(byteList(args.at(1)), !encrypt, encrypt ? "crypto.rsaEncrypt" : "crypto.rsaDecrypt");
+        EVP_PKEY_CTX* context = EVP_PKEY_CTX_new(key, nullptr);
+        std::vector<uint8_t> output;
+        size_t length = 0;
+        bool ok = context && (encrypt ? EVP_PKEY_encrypt_init(context) : EVP_PKEY_decrypt_init(context)) == 1 &&
+                  EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_OAEP_PADDING) == 1;
+        auto run = [&](unsigned char* out) {
+            return (encrypt ? EVP_PKEY_encrypt(context, out, &length, input.data(), input.size())
+                            : EVP_PKEY_decrypt(context, out, &length, input.data(), input.size())) == 1;
+        };
+        ok = ok && run(nullptr);
+        if (ok) {
+            output.resize(length);
+            ok = run(output.data());
+            output.resize(ok ? length : 0);
+        }
+        if (context) EVP_PKEY_CTX_free(context);
+        EVP_PKEY_free(key);
+        if (!ok) {
+            throw std::runtime_error(encrypt ? "crypto.rsaEncrypt failed: the data is too long for this key"
+                                             : "crypto.rsaDecrypt failed: wrong key or damaged data");
+        }
+        return output;
+    };
+    registerFunction("crypto", "rsaEncrypt", [rsaCrypt](const std::vector<std::any>& args) -> std::any { return rsaCrypt(args, true); });
+    registerFunction("crypto", "rsaDecrypt", [rsaCrypt](const std::vector<std::any>& args) -> std::any { return rsaCrypt(args, false); });
+    // rsaSign(data, privateKey): an RSA PKCS#1 v1.5 signature of the SHA-256 of the data
+    registerFunction("crypto", "rsaSign", [](const std::vector<std::any>& args) -> std::any {
+        std::vector<uint8_t> data = byteList(args.at(0));
+        EVP_PKEY* key = pemKey(byteList(args.at(1)), true, "crypto.rsaSign");
+        EVP_MD_CTX* context = EVP_MD_CTX_new();
+        size_t length = 0;
+        std::vector<uint8_t> signature;
+        bool ok = context && EVP_DigestSignInit(context, nullptr, EVP_sha256(), nullptr, key) == 1 &&
+                  EVP_DigestSign(context, nullptr, &length, data.data(), data.size()) == 1;
+        if (ok) {
+            signature.resize(length);
+            ok = EVP_DigestSign(context, signature.data(), &length, data.data(), data.size()) == 1;
+            signature.resize(ok ? length : 0);
+        }
+        if (context) EVP_MD_CTX_free(context);
+        EVP_PKEY_free(key);
+        if (!ok) throw std::runtime_error("crypto.rsaSign failed");
+        return signature;
+    });
+    registerFunction("crypto", "rsaVerify", [](const std::vector<std::any>& args) -> std::any {
+        std::vector<uint8_t> data = byteList(args.at(0));
+        std::vector<uint8_t> signature = byteList(args.at(1));
+        EVP_PKEY* key = pemKey(byteList(args.at(2)), false, "crypto.rsaVerify");
+        EVP_MD_CTX* context = EVP_MD_CTX_new();
+        bool ok = context && EVP_DigestVerifyInit(context, nullptr, EVP_sha256(), nullptr, key) == 1 &&
+                  EVP_DigestVerify(context, signature.data(), signature.size(), data.data(), data.size()) == 1;
+        if (context) EVP_MD_CTX_free(context);
+        EVP_PKEY_free(key);
+        ERR_clear_error();
+        return ok;
     });
 }
 

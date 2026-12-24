@@ -62,6 +62,7 @@ private:
     std::unique_ptr<Stmt> selectStatement();
     std::unique_ptr<Stmt> block();
     std::unique_ptr<Stmt> expressionStatement();
+    bool whenArmBody = false; // The next expression statement is the body of a `when` arm
 
     // Expressions
     std::unique_ptr<Expr> expression();

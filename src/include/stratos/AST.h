@@ -27,6 +27,12 @@ class LambdaExpr; // Forward declaration
 class StructInitExpr; // Forward declaration
 class WhenExpr; // Forward declaration
 class ExpectExpr; // Forward declaration
+class IfExpr;
+class ThrowExpr;
+class ElvisExpr;
+class SafeNavExpr;
+class SteppedRangeExpr;
+class GoStmt;
 class InterpolatedStringExpr; // Forward declaration
 class VarDecl;
 class FunctionDecl;
@@ -69,6 +75,12 @@ public:
     virtual void visit(WhenExpr& expr) = 0; // Visit method for WhenExpr
     virtual void visit(InterpolatedStringExpr& expr) = 0; // Visit method for InterpolatedStringExpr
     virtual void visit(ExpectExpr& expr) = 0; // expect <expr> else { ... }
+    virtual void visit(IfExpr& expr) = 0; // if (c) a else b, c ? a : b
+    virtual void visit(ThrowExpr& expr) = 0; // throw <expr>
+    virtual void visit(ElvisExpr& expr) = 0; // a ?: b
+    virtual void visit(SafeNavExpr& expr) = 0; // a?.b
+    virtual void visit(SteppedRangeExpr& expr) = 0; // a..b step n, a downTo b
+    virtual void visit(GoStmt& stmt) = 0; // go f(x);
 
     virtual void visit(VarDecl& stmt) = 0;
     virtual void visit(FunctionDecl& stmt) = 0;
@@ -280,9 +292,82 @@ public:
     Token keyword;
     std::unique_ptr<Expr> expression;
     std::unique_ptr<Stmt> elseBlock;
+    Token errorName; // `else (e) { ... }`: the failure, named in the block (empty lexeme without it)
 
     ExpectExpr(Token keyword, std::unique_ptr<Expr> expression, std::unique_ptr<Stmt> elseBlock)
         : keyword(keyword), expression(std::move(expression)), elseBlock(std::move(elseBlock)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `if (c) a else b` and `c ? a : b` as a value: only the selected branch is evaluated
+class IfExpr : public Expr {
+public:
+    Token keyword;
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<Expr> thenBranch;
+    std::unique_ptr<Expr> elseBranch;
+
+    IfExpr(Token keyword, std::unique_ptr<Expr> condition, std::unique_ptr<Expr> thenBranch,
+           std::unique_ptr<Expr> elseBranch)
+        : keyword(keyword), condition(std::move(condition)), thenBranch(std::move(thenBranch)),
+          elseBranch(std::move(elseBranch)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `throw <expr>`: a statement (`throw e;`) and the right side of `a ?: throw e`
+class ThrowExpr : public Expr {
+public:
+    Token keyword;
+    std::unique_ptr<Expr> value;
+
+    ThrowExpr(Token keyword, std::unique_ptr<Expr> value) : keyword(keyword), value(std::move(value)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `a ?: b`: a, unwrapped, when it has a value; otherwise b (evaluated only then)
+class ElvisExpr : public Expr {
+public:
+    Token op;
+    std::unique_ptr<Expr> left;
+    std::unique_ptr<Expr> right;
+
+    ElvisExpr(Token op, std::unique_ptr<Expr> left, std::unique_ptr<Expr> right)
+        : op(op), left(std::move(left)), right(std::move(right)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `a?.b` and `a?.m(x)`: None when a has no value, otherwise the member of the value.
+// `access` is the function `(it) => it.b` applied to the value.
+class SafeNavExpr : public Expr {
+public:
+    Token op;
+    std::unique_ptr<Expr> subject;
+    std::unique_ptr<Expr> access;
+
+    SafeNavExpr(Token op, std::unique_ptr<Expr> subject, std::unique_ptr<Expr> access)
+        : op(op), subject(std::move(subject)), access(std::move(access)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `a..b step n`, `a..=b step n`, `a downTo b [step n]` (a plain a..b is a BinaryExpr)
+class SteppedRangeExpr : public Expr {
+public:
+    Token op;
+    std::unique_ptr<Expr> from;
+    std::unique_ptr<Expr> to;
+    std::unique_ptr<Expr> step;
+    bool inclusive;
+    bool descending;
+
+    SteppedRangeExpr(Token op, std::unique_ptr<Expr> from, std::unique_ptr<Expr> to, std::unique_ptr<Expr> step,
+                     bool inclusive, bool descending)
+        : op(op), from(std::move(from)), to(std::move(to)), step(std::move(step)), inclusive(inclusive),
+          descending(descending) {}
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };
@@ -355,6 +440,7 @@ public:
     bool isPublic;
     bool isAsync;
     bool isExpressionBody = false; // true for `fn f() T => expr;` (body is a single return)
+    bool isOverride = false;       // declared with `override`: a parent must have the method
 
     FunctionDecl(Token name, std::vector<Parameter> parameters, std::string returnType, std::unique_ptr<std::vector<std::unique_ptr<Stmt>>> body, bool isPublic = false, bool isAsync = false)
         : name(name), parameters(std::move(parameters)), returnType(returnType), body(std::move(body)), documentation(nullptr), isPublic(isPublic), isAsync(isAsync) {}
@@ -431,6 +517,7 @@ class UseStmt : public Stmt {
 public:
     // The module being imported: "math", or a slash-separated path for `use net.http;` ("net/http")
     Token moduleName;
+    std::vector<Token> symbols; // `use math.{sqrt, PI};`: the names usable without the prefix
 
     UseStmt(Token moduleName)
         : moduleName(moduleName) {}
@@ -544,6 +631,18 @@ public:
 
     DeferStmt(Token keyword, std::unique_ptr<Stmt> statement)
         : keyword(keyword), statement(std::move(statement)) {}
+
+    void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
+};
+
+// `go f(x);` and `go fn() { ... };`: `target` is a function value. For a call, the parser
+// wraps it in a function with no parameters (LambdaExpr::spawnsCall).
+class GoStmt : public Stmt {
+public:
+    Token keyword;
+    std::unique_ptr<Expr> target;
+
+    GoStmt(Token keyword, std::unique_ptr<Expr> target) : keyword(keyword), target(std::move(target)) {}
 
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };

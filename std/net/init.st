@@ -19,8 +19,8 @@ enum SocketType {
 
 class Conn {
     var fd: int;
-    var addr: string;
-    var port: int;
+    pub var addr: string;   // the peer for a Conn, the bound address otherwise
+    pub var port: int;      // for a listener on port 0: the port the system gave
 
     pub fn read(buffer: Array<byte>) int;
     pub fn write(data: Array<byte>) int;
@@ -32,8 +32,8 @@ class Conn {
 
 class Listener {
     var fd: int;
-    var addr: string;
-    var port: int;
+    pub var addr: string;   // the peer for a Conn, the bound address otherwise
+    pub var port: int;      // for a listener on port 0: the port the system gave
 
     pub fn accept() Result<Conn, Error>;
     pub fn close() void;
@@ -41,8 +41,8 @@ class Listener {
 
 class UDPConn {
     var fd: int;
-    var addr: string;
-    var port: int;
+    pub var addr: string;   // the peer for a Conn, the bound address otherwise
+    pub var port: int;      // for a listener on port 0: the port the system gave
 
     pub fn readFrom(buffer: Array<byte>) Pair<int, string>;
     pub fn writeTo(data: Array<byte>, addr: string, port: int) int;
@@ -50,8 +50,8 @@ class UDPConn {
 }
 
 class IPAddr {
-    var ip: string;
-    var port: int;
+    pub var ip: string;
+    pub var port: int;
 
     pub fn toString() string;
     pub fn isIPv4() bool;

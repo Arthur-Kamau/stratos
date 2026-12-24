@@ -856,6 +856,25 @@ fn onChange(id: int, callback: any) void {
     __gui_widget_set_onchange(id, callback);
 }
 
+/// What STUI's `onClick={...}` becomes: the handler runs when the widget is clicked.
+fn bindClick(id: int, handler: any) void {
+    onClick(id, handler);
+}
+
+/// What STUI's `onChange={...}` becomes: the handler runs when the widget's value changes.
+fn bindChange(id: int, handler: any) void {
+    onChange(id, handler);
+}
+
+/// Keeps a text widget showing what `format()` returns: the text is set now, and again
+/// whenever a State or Signal that `format` reads changes. Returns the effect's ID
+/// (for disposeEffect). STUI uses it for a Text that shows state: "Count: ${count}".
+fn bindText(id: int, format: any) int {
+    return createEffect(fn() void {
+        setText(id, format());
+    });
+}
+
 /// Set a submit handler on a text field.
 fn onSubmit(id: int, callback: any) void {
     __gui_widget_set_onsubmit(id, callback);

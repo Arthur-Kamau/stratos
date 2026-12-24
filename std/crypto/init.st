@@ -43,9 +43,10 @@ class HMAC {
     pub fn digestHex() string;
 }
 
+// An RSA key pair as PEM text (bytes): pass the parts to rsaEncrypt, rsaSign and so on
 class KeyPair {
-    var publicKey: Array<byte>;
-    var privateKey: Array<byte>;
+    pub var publicKey: Array<byte>;
+    pub var privateKey: Array<byte>;
 }
 
 // ============================================================================

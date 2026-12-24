@@ -1,0 +1,6 @@
+Missing argument for parameter 'height' of function area
+'area' takes 2 arguments, found 3
+Missing argument for parameter 'name' of function greet
+'greet' takes at most 2 arguments, found 3
+'greet' has no parameter named 'nme'
+Missing argument for parameter 'first' of function total

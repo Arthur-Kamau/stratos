@@ -327,29 +327,7 @@ void IRGenerator::visit(CallExpr& expr) {
     }
 
     // 3. Generate Call
-    if (funcName == "__if_expr") {
-        // args[0] = cond, args[1] = then, args[2] = else
-        // Ideally we use 'select' instruction if types match
-        // %res = select i1 %cond, type %then, type %else
-        
-        IRValue cond = args[0];
-        IRValue thenVal = args[1];
-        IRValue elseVal = args[2];
-        
-        // Ensure cond is i1
-        std::string condReg = cond.reg;
-        if (cond.type != "i1") {
-             std::string castReg = nextReg();
-             emit(castReg + " = icmp ne " + cond.type + " " + cond.reg + ", " + getDefaultValue(cond.type));
-             condReg = castReg;
-        }
-        
-        std::string resReg = nextReg();
-        // Assume result type is thenVal.type (simple inference)
-        emit(resReg + " = select i1 " + condReg + ", " + thenVal.type + " " + thenVal.reg + ", " + elseVal.type + " " + elseVal.reg);
-        lastVal = {resReg, thenVal.type};
-        
-    } else if (funcName == "print") {
+    if (funcName == "print") {
         // Handle printf special case with proper format specifiers
         if (args.empty()) return;
 
@@ -1068,6 +1046,56 @@ void IRGenerator::visit(ExpectExpr& expr) {
     // Not supported by the LLVM IR backend (interpreter only).
     emit("; unsupported: expect/else");
     lastVal = {"0", "i32"};
+}
+
+void IRGenerator::visit(IfExpr& expr) {
+    // %res = select i1 %cond, type %then, type %else (both sides are computed)
+    expr.condition->accept(*this);
+    IRValue cond = lastVal;
+    expr.thenBranch->accept(*this);
+    IRValue thenVal = lastVal;
+    expr.elseBranch->accept(*this);
+    IRValue elseVal = lastVal;
+
+    std::string condReg = cond.reg;
+    if (cond.type != "i1") {
+        std::string castReg = nextReg();
+        emit(castReg + " = icmp ne " + cond.type + " " + cond.reg + ", " + getDefaultValue(cond.type));
+        condReg = castReg;
+    }
+    std::string resReg = nextReg();
+    emit(resReg + " = select i1 " + condReg + ", " + thenVal.type + " " + thenVal.reg + ", " + elseVal.type + " " +
+         elseVal.reg);
+    lastVal = {resReg, thenVal.type};
+}
+
+void IRGenerator::visit(ThrowExpr& expr) {
+    // Not supported by the LLVM IR backend (interpreter only): there is no unwinding runtime.
+    emit("; unsupported: throw");
+    lastVal = {"0", "i32"};
+}
+
+void IRGenerator::visit(ElvisExpr& expr) {
+    // Not supported by the LLVM IR backend (interpreter only).
+    emit("; unsupported: ?:");
+    lastVal = {"0", "i32"};
+}
+
+void IRGenerator::visit(SafeNavExpr& expr) {
+    // Not supported by the LLVM IR backend (interpreter only).
+    emit("; unsupported: ?.");
+    lastVal = {"0", "i32"};
+}
+
+void IRGenerator::visit(SteppedRangeExpr& expr) {
+    // Not supported by the LLVM IR backend (interpreter only).
+    emit("; unsupported: range with step / downTo");
+    lastVal = {"0", "i32"};
+}
+
+void IRGenerator::visit(GoStmt& stmt) {
+    // Not supported by the LLVM IR backend (interpreter only): there is no goroutine runtime.
+    emit("; unsupported: go");
 }
 
 void IRGenerator::visit(SelectStmt& stmt) {

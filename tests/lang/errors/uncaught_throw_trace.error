@@ -1,0 +1,6 @@
+Uncaught exception: insufficient funds: 20 > 5
+  at Account.withdraw (uncaught_throw_trace.st:12)
+  at pay (uncaught_throw_trace.st:19)
+  at <function> (line 25)
+  at settle (uncaught_throw_trace.st:24)
+  at main (uncaught_throw_trace.st:32)

@@ -1,0 +1,22 @@
+true
+["a.txt", "empty.txt", "sub/", "sub/b.txt"]
+true
+hello hello hello hello hello hello hello hello
+deep
+true
+true
+["a.txt", "empty.txt", "sub/", "sub/b.txt", "extra.txt"]
+true
+5
+true
+true
+true
+["empty.txt", "extra.txt"]
+true
+replaced
+false
+true
+["extra.txt"]
+true
+true
+true

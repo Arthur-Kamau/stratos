@@ -1,3 +1,4 @@
+#include "stratos/NativeRegistry.h"
 #include "stratos/DevToolsServer.h"
 #include "stratos/MemoryProfiler.h"
 #include "stratos/DebugEngine.h"
@@ -163,6 +164,10 @@ DevToolsServer::~DevToolsServer() {
 void DevToolsServer::start() {
     if (running_) {
         std::cerr << "[DevTools] Server already running" << std::endl;
+        return;
+    }
+    if (networkDisabled()) {
+        std::cerr << "[DevTools] Not started: network access is turned off (STRATOS_NO_NET=1)" << std::endl;
         return;
     }
 

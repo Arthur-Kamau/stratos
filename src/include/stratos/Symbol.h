@@ -32,6 +32,9 @@ struct Symbol {
     std::vector<std::string> paramTypes;
     std::string returnType;
     bool checkArguments = false; // A function of the program whose calls are type-checked
+    std::vector<std::string> paramNames;
+    size_t requiredParams = 0;   // Parameters without a default value (the variadic one aside)
+    bool isVariadic = false;     // The last parameter takes the remaining arguments
 
     // Helper constructors
     static Symbol Variable(std::string name, std::string type, bool isMutable, bool isPublic = false, int line = 0, int column = 0, std::string file = "") {

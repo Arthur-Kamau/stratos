@@ -9,9 +9,10 @@ use math;
 // Types
 // ============================================================================
 
+// List, Set, Queue and Stack are objects (shared when assigned or passed, unlike arrays);
+// the interpreter provides the methods declared without a body.
 class Set<T> {
-    var items: Array<T>;
-    var size: int;
+    pub var items: Array<T>;
 
     pub fn add(item: T) bool;
     pub fn remove(item: T) bool;
@@ -31,7 +32,6 @@ class Set<T> {
 
 class List<T> {
     pub var items: Array<T>;
-    var size: int;
 
     pub fn add(item: T) void;
     pub fn get(index: int) T;
@@ -57,13 +57,9 @@ class List<T> {
 }
 
 class Map<K, V> {
-    var keys: Array<K>;
-    var values: Array<V>;
-    var size: int;
-    
     pub fn put(key: K, value: V) void;
     pub fn get(key: K) V?;
-    pub fn remove(key: K) V?;
+    pub fn remove(key: K) bool;
     pub fn containsKey(key: K) bool;
     pub fn clear() void;
     pub fn isEmpty() bool;
@@ -75,10 +71,7 @@ class Map<K, V> {
 }
 
 class Queue<T> {
-    var items: Array<T>;
-    var front: int;
-    var rear: int;
-    var size: int;
+    pub var items: Array<T>;
 
     pub fn enqueue(item: T) void;
     pub fn dequeue() T?;
@@ -91,8 +84,7 @@ class Queue<T> {
 }
 
 class Stack<T> {
-    var items: Array<T>;
-    var top: int;
+    pub var items: Array<T>;
 
     pub fn push(item: T) void;
     pub fn pop() T?;

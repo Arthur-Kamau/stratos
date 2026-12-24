@@ -130,6 +130,42 @@ void Optimizer::visit(ExpectExpr& expr) {
     lastConst.type = 0;
 }
 
+void Optimizer::visit(IfExpr& expr) {
+    expr.condition->accept(*this);
+    expr.thenBranch->accept(*this);
+    expr.elseBranch->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(ThrowExpr& expr) {
+    expr.value->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(ElvisExpr& expr) {
+    expr.left->accept(*this);
+    expr.right->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(SafeNavExpr& expr) {
+    expr.subject->accept(*this);
+    expr.access->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(SteppedRangeExpr& expr) {
+    expr.from->accept(*this);
+    expr.to->accept(*this);
+    expr.step->accept(*this);
+    lastConst.type = 0;
+}
+
+void Optimizer::visit(GoStmt& stmt) {
+    stmt.target->accept(*this);
+    lastConst.type = 0;
+}
+
 void Optimizer::visit(TryStmt& stmt) {
     if (stmt.tryBlock) stmt.tryBlock->accept(*this);
     for (auto& clause : stmt.catches) {

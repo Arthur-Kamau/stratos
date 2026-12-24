@@ -1,4 +1,5 @@
 #include "stratos/WebSocket.h"
+#include "stratos/NativeRegistry.h"
 #include <iostream>
 #include <sstream>
 #include <cstring>
@@ -175,6 +176,9 @@ int WebSocketManager::connect(const std::string& url) {
     int port;
     std::string path;
 
+    if (networkDisabled()) {
+        throw std::runtime_error("websocket.connect is disabled: network access is turned off (STRATOS_NO_NET=1)");
+    }
     if (!parseUrl(url, host, port, path)) {
         throw std::runtime_error("Invalid WebSocket URL: " + url);
     }
@@ -459,6 +463,9 @@ bool WebSocketManager::performServerHandshake(int clientSocket) {
 }
 
 int WebSocketManager::createServer(int port) {
+    if (networkDisabled()) {
+        throw std::runtime_error("websocket.createServer is disabled: network access is turned off (STRATOS_NO_NET=1)");
+    }
     // Create server socket
     int serverSocket = ::socket(AF_INET, SOCK_STREAM, 0);
     if (serverSocket < 0) {

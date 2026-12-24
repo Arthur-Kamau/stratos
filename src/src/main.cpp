@@ -3,6 +3,9 @@
 
 #include <iostream>
 #include <vector>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 #include <string>
 #include <fstream>
 #include <sstream>
@@ -127,8 +130,9 @@ void printHelp() {
     std::cout << "  stratos get <url>              Fetch a dependency from URL\n";
     std::cout << "  stratos get --update           Update all dependencies and regenerate lock file\n";
     std::cout << "  stratos get --verify           Verify lock file matches installed dependencies\n";
-    std::cout << "  stratos test                   Run test cases from cases/ directory\n";
-    std::cout << "  stratos test --verbose         Run tests with detailed output\n";
+    std::cout << "  stratos check <path> --syntax  Check the syntax only (no semantic analysis)\n";
+    std::cout << "  stratos test [path]            Run every *_test.st file under the path (default: .)\n";
+    std::cout << "  stratos test --verbose         ...and show the output of passing files too\n";
     std::cout << "  stratos doc generate           Generate documentation (uses stratos.conf)\n";
     std::cout << "  stratos doc generate -s <dir>  Generate docs from source directory\n";
     std::cout << "  stratos doc generate -f html   Generate HTML documentation\n";
@@ -602,6 +606,36 @@ int handleSTUI(int argc, char* argv[]) {
             stui::STUIParser parser(tokens, inputPath);
             auto stuiFile = parser.parse();
 
+            // The program the file stands for must pass the semantic checks too: a
+            // handler that calls something std/gui does not have is found here
+            // (not for a project built for the web: its handlers are for the browser)
+            fs::path absolute = fs::absolute(inputPath);
+            fs::path root = absolute.parent_path().filename() == "src" ? absolute.parent_path().parent_path()
+                                                                       : absolute.parent_path();
+            bool forWeb = false;
+            {
+                std::ifstream conf(root / "stratos.conf");
+                std::string line;
+                while (std::getline(conf, line)) {
+                    size_t key = line.find("target");
+                    size_t equals = line.find('=');
+                    if (key != std::string::npos && equals != std::string::npos && key < equals &&
+                        line.find("web", equals) != std::string::npos &&
+                        line.find_first_not_of(" \t") == key) {
+                        forWeb = true;
+                    }
+                }
+            }
+            if (!forWeb) {
+                stui::STUITranspiler transpiler;
+                auto statements = transpiler.transpile(stuiFile);
+                SemanticAnalyzer analyzer(root.string());
+                if (!analyzer.analyze(statements)) {
+                    std::cerr << "Error: " << inputPath << " does not pass the semantic checks\n";
+                    return 1;
+                }
+            }
+
             std::cout << "OK: " << inputPath << " (" << stuiFile.components.size() << " components)\n";
             for (const auto& comp : stuiFile.components) {
                 std::cout << "  component " << comp.name;
@@ -724,6 +758,7 @@ static fs::path bundleCacheRoot() {
 
 int handleRun(int argc, char* argv[]);
 int handleCheck(int argc, char* argv[]);
+int handleSTUI(int argc, char* argv[]);
 std::optional<std::string> resolveEntryPoint(const std::string& inputPath);
 
 // Runs the program appended to this executable. Every command-line argument belongs to
@@ -820,7 +855,9 @@ static int runBundle(const std::string& payload, int argc, char* argv[]) {
 }
 
 // The std directory that this stratos uses, to copy into a bundle.
-static std::optional<fs::path> findStdDirectory() {
+// The std directory, looked for where `stratos run` finds std modules, in that order:
+// STRATOS_STD, beside the binary, in the project, then in and above the working directory.
+static std::optional<fs::path> findStdDirectory(const fs::path& projectRoot) {
     std::vector<fs::path> candidates;
     if (const char* dir = std::getenv("STRATOS_STD"); dir && *dir) candidates.push_back(dir);
     std::string exe = ownExecutablePath();
@@ -830,7 +867,13 @@ static std::optional<fs::path> findStdDirectory() {
         candidates.push_back(binDir.parent_path() / "lib" / "stratos" / "std");
         candidates.push_back(binDir.parent_path() / "share" / "stratos" / "std");
     }
-    candidates.push_back(fs::current_path() / "std");
+    std::error_code ignored;
+    fs::path here = fs::current_path(ignored);
+    if (!projectRoot.empty()) candidates.push_back(projectRoot / "std");
+    candidates.push_back(here / "std");
+    candidates.push_back(here / "build" / "std");
+    candidates.push_back(here.parent_path() / "std");
+    candidates.push_back(here.parent_path() / "build" / "std");
     for (const auto& candidate : candidates) {
         if (fs::is_regular_file(candidate / "math" / "init.st") || fs::is_regular_file(candidate / "io" / "init.st")) {
             return candidate;
@@ -893,6 +936,27 @@ static int writeBundle(const std::string& inputPath, const std::string& requeste
         return 1;
     }
 
+    // The standard library, found the way `run` finds it (the working directory counts, and
+    // the check below runs from the project's directory): remembered for the module lookups
+    auto stdDir = findStdDirectory(sourceRoot);
+    if (!stdDir) {
+        std::cerr << "Error: cannot find the standard library to put in the executable.\n";
+        std::cerr << "       Set STRATOS_STD to the directory that holds math/, io/, strings/, ...\n";
+        return 1;
+    }
+
+    if (stdDir && !std::getenv("STRATOS_STD")) {
+        std::error_code absoluteProblem;
+        fs::path absoluteStd = fs::absolute(*stdDir, absoluteProblem);
+        if (!absoluteProblem) {
+#ifdef _WIN32
+            _putenv_s("STRATOS_STD", absoluteStd.string().c_str());
+#else
+            setenv("STRATOS_STD", absoluteStd.string().c_str(), 1);
+#endif
+        }
+    }
+
     // The program must be valid: a bundle of a program that does not check is no use
     {
         std::vector<std::string> checkArgs = {"stratos", "check", *entryFile};
@@ -910,13 +974,6 @@ static int writeBundle(const std::string& inputPath, const std::string& requeste
             std::cerr << "✗ Build failed: " << *entryFile << " does not pass 'stratos check'\n";
             return 1;
         }
-    }
-
-    auto stdDir = findStdDirectory();
-    if (!stdDir) {
-        std::cerr << "Error: cannot find the standard library to put in the executable.\n";
-        std::cerr << "       Set STRATOS_STD to the directory that holds math/, io/, strings/, ...\n";
-        return 1;
     }
 
     // Collect the files: the whole project (a single file: the .st files beside it)
@@ -939,7 +996,8 @@ static int writeBundle(const std::string& inputPath, const std::string& requeste
                 continue;
             }
             if (!it->is_regular_file(problem) || it->is_symlink(problem)) continue;
-            if (onlySources && it->path().extension() != ".st" && it->path().filename() != "stratos.conf") continue;
+            if (onlySources && it->path().extension() != ".st" && it->path().filename() != "stratos.conf" &&
+                it->path().filename() != "NATIVE_IN_INTERPRETER") continue;
             if (fs::equivalent(it->path(), output, problem)) continue;
             totalBytes += it->file_size(problem);
             files.emplace_back(prefix + "/" + fs::relative(it->path(), root, problem).generic_string(), it->path());
@@ -1707,6 +1765,7 @@ int handleRun(int argc, char* argv[]) {
         std::string err = e.what();
         if (err.find("Undefined function: main") == std::string::npos) {
             std::cerr << "Runtime error: " << err << std::endl;
+            std::cerr << Interpreter::errorTraceFor(err); // Where it was raised, when known
             if (devtoolsServer) devtoolsServer->stop();
             return 1;
         }
@@ -1732,93 +1791,120 @@ struct TestResult {
     double executionTime;
 };
 
+// `stratos test [path] [-v]`: runs every *_test.st file under the path (the current
+// directory by default), each as its own program. A file passes when it exits with 0 and
+// prints no "[FAIL]" line (what the assertions of std/testing print).
+static std::string shellQuoted(const std::string& text) {
+#ifdef _WIN32
+    return "\"" + text + "\"";
+#else
+    std::string quoted = "'";
+    for (char c : text) {
+        if (c == '\'') quoted += "'\\''";
+        else quoted += c;
+    }
+    return quoted + "'";
+#endif
+}
+
 int handleTest(int argc, char* argv[]) {
     bool verbose = false;
+    std::string root = ".";
 
-    // Parse options
     for (int i = 2; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
+        } else if (!arg.empty() && arg[0] != '-') {
+            root = arg;
+        } else {
+            std::cerr << "Error: unknown option for 'stratos test': " << arg << std::endl;
+            return 1;
         }
     }
-
-    std::string casesDir = "../../cases";  // Relative to build directory
-
-    // Try alternative paths if default doesn't exist
-    if (!fs::exists(casesDir)) {
-        casesDir = "../cases";
-    }
-    if (!fs::exists(casesDir)) {
-        casesDir = "cases";
-    }
-
-    std::cout << "Running Stratos Test Suite...\n";
-    std::cout << "Test directory: " << casesDir << "\n\n";
-
-    if (!fs::exists(casesDir) || !fs::is_directory(casesDir)) {
-        std::cerr << "Error: Test cases directory not found: " << casesDir << std::endl;
+    if (!fs::exists(root)) {
+        std::cerr << "Error: no such file or directory: " << root << std::endl;
         return 1;
     }
+
+    const std::string suffix = "_test.st";
+    auto isTestFile = [&](const fs::path& path) {
+        std::string name = path.filename().string();
+        return name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    std::vector<std::string> files;
+    if (fs::is_regular_file(root)) {
+        files.push_back(root);
+    } else {
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            std::string name = it->path().filename().string();
+            if (it->is_directory(ec)) {
+                // Build output, fetched dependencies and hidden directories hold no tests of this project
+                if (name == "build" || name == "deps" || name == "node_modules" || (name.size() > 1 && name[0] == '.')) {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
+            if (isTestFile(it->path())) files.push_back(it->path().string());
+        }
+        std::sort(files.begin(), files.end());
+    }
+    if (files.empty()) {
+        std::cout << "No test files (*_test.st) found under " << root << std::endl;
+        return 0;
+    }
+
+    std::string self = ownExecutablePath();
+    if (self.empty()) self = argv[0];
 
     std::vector<TestResult> results;
     int passed = 0;
     int failed = 0;
-
-    for (const auto& entry : fs::directory_iterator(casesDir)) {
-        if (entry.path().extension() == ".st") {
-            TestResult result;
-            result.testName = entry.path().filename().string();
-
-            if (verbose) {
-                std::cout << "Running " << result.testName << "... ";
-            }
-
-            CompileResult compileResult = compileFile(entry.path().string(), "", false);
-
-            result.passed = compileResult.success;
-            result.errorMessage = compileResult.errorMessage;
-            result.executionTime = compileResult.compilationTime;
-
-            results.push_back(result);
-
-            if (result.passed) {
-                passed++;
-                if (verbose) {
-                    std::cout << "✓ PASS (" << result.executionTime << "ms)\n";
-                } else {
-                    std::cout << ".";
-                }
-            } else {
-                failed++;
-                if (verbose) {
-                    std::cout << "✗ FAIL\n";
-                    std::cout << "  Error: " << result.errorMessage << "\n";
-                } else {
-                    std::cout << "F";
-                }
-            }
+    for (const auto& file : files) {
+        TestResult result;
+        result.testName = file;
+        auto start = std::chrono::steady_clock::now();
+        std::string output;
+        int status = -1;
+        std::string command = shellQuoted(self) + " run " + shellQuoted(file) + " 2>&1";
+#ifdef _WIN32
+        FILE* pipe = _popen(("\"" + command + "\"").c_str(), "r");
+#else
+        FILE* pipe = popen(command.c_str(), "r");
+#endif
+        if (pipe) {
+            char buffer[4096];
+            size_t count = 0;
+            while ((count = fread(buffer, 1, sizeof(buffer), pipe)) > 0) output.append(buffer, count);
+#ifdef _WIN32
+            status = _pclose(pipe);
+#else
+            status = pclose(pipe);
+            if (status != -1 && WIFEXITED(status)) status = WEXITSTATUS(status);
+            else if (status != -1) status = 1; // Ended by a signal
+#endif
         }
+        result.executionTime = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        bool reportedFailure = output.rfind("[FAIL]", 0) == 0 || output.find("\n[FAIL]") != std::string::npos;
+        result.passed = status == 0 && !reportedFailure;
+        if (!result.passed) {
+            result.errorMessage = status != 0 ? "exit code " + std::to_string(status) : "an assertion failed";
+        }
+        (result.passed ? passed : failed)++;
+        std::cout << (result.passed ? "PASS  " : "FAIL  ") << file;
+        if (!result.passed) std::cout << "  (" << result.errorMessage << ")";
+        std::cout << "\n";
+        if ((verbose || !result.passed) && !output.empty()) {
+            std::istringstream lines(output);
+            std::string line;
+            while (std::getline(lines, line)) std::cout << "      " << line << "\n";
+        }
+        results.push_back(result);
     }
 
-    if (!verbose) std::cout << "\n";
-
-    std::cout << "\n==========================================\n";
-    std::cout << "Test Results: " << passed << " passed, " << failed << " failed\n";
-    std::cout << "Total: " << (passed + failed) << " tests\n";
-    std::cout << "==========================================\n";
-
-    // Show failed tests summary
-    if (failed > 0) {
-        std::cout << "\nFailed Tests:\n";
-        for (const auto& result : results) {
-            if (!result.passed) {
-                std::cout << "  ✗ " << result.testName << "\n";
-                std::cout << "    " << result.errorMessage << "\n";
-            }
-        }
-    }
-
+    std::cout << "\nTest files: " << (passed + failed) << "   passed: " << passed << "   failed: " << failed << "\n";
     return (failed > 0) ? 1 : 0;
 }
 
@@ -2617,10 +2703,11 @@ int handleCheck(int argc, char* argv[]) {
     // Parse arguments
     std::string inputPath;
     bool verbose = false;
+    bool syntaxOnly = false;
 
     if (argc < 3) {
         std::cerr << "Error: No input file specified\n";
-        std::cerr << "Usage: stratos check <file.st>\n";
+        std::cerr << "Usage: stratos check <file.st> [--syntax]\n";
         std::cerr << "       stratos check <directory>\n";
         return 1;
     }
@@ -2632,18 +2719,30 @@ int handleCheck(int argc, char* argv[]) {
         std::string arg = argv[i];
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
+        } else if (arg == "--syntax") {
+            syntaxOnly = true; // Lexer and parser only: for fragments that are not whole programs
         }
     }
 
     // Check if input is a directory
     if (fs::is_directory(inputPath)) {
-        std::cout << "Checking all .st files in: " << inputPath << "\n";
+        std::cout << "Checking all .st and .stui files in: " << inputPath << "\n";
 
         int totalFiles = 0;
         int successCount = 0;
         int failCount = 0;
 
         for (const auto& entry : fs::recursive_directory_iterator(inputPath)) {
+            if (entry.path().extension() == ".stui" && !syntaxOnly) {
+                // A STUI file: its syntax, and the semantic checks on the program it stands for
+                totalFiles++;
+                std::string filePath = entry.path().string();
+                std::string program = "stratos", command = "check";
+                char* stuiArgv[] = {program.data(), command.data(), filePath.data()};
+                if (handleSTUI(3, stuiArgv) == 0) successCount++;
+                else failCount++;
+                continue;
+            }
             if (entry.path().extension() == ".st") {
                 totalFiles++;
                 std::string filePath = entry.path().string();
@@ -2682,7 +2781,7 @@ int handleCheck(int argc, char* argv[]) {
 
                     // Semantic Analysis
                     SemanticAnalyzer analyzer;
-                    if (!analyzer.analyze(statements)) {
+                    if (!syntaxOnly && !analyzer.analyze(statements)) {
                         std::cerr << "✗ " << filePath << ": Semantic analysis failed\n";
                         failCount++;
                         continue;
@@ -2740,11 +2839,15 @@ int handleCheck(int argc, char* argv[]) {
         // Parsing
         Parser parser(tokens);
         std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
+        if (parser.hadError()) {
+            std::cerr << "✗ Syntax errors found\n";
+            return 1;
+        }
         if (verbose) std::cout << "  ✓ Parser OK (" << statements.size() << " statements)\n";
 
         // Semantic Analysis
         SemanticAnalyzer analyzer;
-        if (!analyzer.analyze(statements)) {
+        if (!syntaxOnly && !analyzer.analyze(statements)) {
             std::cerr << "✗ Semantic analysis failed\n";
             return 1;
         }

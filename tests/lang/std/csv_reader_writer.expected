@@ -1,0 +1,11 @@
+[["a", "b"], ["x;y", "say "hi""], ["1", "2"]]
+["p", "q", "r"]
+true
+[["a", "b"]]
+plain,"with,comma","with ""quote""",
+a,b
+1,2
+3
+[["a", "b"], ["1", "2"]]
+true
+true
