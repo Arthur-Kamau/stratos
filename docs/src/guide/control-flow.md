@@ -18,9 +18,9 @@ fn main() {
     val age = 20;
 
     if (age >= 18) {
-        print("Adult");
+        println("Adult");
     } else {
-        print("Minor");
+        println("Minor");
     }
 }
 ```
@@ -34,11 +34,11 @@ fn main() {
     val age = 20;
 
     if (age > 60) {
-        print("Senior");
+        println("Senior");
     } else if (age > 18) {
-        print("Adult");
+        println("Adult");
     } else {
-        print("Child");
+        println("Child");
     }
 }
 ```
@@ -53,25 +53,20 @@ package main;
 fn main() {
     val age = 20;
     val status = if (age >= 18) "Adult" else "Minor";
-    print(status);  // "Adult"
+    println(status);  // "Adult"
 
     // More complex example
     val grade = 85;
-    val result = if (grade >= 90) {
-        "Excellent"
-    } else if (grade >= 75) {
-        "Good"
-    } else if (grade >= 60) {
-        "Pass"
-    } else {
-        "Fail"
-    };
-    print(result);  // "Good"
+    val result = if (grade >= 90) "Excellent"
+        else if (grade >= 75) "Good"
+        else if (grade >= 60) "Pass"
+        else "Fail";
+    println(result);  // "Good"
 }
 ```
 
 ::: tip If as Expression
-In Stratos, `if` is an expression that returns a value. This allows you to assign the result directly to a variable, reducing the need for mutable state.
+In Stratos, `if` is an expression that returns a value. This allows you to assign the result directly to a variable, reducing the need for mutable state. Each branch of an `if` expression is a single expression, not a `{ ... }` block. Use `when` if a branch needs several statements.
 :::
 
 ## While Loops
@@ -84,7 +79,7 @@ package main;
 fn main() {
     var i = 0;
     while (i < 10) {
-        print(i);
+        println(i);
         i++;
     }
 }
@@ -99,7 +94,7 @@ package main;
 fn main() {
     var count = 0;
     while (true) {
-        print(count);
+        println(count);
         count++;
 
         if (count >= 5) {
@@ -124,7 +119,7 @@ fn main() {
             continue;  // Skip even numbers
         }
 
-        print(i);
+        println(i);
     }
 }
 // Prints: 1, 3, 5, 7, 9
@@ -145,7 +140,7 @@ fn main() {
     val fruits = ["apple", "banana", "orange"];
 
     for val fruit in fruits {
-        print(fruit);
+        println(fruit);
     }
 }
 // Output:
@@ -163,7 +158,7 @@ fn main() {
     val numbers = [10, 20, 30, 40, 50];
 
     for val i in 0..numbers.length() {
-        print("Index $i: ${numbers[i]}");
+        println("Index $i: ${numbers[i]}");
     }
 }
 // Output:
@@ -180,16 +175,16 @@ fn main() {
 package main;
 
 fn main() {
-    // Loop from 0 to 5 (inclusive)
+    // Loop from 0 to 4 (the end of `..` is exclusive)
     for val i in 0..5 {
-        print(i);
+        println(i);
     }
     // Prints: 0, 1, 2, 3, 4, 5
 
     // Use with array length
     val items = ["a", "b", "c"];
     for val i in 0..items.length() {
-        print("Item $i: ${items[i]}");
+        println("Item $i: ${items[i]}");
     }
 }
 ```
@@ -247,16 +242,16 @@ fn main() {
 
     when (userType) {
         "admin" -> {
-            print("Full Access");
+            println("Full Access");
         }
         "editor" -> {
-            print("Edit Access");
+            println("Edit Access");
         }
         "viewer" -> {
-            print("Read Only");
+            println("Read Only");
         }
         else -> {
-            print("No Access");
+            println("No Access");
         }
     }
 }
@@ -272,13 +267,13 @@ fn main() {
     val userType = "editor";
 
     val accessLevel = when (userType) {
-        "admin" -> "Full Access"
-        "editor" -> "Edit Access"
-        "viewer" -> "Read Only"
-        else -> "No Access"
+        "admin" -> "Full Access";
+        "editor" -> "Edit Access";
+        "viewer" -> "Read Only";
+        else -> "No Access";
     };
 
-    print(accessLevel);  // "Edit Access"
+    println(accessLevel);  // "Edit Access"
 }
 ```
 
@@ -291,14 +286,14 @@ fn main() {
     val score = 85;
 
     val grade = when (score) {
-        90..100 -> "A"
-        80..89 -> "B"
-        70..79 -> "C"
-        60..69 -> "D"
-        else -> "F"
+        in 90..=100 -> "A";
+        in 80..=89 -> "B";
+        in 70..=79 -> "C";
+        in 60..=69 -> "D";
+        else -> "F";
     };
 
-    print("Grade: " + grade);  // "Grade: B"
+    println("Grade: " + grade);  // "Grade: B"
 }
 ```
 
@@ -312,13 +307,13 @@ fn main() {
 
     when (day) {
         "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" -> {
-            print("Weekday");
+            println("Weekday");
         }
         "Saturday", "Sunday" -> {
-            print("Weekend");
+            println("Weekend");
         }
         else -> {
-            print("Invalid day");
+            println("Invalid day");
         }
     }
 }
@@ -338,13 +333,13 @@ fn main() {
 
     when (age) {
         _ if age >= 18 and hasLicense -> {
-            print("Can drive");
+            println("Can drive");
         }
         _ if age >= 18 -> {
-            print("Can vote but not drive");
+            println("Can vote but not drive");
         }
         else -> {
-            print("Minor");
+            println("Minor");
         }
     }
 }
@@ -364,11 +359,11 @@ package main;
 
 fn classifyNumber(num: int) string {
     return when {
-        num < 0 -> "Negative"
-        num == 0 -> "Zero"
-        num > 0 and num <= 10 -> "Small Positive"
-        num > 10 and num <= 100 -> "Medium Positive"
-        else -> "Large Positive"
+        num < 0 -> "Negative";
+        num == 0 -> "Zero";
+        num > 0 and num <= 10 -> "Small Positive";
+        num > 10 and num <= 100 -> "Medium Positive";
+        else -> "Large Positive";
     };
 }
 
@@ -393,14 +388,14 @@ fn main() {
 
     for val num in numbers {
         val classification = classifyNumber(num);
-        print("$num is $classification");
+        println("$num is $classification");
     }
 
     // Check for primes
-    print("\nPrime numbers from 1 to 20:");
-    for val i in 1..20 {
+    println("\nPrime numbers from 1 to 20:");
+    for val i in 1..=20 {
         if (isPrime(i)) {
-            print(i);
+            println(i);
         }
     }
 
@@ -409,13 +404,13 @@ fn main() {
 
     for val user in users {
         val access = when (user) {
-            "admin" -> "full"
-            "editor" -> "write"
-            "viewer" -> "read"
-            else -> "none"
+            "admin" -> "full";
+            "editor" -> "write";
+            "viewer" -> "read";
+            else -> "none";
         };
 
-        print("$user has $access access");
+        println("$user has $access access");
     }
 }
 ```
@@ -452,15 +447,15 @@ A classic programming exercise demonstrating control flow:
 package main;
 
 fn main() {
-    for val i in 1..100 {
+    for val i in 1..=100 {
         val output = when {
-            i % 15 == 0 -> "FizzBuzz"
-            i % 3 == 0 -> "Fizz"
-            i % 5 == 0 -> "Buzz"
-            else -> "$i"
+            i % 15 == 0 -> "FizzBuzz";
+            i % 3 == 0 -> "Fizz";
+            i % 5 == 0 -> "Buzz";
+            else -> "$i";
         };
 
-        print(output);
+        println(output);
     }
 }
 ```
@@ -483,8 +478,8 @@ fn main() {
     val result = divide(10, 2);
 
     when (result) {
-        Some(value) -> print("Result: " + value)
-        None -> print("Cannot divide by zero")
+        Some(value) -> println("Result: " + value);
+        None -> println("Cannot divide by zero");
     }
 }
 ```
@@ -497,8 +492,13 @@ Handle errors elegantly with Result pattern matching:
 package main;
 
 fn parseAge(input: string) Result<int, Error> {
-    val age = input.toInt();
-    
+    val parsed = input as? int;
+    when (parsed) {
+        None -> return Err(Error("Not a number"));
+        else -> {}
+    }
+    val age = parsed as int;
+
     if (age < 0) {
         return Err(Error("Age cannot be negative"));
     }
@@ -515,16 +515,16 @@ fn main() {
     for val input in inputs {
         val result = parseAge(input);
 
-        match (result) {
-            Ok(age) -> print("$input is valid: $age years")
-            Err(error) -> print("$input is invalid: ${error.message}")
+        when (result) {
+            Ok(age) -> println("$input is valid: $age years");
+            Err(error) -> println("$input is invalid: ${error.message}");
         }
     }
 }
 ```
 
 ::: tip Match vs When
-Both `match` and `when` can be used for pattern matching. Use `match` when working with Result and Option types for clarity, and `when` for general pattern matching.
+`when` is the only pattern matching construct. It handles plain values, ranges, guards, and `Result` and `Optional` values. There is no `match` keyword.
 :::
 
 ## Best Practices
@@ -561,11 +561,11 @@ When patterns need additional conditions, use guards (`_ if condition`) to keep 
 | `if` expression | Conditional value | `val result = if (x > 0) "pos" else "neg"` |
 | `while` | Loop while condition is true | `while (i < 10) { i++; }` |
 | `for-in` | Iterate over collection | `for val x in array { ... }` |
-| `range` | Numeric range (inclusive) | `for val i in 0..5 { ... }` |
-| `when` | Pattern matching | `when (x) { 1 -> ..., else -> ... }` |
+| `range` | Numeric range (`..` excludes the end, `..=` includes it) | `for val i in 0..5 { ... }` |
+| `when` | Pattern matching | `when (x) { 1 -> ...; else -> ...; }` |
 | `when` expression | Pattern matching value | `val result = when (x) { ... }` |
 | `when` with guards | Conditional patterns | `_ if condition -> ...` |
-| `match` | Pattern matching (Result/Option) | `match (result) { Ok(v) -> ..., Err(e) -> ... }` |
+| `when` on `Result`/`Optional` | Pattern matching on wrapped values | `when (result) { Ok(v) -> ...; Err(e) -> ...; }` |
 | `break` | Exit loop early | `break;` |
 | `continue` | Skip to next iteration | `continue;` |
 | `return` | Exit function | `return value;` |
@@ -590,13 +590,13 @@ class Point {
 
 fn classifyPoint(point: Point) string {
     return when {
-        point.x == 0 and point.y == 0 -> "Origin"
-        point.x == 0 -> "On Y-axis"
-        point.y == 0 -> "On X-axis"
-        point.x > 0 and point.y > 0 -> "Quadrant I"
-        point.x < 0 and point.y > 0 -> "Quadrant II"
-        point.x < 0 and point.y < 0 -> "Quadrant III"
-        else -> "Quadrant IV"
+        point.x == 0 and point.y == 0 -> "Origin";
+        point.x == 0 -> "On Y-axis";
+        point.y == 0 -> "On X-axis";
+        point.x > 0 and point.y > 0 -> "Quadrant I";
+        point.x < 0 and point.y > 0 -> "Quadrant II";
+        point.x < 0 and point.y < 0 -> "Quadrant III";
+        else -> "Quadrant IV";
     };
 }
 
@@ -610,7 +610,7 @@ fn main() {
 
     for val point in points {
         val location = classifyPoint(point);
-        print("(${point.x}, ${point.y}) is at: $location");
+        println("(${point.x}, ${point.y}) is at: $location");
     }
 }
 ```

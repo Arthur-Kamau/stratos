@@ -45,6 +45,9 @@ fn factorial(n: int) int {
     return n * factorial(n - 1);
 }
 
+fn square(x: int) int => x * x;
+fn twice(x: int) int => x * 2;
+
 fn main() {
     val numbers = [1, 2, 3, 4, 5];
 
@@ -55,7 +58,7 @@ fn main() {
 
     // Pipe operator for function composition
     val result = 5 |> square() |> twice();
-    print("Result: $result");
+    println("Result: $result");
 }
 ```
 
@@ -82,7 +85,7 @@ Create your first program:
 package main;
 
 fn main() {
-    print("Hello, Stratos!");
+    println("Hello, Stratos!");
 }
 ```
 

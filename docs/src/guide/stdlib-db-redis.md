@@ -270,6 +270,7 @@ package main;
 use db.redis;
 use encoding.json;
 use crypto;
+use time;
 
 class Session {
     var userId: int;

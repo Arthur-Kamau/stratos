@@ -180,7 +180,7 @@ Create reusable templates:
 val tmpl = template.fromString("<h1>{{ title }}</h1>");
 
 // From file
-val tmpl = template.fromFile("templates/page.html");
+val pageTmpl = template.fromFile("templates/page.html");
 
 // Render
 val ctx = template.context().set("title", "Hello");
@@ -208,7 +208,7 @@ val html = template.quick(
 val html = template.htmlPage("My Title", "<p>Content here</p>");
 
 // With custom head content
-val html = template.htmlPageWithHead(
+val styled = template.htmlPageWithHead(
     "My Title",
     "<link rel=\"stylesheet\" href=\"style.css\">",
     "<p>Content here</p>"

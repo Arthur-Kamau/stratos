@@ -24,14 +24,14 @@ class Person {
     }
 
     fn greet() {
-        print("Hello, I'm " + this.name);
+        println("Hello, I'm " + this.name);
     }
 }
 
 fn main() {
     val person = Person("Alice", 30);
     person.greet();  // Hello, I'm Alice
-    print(person.age);  // 30
+    println(person.age);  // 30
 }
 ```
 
@@ -71,12 +71,12 @@ class Rectangle {
 fn main() {
     val rect = Rectangle(10.0, 5.0);
 
-    print("Area: " + rect.area());           // 50.0
-    print("Perimeter: " + rect.perimeter()); // 30.0
-    print("Is square: " + rect.isSquare());  // false
+    println("Area: " + rect.area());           // Area: 50.000000
+    println("Perimeter: " + rect.perimeter()); // Perimeter: 30.000000
+    println("Is square: " + rect.isSquare());  // Is square: false
 
     val square = Rectangle(7.0, 7.0);
-    print("Is square: " + square.isSquare());  // true
+    println("Is square: " + square.isSquare());  // Is square: true
 }
 ```
 
@@ -127,18 +127,18 @@ class Rectangle : Shape {
 }
 
 fn printShapeInfo(shape: Shape) {
-    print("Area: " + shape.area());
-    print("Perimeter: " + shape.perimeter());
+    println("Area: " + shape.area());
+    println("Perimeter: " + shape.perimeter());
 }
 
 fn main() {
     val circle = Circle(5.0);
     val rectangle = Rectangle(10.0, 5.0);
 
-    print("Circle:");
+    println("Circle:");
     printShapeInfo(circle);
 
-    print("\nRectangle:");
+    println("\nRectangle:");
     printShapeInfo(rectangle);
 }
 ```
@@ -155,74 +155,99 @@ Classes can inherit from other classes to reuse code and create hierarchies:
 package main;
 
 class Animal {
-    var name: string;
-    var age: int;
+    pub var name: string;
+    pub var age: int;
 
     constructor(name: string, age: int) {
         this.name = name;
         this.age = age;
     }
 
-    fn speak() {
-        print(this.name + " makes a sound");
+    pub fn speak() {
+        println(this.name + " makes a sound");
     }
 
-    fn getInfo() string {
+    pub fn getInfo() string {
         return this.name + " (" + this.age + " years old)";
     }
 }
 
 class Dog : Animal {
-    var breed: string;
+    pub var breed: string;
 
     constructor(name: string, age: int, breed: string) {
-        super(name, age);  // Call parent constructor
+        // Inherited fields are set directly
+        this.name = name;
+        this.age = age;
         this.breed = breed;
     }
 
     // Override parent method
-    fn speak() {
-        print(this.name + " barks!");
+    pub fn speak() {
+        println(this.name + " barks!");
     }
 
-    fn wagTail() {
-        print(this.name + " wags tail happily");
+    pub fn getInfo() string {
+        return this.name + " (" + this.age + " years old, " + this.breed + ")";
+    }
+
+    pub fn wagTail() {
+        println(this.name + " wags tail happily");
     }
 }
 
 class Cat : Animal {
-    var indoor: bool;
+    pub var indoor: bool;
 
     constructor(name: string, age: int, indoor: bool) {
-        super(name, age);
+        this.name = name;
+        this.age = age;
         this.indoor = indoor;
     }
 
     // Override parent method
-    fn speak() {
-        print(this.name + " meows!");
+    pub fn speak() {
+        println(this.name + " meows!");
     }
 
-    fn purr() {
-        print(this.name + " purrs contentedly");
+    pub fn getInfo() string {
+        return this.name + " (" + this.age + " years old)";
     }
+
+    pub fn purr() {
+        println(this.name + " purrs contentedly");
+    }
+}
+
+fn describe(animal: Animal) {
+    animal.speak();  // calls the override of the actual class
 }
 
 fn main() {
     val dog = Dog("Max", 3, "Golden Retriever");
     val cat = Cat("Luna", 2, true);
 
-    print(dog.getInfo());  // Max (3 years old)
+    println(dog.getInfo());  // Max (3 years old, Golden Retriever)
     dog.speak();           // Max barks!
     dog.wagTail();         // Max wags tail happily
 
-    print("\n");
+    println("");
 
-    print(cat.getInfo());  // Luna (2 years old)
+    println(cat.getInfo());  // Luna (2 years old)
     cat.speak();           // Luna meows!
     cat.purr();            // Luna purrs contentedly
+
+    describe(dog);         // Max barks!
+    describe(cat);         // Luna meows!
 }
 ```
+
+::: warning Inheritance limits
+A subclass inherits the fields of its parent, and a method it overrides is dispatched on the actual class. Two parts of inheritance are not implemented yet:
+
+- `super(...)` and `super.method()` do not parse. Set the inherited fields in the subclass constructor.
+- A method defined only in the parent cannot be called on a subclass instance (`Undefined method: Dog::getInfo`). Define the method in each subclass that needs it.
+:::
 
 ::: tip Method Overriding
 Child classes can override parent methods to provide specialized behavior. Use `super()` to call the parent constructor.
@@ -254,17 +279,17 @@ class BankAccount {
     pub fn deposit(amount: double) {
         if (amount > 0.0) {
             this.balance += amount;
-            print("Deposited: $" + amount);
+            println("Deposited: $" + amount);
         }
     }
 
     pub fn withdraw(amount: double) bool {
         if (amount > 0.0 && amount <= this.balance) {
             this.balance -= amount;
-            print("Withdrawn: $" + amount);
+            println("Withdrawn: $" + amount);
             return true;
         }
-        print("Insufficient funds");
+        println("Insufficient funds");
         return false;
     }
 }
@@ -272,14 +297,14 @@ class BankAccount {
 fn main() {
     val account = BankAccount("Alice", 1000.0);
 
-    print("Owner: " + account.owner);
-    print("Balance: $" + account.getBalance());
+    println("Owner: " + account.owner);
+    println("Balance: $" + account.getBalance());
 
     account.deposit(500.0);
     account.withdraw(200.0);
     account.withdraw(2000.0);  // Insufficient funds
 
-    print("Final balance: $" + account.getBalance());
+    println("Final balance: $" + account.getBalance());
 }
 ```
 
@@ -290,11 +315,11 @@ fn main() {
 :::
 
 ::: warning Method Visibility
-Class methods are **private by default**. You must explicitly use the `pub` keyword to make a method accessible from outside the class.
+Class members are meant to be **private by default**: mark a field or method `pub` to use it from outside the class. The interpreter does not enforce this everywhere yet (an unmarked member is rejected inside string interpolation but accepted in most other places), so always write `pub` on members that other code uses.
 ```stratos
 class Example {
-    fn privateMethod() { ... } // Only callable from within Example
-    pub fn publicMethod() { ... } // Callable from anywhere
+    fn privateMethod() { } // Meant for use inside Example only
+    pub fn publicMethod() { } // Callable from anywhere
 }
 ```
 :::
@@ -318,7 +343,7 @@ class Circle : Drawable {
     }
 
     fn draw() {
-        print("Drawing circle with radius " + this.radius);
+        println("Drawing circle with radius " + this.radius);
     }
 }
 
@@ -330,7 +355,7 @@ class Square : Drawable {
     }
 
     fn draw() {
-        print("Drawing square with side " + this.side);
+        println("Drawing square with side " + this.side);
     }
 }
 
@@ -344,7 +369,7 @@ class Triangle : Drawable {
     }
 
     fn draw() {
-        print("Drawing triangle: base=" + this.base + ", height=" + this.height);
+        println("Drawing triangle: base=" + this.base + ", height=" + this.height);
     }
 }
 
@@ -368,10 +393,10 @@ fn main() {
 
 **Output:**
 ```
-Drawing circle with radius 5.0
-Drawing square with side 10.0
-Drawing triangle: base=8.0, height=6.0
-Drawing circle with radius 3.0
+Drawing circle with radius 5.000000
+Drawing square with side 10.000000
+Drawing triangle: base=8.000000, height=6.000000
+Drawing circle with radius 3.000000
 ```
 
 ::: info Polymorphism
@@ -385,8 +410,8 @@ Polymorphism allows you to write generic code that works with any type implement
 To create shared functionality or constants typically associated with static members in other languages, simply define them at the top level of your package file (e.g., `init.st`).
 
 ```stratos
-// std/math/init.st
-package math;
+// geometry/init.st
+package geometry;
 
 // Package-level constant (simulating static constant)
 val PI: double = 3.14159;
@@ -401,13 +426,13 @@ fn circleArea(radius: double) double {
 }
 ```
 
-Usage:
+The standard `math` package is built the same way. Usage:
 ```stratos
 use math;
 
 fn main() {
-    print("PI = " + math.PI);
-    print("Square of 5 = " + math.square(5.0));
+    println("PI = " + math.PI);              // PI = 3.141593
+    println("Square root of 25 = " + math.sqrt(25.0));
 }
 ```
 
@@ -435,7 +460,7 @@ class Temperature {
         if (value >= -273.15) {  // Absolute zero
             this.celsius = value;
         } else {
-            print("Invalid temperature: below absolute zero");
+            println("Invalid temperature: below absolute zero");
         }
     }
 
@@ -452,12 +477,12 @@ class Temperature {
 fn main() {
     val temp = Temperature(25.0);
 
-    print("Celsius: " + temp.getCelsius());
-    print("Fahrenheit: " + temp.getFahrenheit());
+    println("Celsius: " + temp.getCelsius());
+    println("Fahrenheit: " + temp.getFahrenheit());
 
     temp.setFahrenheit(100.0);
-    print("After setting to 100°F:");
-    print("Celsius: " + temp.getCelsius());
+    println("After setting to 100°F:");
+    println("Celsius: " + temp.getCelsius());
 
     temp.setCelsius(-300.0);  // Invalid
 }
@@ -475,135 +500,107 @@ interface Borrowable {
 }
 
 class LibraryItem : Borrowable {
-    var title: string;
-    var id: string;
-    private var borrowedBy: Option<string>;
+    pub var title: string;
+    pub var id: string;
+    pub var details: string;
+    private var borrowedBy: Optional<string>;
 
-    constructor(title: string, id: string) {
+    constructor(title: string, id: string, details: string) {
         this.title = title;
         this.id = id;
+        this.details = details;
         this.borrowedBy = None;
     }
 
-    fn borrow(borrower: string) bool {
+    pub fn borrow(borrower: string) bool {
         if (this.isAvailable()) {
             this.borrowedBy = Some(borrower);
-            print(this.title + " borrowed by " + borrower);
+            println(this.title + " borrowed by " + borrower);
             return true;
         }
-        print(this.title + " is not available");
+        println(this.title + " is not available");
         return false;
     }
 
-    fn returnItem() bool {
+    pub fn returnItem() bool {
         if (!this.isAvailable()) {
-            print(this.title + " returned");
+            println(this.title + " returned");
             this.borrowedBy = None;
             return true;
         }
-        print(this.title + " was not borrowed");
+        println(this.title + " was not borrowed");
         return false;
     }
 
-    fn isAvailable() bool {
-        match (this.borrowedBy) {
-            Some(_) -> return false
-            None -> return true
+    pub fn isAvailable() bool {
+        when (this.borrowedBy) {
+            Some(_) -> return false;
+            None -> return true;
         }
     }
 
-    fn getStatus() string {
-        match (this.borrowedBy) {
-            Some(borrower) -> return "Borrowed by " + borrower
-            None -> return "Available"
+    pub fn getStatus() string {
+        when (this.borrowedBy) {
+            Some(borrower) -> return "Borrowed by " + borrower;
+            None -> return "Available";
         }
     }
-}
 
-class Book : LibraryItem {
-    var author: string;
-    var isbn: string;
-    var pages: int;
-
-    constructor(title: string, id: string, author: string, isbn: string, pages: int) {
-        super(title, id);
-        this.author = author;
-        this.isbn = isbn;
-        this.pages = pages;
-    }
-
-    fn getInfo() string {
-        return "Book: " + this.title + " by " + this.author +
-               " (" + this.pages + " pages, ISBN: " + this.isbn + ")";
+    pub fn getInfo() string {
+        return this.title + " " + this.details;
     }
 }
 
-class DVD : LibraryItem {
-    var director: string;
-    var duration: int;  // minutes
+// Factory functions build the two kinds of item
+fn newBook(title: string, id: string, author: string, isbn: string, pages: int) LibraryItem {
+    return LibraryItem(title, id, "by " + author + " (" + pages + " pages, ISBN: " + isbn + ")");
+}
 
-    constructor(title: string, id: string, director: string, duration: int) {
-        super(title, id);
-        this.director = director;
-        this.duration = duration;
-    }
-
-    fn getInfo() string {
-        return "DVD: " + this.title + " directed by " + this.director +
-               " (" + this.duration + " minutes)";
-    }
+fn newDVD(title: string, id: string, director: string, duration: int) LibraryItem {
+    return LibraryItem(title, id, "directed by " + director + " (" + duration + " minutes)");
 }
 
 class Library {
-    var name: string;
-    var items: Array<LibraryItem>;
+    pub var name: string;
+    pub var items: Array<LibraryItem>;
 
-    constructor(name: string) {
+    constructor(name: string, items: Array<LibraryItem>) {
         this.name = name;
-        this.items = [];
+        this.items = items;
     }
 
-    fn addItem(item: LibraryItem) {
-        this.items.push(item);
-        print("Added: " + item.title);
-    }
-
-    fn listAvailable() {
-        print("\nAvailable items in ${this.name}:");
+    pub fn listAvailable() {
+        println("\nAvailable items in ${this.name}:");
         for val item in this.items {
             if (item.isAvailable()) {
-                print("  - ${item.title} [${item.id}]");
+                println("  - ${item.title} [${item.id}]");
             }
         }
     }
 
-    fn listBorrowed() {
-        print("\nBorrowed items:");
+    pub fn listBorrowed() {
+        println("\nBorrowed items:");
         for val item in this.items {
             if (!item.isAvailable()) {
-                print("  - ${item.title} (${item.getStatus()})");
+                println("  - ${item.title} (${item.getStatus()})");
             }
         }
     }
 }
 
 fn main() {
-    val library = Library("City Library");
+    val book1 = newBook("The Pragmatic Programmer", "B001", "Hunt & Thomas", "978-0201616224", 352);
+    val book2 = newBook("Clean Code", "B002", "Robert Martin", "978-0132350884", 464);
+    val dvd1 = newDVD("The Matrix", "D001", "Wachowskis", 136);
 
-    // Add items
-    val book1 = Book("The Pragmatic Programmer", "B001", "Hunt & Thomas", "978-0201616224", 352);
-    val book2 = Book("Clean Code", "B002", "Robert Martin", "978-0132350884", 464);
-    val dvd1 = DVD("The Matrix", "D001", "Wachowskis", 136);
-
-    library.addItem(book1);
-    library.addItem(book2);
-    library.addItem(dvd1);
+    val library = Library("City Library", [book1, book2, dvd1]);
+    println(book1.getInfo());
 
     // List available
     library.listAvailable();
 
     // Borrow items
-    print("\nBorrowing items:");
+    println("\nBorrowing items:");
     book1.borrow("Alice");
     dvd1.borrow("Bob");
     book2.borrow("Charlie");
@@ -613,7 +610,7 @@ fn main() {
     library.listBorrowed();
 
     // Return items
-    print("\nReturning items:");
+    println("\nReturning items:");
     book1.returnItem();
 
     // Final status
@@ -621,6 +618,10 @@ fn main() {
     library.listBorrowed();
 }
 ```
+
+::: warning Arrays of class instances
+An array whose elements are class instances can be iterated with `for` and indexed, but it has no methods yet: `push`, `length` and the others fail with `Unknown array method`. That is why the library above receives all its items up front.
+:::
 
 ## Best Practices
 
@@ -658,7 +659,6 @@ Use interfaces to define contracts. This makes your code more testable and allow
 | Interface | `interface Name { ... }` | Define a contract |
 | Inheritance | `class Child : Parent` | Extend a class |
 | Implementation | `class Type : Interface` | Implement an interface |
-| Super call | `super(args)` | Call parent constructor |
 | Private | `private var field` | Restrict access |
 | Public Method | `pub fn method()` | Export method |
 | This | `this.field` | Reference current instance |

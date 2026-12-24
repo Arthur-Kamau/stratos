@@ -7,6 +7,10 @@ description: Goroutines, channels, mutexes, and concurrent programming in Strato
 
 Stratos provides powerful concurrency primitives inspired by Go, including lightweight goroutines, typed channels, and synchronization primitives.
 
+::: warning Runtime stability
+Goroutines, channels, `WaitGroup`, `Mutex` and `select` work, but the interpreter is not yet fully safe when several goroutines run interpreter code at the same moment. The examples on this page are written in the forms that proved most reliable, but a program with several goroutines can still crash on rare runs. Other forms (anonymous `go fn() { ... }` goroutines that call methods on a shared object, or a reader and a writer on the same channel at the same time) hang or crash more often. The warnings below describe the known cases.
+:::
+
 ## Goroutines
 
 Goroutines are lightweight threads managed by the Stratos runtime. They're ideal for concurrent tasks that don't need the overhead of OS threads.
@@ -21,11 +25,11 @@ use concurrent;
 fn main() {
     // Launch a goroutine with concurrent.go()
     concurrent.go(() => {
-        print("Hello from goroutine!");
+        println("Hello from goroutine!");
     });
 
     // Main continues immediately
-    print("Main function");
+    println("Main function");
 
     // Wait for goroutine to complete
     concurrent.sleep(100);
@@ -34,30 +38,37 @@ fn main() {
 
 ### Goroutines with Parameters
 
+Start a named function as a goroutine with the `go` statement:
+
 ```stratos
 package main;
 
 use concurrent;
 
-fn worker(id: int) {
-    print("Worker " + id + " starting");
-    concurrent.sleep(100);
-    print("Worker " + id + " done");
+fn worker(id: int, wg: WaitGroup) {
+    println("Worker " + id + " starting");
+    println("Worker " + id + " done");
+    wg.done();
 }
 
 fn main() {
+    val wg = concurrent.newWaitGroup();
+    wg.add(3);
+
     // Launch multiple workers
-    for val i in 1..6 {
-        concurrent.go(() => {
-            worker(i);
-        });
-    }
+    go worker(1, wg);
+    go worker(2, wg);
+    go worker(3, wg);
 
     // Wait for all workers
-    concurrent.sleep(500);
-    print("All workers completed");
+    wg.wait();
+    println("All workers completed");
 }
 ```
+
+::: warning Goroutines and loop variables
+A goroutine started inside a `for` loop cannot reliably read the loop variable: `go worker(i, wg)` and `concurrent.go(() => worker(i))` evaluate `i` after the loop has moved on and fail with `Error in goroutine: Undefined variable: i`. Start goroutines with literal arguments as above, or hand each one its input through a channel (see [WaitGroup](#waitgroup)).
+:::
 
 ::: tip Goroutine Characteristics
 - Extremely lightweight (small stack, grows as needed)
@@ -77,11 +88,14 @@ package main;
 use concurrent;
 
 fn main() {
-    // Unbuffered channel (blocks until received)
-    val unbuffered = concurrent.newChannel<int>();
+    // Unbuffered channel
+    val unbuffered = Channel<int>();
 
     // Buffered channel (capacity of 5)
-    val buffered = concurrent.newChannel<int>(5);
+    val buffered = Channel<int>(5);
+
+    // The same, through the module function
+    val alsoBuffered = concurrent.newChannel<int>(5);
 }
 ```
 
@@ -100,7 +114,7 @@ fn main() {
 
     // Receive a value
     val value = ch.receive();
-    print("Received: " + value);
+    println("Received: " + value);
 }
 ```
 
@@ -112,82 +126,74 @@ package main;
 use concurrent;
 
 fn producer(ch: Channel<int>) {
-    for val i in 1..6 {
-        print("Sending: " + i);
+    for val i in 1..=5 {
+        println("Sending: " + i);
         ch.send(i);
     }
-    ch.close();
+    ch.send(-1);  // Sentinel: no more values
 }
 
-fn consumer(ch: Channel<int>) {
+fn main() {
+    val ch = Channel<int>(2);
+
+    go producer(ch);
+
     while true {
         val value = ch.receive();
-        if (value == null) {
-            break;  // Channel closed
+        if (value < 0) {
+            break;  // Producer is finished
         }
-        print("Received: " + value);
+        println("Received: " + value);
     }
 }
-
-fn main() {
-    val ch = concurrent.newChannel<int>(2);
-
-    concurrent.go(() => producer(ch));
-    concurrent.go(() => consumer(ch));
-
-    concurrent.sleep(500);
-}
 ```
 
-### Channel Operators
+::: warning Detecting the end of a channel
+`ch.close()` and `ch.isClosed()` work, but a `receive()` on a closed, empty channel returns a value that cannot be compared or printed (`value == null` does not work). Signal the end of the data with a sentinel value, as above, or agree on the number of values in advance.
+:::
 
-Stratos supports Go-style channel operators:
+::: warning Receiving while another goroutine is sending
+A `receive()` that runs at the same moment as a `send()` on the same channel occasionally returns an empty value instead of waiting, which then fails with `cannot compare void with int`. The larger examples on this page avoid this by waiting for the senders with a `WaitGroup` before reading the results from a buffered channel.
+:::
 
-```stratos
-package main;
-
-use concurrent;
-
-fn main() {
-    val ch = concurrent.newChannel<string>(1);
-
-    // Send with arrow operator
-    ch <- "hello";
-
-    // Receive with arrow operator
-    val msg = <-ch;
-    print(msg);
-}
-```
+::: warning Arrow operators
+The Go-style operators `ch <- value` and `<-ch` do not parse. Use `ch.send(value)` and `ch.receive()`. The arrow form is only valid inside a `select` case.
+:::
 
 ## WaitGroup
 
-WaitGroup waits for a collection of goroutines to finish.
+WaitGroup waits for a collection of goroutines to finish. Here each worker receives its id through a channel:
 
 ```stratos
 package main;
 
 use concurrent;
 
-fn worker(id: int, wg: WaitGroup) {
-    print("Worker " + id + " starting");
+fn worker(ids: Channel<int>, wg: WaitGroup) {
+    val id = ids.receive();
+    println("Worker " + id + " starting");
     concurrent.sleep(100);
-    print("Worker " + id + " done");
+    println("Worker " + id + " done");
     wg.done();
 }
 
 fn main() {
     val wg = concurrent.newWaitGroup();
+    val ids = Channel<int>(5);
 
-    for val i in 1..6 {
-        wg.add(1);
-        concurrent.go(() => {
-            worker(i, wg);
-        });
+    for val i in 1..=5 {
+        ids.send(i);
     }
 
+    wg.add(5);
+    go worker(ids, wg);
+    go worker(ids, wg);
+    go worker(ids, wg);
+    go worker(ids, wg);
+    go worker(ids, wg);
+
     wg.wait();  // Block until all workers done
-    print("All workers completed");
+    println("All workers completed");
 }
 ```
 
@@ -201,20 +207,20 @@ use concurrent;
 fn worker(id: int, wg: WaitGroup) {
     defer wg.done();  // Ensure done() is called even on error
 
-    print("Worker " + id + " processing");
+    println("Worker " + id + " processing");
     // Do work...
 }
 
 fn main() {
     val wg = concurrent.newWaitGroup();
+    wg.add(3);
 
-    for val i in 1..4 {
-        wg.add(1);
-        concurrent.go(() => worker(i, wg));
-    }
+    go worker(1, wg);
+    go worker(2, wg);
+    go worker(3, wg);
 
     wg.wait();
-    print("Complete");
+    println("Complete");
 }
 ```
 
@@ -229,26 +235,34 @@ package main;
 
 use concurrent;
 
-var counter = 0;
+class Tally {
+    pub var count: int;
 
-fn increment(mutex: Mutex, times: int) {
-    for val _ in 0..times {
-        mutex.lock();
-        counter = counter + 1;
-        mutex.unlock();
+    constructor() {
+        this.count = 0;
     }
+}
+
+fn increment(mutex: Mutex, tally: Tally, wg: WaitGroup) {
+    mutex.lock();
+    tally.count += 1;
+    mutex.unlock();
+    wg.done();
 }
 
 fn main() {
     val mutex = concurrent.newMutex();
+    val wg = concurrent.newWaitGroup();
+    val tally = Tally();
 
     // Launch concurrent incrementers
-    concurrent.go(() => increment(mutex, 1000));
-    concurrent.go(() => increment(mutex, 1000));
-    concurrent.go(() => increment(mutex, 1000));
+    wg.add(3);
+    go increment(mutex, tally, wg);
+    go increment(mutex, tally, wg);
+    go increment(mutex, tally, wg);
 
-    concurrent.sleep(500);
-    print("Counter: " + counter);  // Should be 3000
+    wg.wait();
+    println("Counter: " + tally.count);  // Counter: 3
 }
 ```
 
@@ -259,13 +273,29 @@ package main;
 
 use concurrent;
 
+class SharedData {
+    pub var value: int;
+
+    constructor() {
+        this.value = 0;
+    }
+}
+
 fn safeUpdate(mutex: Mutex, data: SharedData) {
     mutex.lock();
     defer mutex.unlock();  // Always releases lock
 
     // Safe to modify data here
     data.value = data.value + 1;
-    data.lastUpdated = time.now();
+}
+
+fn main() {
+    val mutex = concurrent.newMutex();
+    val data = SharedData();
+
+    safeUpdate(mutex, data);
+    safeUpdate(mutex, data);
+    println(data.value);  // 2
 }
 ```
 
@@ -277,51 +307,55 @@ fn safeUpdate(mutex: Mutex, data: SharedData) {
 
 ## Worker Pool Pattern
 
-A common pattern for processing work concurrently:
+A common pattern for processing work concurrently. Each worker stops when it receives the sentinel `-1`:
 
 ```stratos
 package main;
 
 use concurrent;
 
-fn worker(id: int, jobs: Channel<int>, results: Channel<int>) {
+fn worker(jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
+    defer wg.done();
+
     while true {
         val job = jobs.receive();
-        if (job == null) {
+        if (job < 0) {
             break;  // No more jobs
         }
-
-        print("Worker " + id + " processing job " + job);
-        concurrent.sleep(50);
-
-        val result = job * 2;
-        results.send(result);
+        results.send(job * 2);
     }
 }
 
 fn main() {
-    val numJobs = 10;
-    val numWorkers = 3;
+    val numJobs = 6;
 
-    val jobs = concurrent.newChannel<int>(numJobs);
-    val results = concurrent.newChannel<int>(numJobs);
+    val jobs = Channel<int>(10);
+    val results = Channel<int>(10);
 
-    // Start workers
-    for val w in 1..numWorkers + 1 {
-        concurrent.go(() => worker(w, jobs, results));
-    }
-
-    // Send jobs
-    for val j in 1..numJobs + 1 {
+    // Queue the jobs, then one sentinel per worker
+    for val j in 1..=numJobs {
         jobs.send(j);
     }
-    jobs.close();
+    jobs.send(-1);
+    jobs.send(-1);
+    jobs.send(-1);
+
+    // Start workers and wait for them to drain the queue
+    val wg = concurrent.newWaitGroup();
+    wg.add(3);
+    go worker(jobs, results, wg);
+    go worker(jobs, results, wg);
+    go worker(jobs, results, wg);
+    wg.wait();
 
     // Collect results
-    for val _ in 1..numJobs + 1 {
-        val result = results.receive();
-        print("Result: " + result);
+    var total = 0;
+    var received = 0;
+    while (received < numJobs) {
+        total += results.receive();
+        received++;
     }
+    println("Total: " + total);  // Total: 42
 }
 ```
 
@@ -334,44 +368,65 @@ package main;
 
 use concurrent;
 
-fn generate(out: Channel<int>) {
-    for val i in 1..11 {
+fn generate(out: Channel<int>, wg: WaitGroup) {
+    defer wg.done();
+
+    for val i in 1..=5 {
         out.send(i);
     }
-    out.close();
+    out.send(-1);
 }
 
-fn square(input: Channel<int>, output: Channel<int>) {
+fn square(input: Channel<int>, output: Channel<int>, wg: WaitGroup) {
+    defer wg.done();
+
     while true {
         val n = input.receive();
-        if (n == null) break;
+        if (n < 0) {
+            break;
+        }
         output.send(n * n);
     }
-    output.close();
-}
-
-fn print_values(input: Channel<int>) {
-    while true {
-        val n = input.receive();
-        if (n == null) break;
-        print("Value: " + n);
-    }
+    output.send(-1);
 }
 
 fn main() {
-    val naturals = concurrent.newChannel<int>(10);
-    val squares = concurrent.newChannel<int>(10);
+    val naturals = Channel<int>(10);
+    val squares = Channel<int>(10);
 
-    concurrent.go(() => generate(naturals));
-    concurrent.go(() => square(naturals, squares));
+    // Run each stage and wait for it before starting the next
+    val stage1 = concurrent.newWaitGroup();
+    stage1.add(1);
+    go generate(naturals, stage1);
+    stage1.wait();
 
-    print_values(squares);
+    val stage2 = concurrent.newWaitGroup();
+    stage2.add(1);
+    go square(naturals, squares, stage2);
+    stage2.wait();
+
+    while true {
+        val n = squares.receive();
+        if (n < 0) {
+            break;
+        }
+        println("Value: " + n);
+    }
 }
+```
+
+Output:
+```
+Value: 1
+Value: 4
+Value: 9
+Value: 16
+Value: 25
 ```
 
 ## Select Statement
 
-Select lets you wait on multiple channel operations:
+Select picks the first case whose channel has a value ready. The `else` branch runs when no channel is ready:
 
 ```stratos
 package main;
@@ -379,51 +434,36 @@ package main;
 use concurrent;
 
 fn main() {
-    val ch1 = concurrent.newChannel<int>(1);
-    val ch2 = concurrent.newChannel<string>(1);
+    val ch1 = Channel<int>(1);
+    val ch2 = Channel<string>(1);
 
-    concurrent.go(() => {
-        concurrent.sleep(100);
-        ch1.send(42);
-    });
-
-    concurrent.go(() => {
-        concurrent.sleep(50);
-        ch2.send("hello");
-    });
-
-    // Wait for first available
     select {
         case v <- ch1:
-            print("Received int: " + v);
-        case s <- ch2:
-            print("Received string: " + s);
+            println("Received int: " + v);
         else:
-            print("No channel ready");
+            println("No channel ready");
     }
-}
-```
 
-### Select with Timeout
-
-```stratos
-package main;
-
-use concurrent;
-use time;
-
-fn main() {
-    val ch = concurrent.newChannel<int>(1);
-    val timeout = time.after(1000);  // 1 second timeout
+    ch2.send("hello");
 
     select {
-        case v <- ch:
-            print("Received: " + v);
-        case t <- timeout:
-            print("Timed out!");
+        case v <- ch1:
+            println("Received int: " + v);
+        case s <- ch2:
+            println("Received string: " + s);
     }
 }
 ```
+
+Output:
+```
+No channel ready
+Received string: hello
+```
+
+::: warning Select with a timeout
+`time.after(ms)` is declared but not implemented, so `select` cannot wait with a timeout yet. Use an `else` branch to avoid blocking.
+:::
 
 ## Thread Utilities
 
@@ -435,13 +475,10 @@ use concurrent;
 fn main() {
     // Get current thread ID
     val threadId = concurrent.getThreadId();
-    print("Thread ID: " + threadId);
+    println(threadId > 0);  // true
 
     // Sleep for milliseconds
     concurrent.sleep(100);
-
-    // Yield to other threads
-    concurrent.yield();
 }
 ```
 
@@ -475,6 +512,24 @@ class SafeCounter {
         return this.count;
     }
 }
+
+fn bump(counter: SafeCounter, wg: WaitGroup) {
+    counter.increment();
+    wg.done();
+}
+
+fn main() {
+    val counter = SafeCounter();
+    val wg = concurrent.newWaitGroup();
+
+    wg.add(3);
+    go bump(counter, wg);
+    go bump(counter, wg);
+    go bump(counter, wg);
+
+    wg.wait();
+    println(counter.get());  // 3
+}
 ```
 
 ### Thread-Safe Map
@@ -483,28 +538,34 @@ class SafeCounter {
 package main;
 
 use concurrent;
-use maps;
 
 class SafeMap {
-    private var data: Map<string, int>;
+    private var data: map<string, int>;
     private var mutex: Mutex;
 
     constructor() {
-        this.data = maps.create();
+        this.data = {"": 0};
         this.mutex = concurrent.newMutex();
     }
 
     pub fn put(key: string, value: int) {
         this.mutex.lock();
         defer this.mutex.unlock();
-        this.data = this.data.put(key, value);
+        this.data[key] = value;
     }
 
     pub fn get(key: string) int {
         this.mutex.lock();
         defer this.mutex.unlock();
-        return this.data.get(key);
+        return this.data[key];
     }
+}
+
+fn main() {
+    val scores = SafeMap();
+    scores.put("alice", 90);
+    scores.put("bob", 85);
+    println(scores.get("alice"));  // 90
 }
 ```
 
@@ -537,78 +598,58 @@ Use `defer mutex.unlock()` immediately after locking to ensure locks are always 
 - Too small: Potential bottlenecks
 :::
 
-## Complete Example: Parallel Web Scraper
+## Complete Example: Parallel Word Counter
 
 ```stratos
 package main;
 
 use concurrent;
-use http;
-use log;
+use strings;
 
-struct FetchResult {
-    url: string;
-    status: int;
-    size: int;
-}
-
-fn fetcher(urls: Channel<string>, results: Channel<FetchResult>, wg: WaitGroup) {
+fn counter(lines: Channel<string>, counts: Channel<int>, wg: WaitGroup) {
     defer wg.done();
 
     while true {
-        val url = urls.receive();
-        if (url == null) break;
-
-        log.info("Fetching: " + url);
-
-        val response = http.get(url);
-        results.send(FetchResult {
-            url: url,
-            status: response.status,
-            size: response.body.length()
-        });
+        val line = lines.receive();
+        if (line == "") {
+            break;  // Empty line is the sentinel
+        }
+        counts.send(strings.wordCount(line));
     }
 }
 
 fn main() {
-    val urlList = [
-        "https://example.com",
-        "https://google.com",
-        "https://github.com"
+    val text = [
+        "the quick brown fox",
+        "jumps over",
+        "the lazy dog"
     ];
 
-    val urls = concurrent.newChannel<string>(10);
-    val results = concurrent.newChannel<FetchResult>(10);
+    val lines = Channel<string>(10);
+    val counts = Channel<int>(10);
     val wg = concurrent.newWaitGroup();
 
+    // Queue the work, then one sentinel per worker
+    for val line in text {
+        lines.send(line);
+    }
+    lines.send("");
+    lines.send("");
+
     // Start worker pool
-    val numWorkers = 3;
-    for val i in 0..numWorkers {
-        wg.add(1);
-        concurrent.go(() => fetcher(urls, results, wg));
+    wg.add(2);
+    go counter(lines, counts, wg);
+    go counter(lines, counts, wg);
+
+    wg.wait();
+
+    // Collect results
+    var total = 0;
+    for val line in text {
+        total += counts.receive();
     }
 
-    // Send URLs
-    for val url in urlList {
-        urls.send(url);
-    }
-    urls.close();
-
-    // Collect results in separate goroutine
-    concurrent.go(() => {
-        wg.wait();
-        results.close();
-    });
-
-    // Process results
-    while true {
-        val result = results.receive();
-        if (result == null) break;
-
-        log.info("$result.url: status=$result.status, size=$result.size bytes");
-    }
-
-    log.info("All fetches complete");
+    println("Total words: " + total);  // Total words: 9
 }
 ```
 
@@ -616,8 +657,9 @@ fn main() {
 
 | Primitive | Purpose | Example |
 |-----------|---------|---------|
-| `concurrent.go()` | Launch goroutine | `concurrent.go(\|\| work())` |
-| `newChannel<T>()` | Create channel | `val ch = concurrent.newChannel<int>(5)` |
+| `go` | Launch goroutine | `go work(1);` or `go fn() { ... };` |
+| `concurrent.go()` | Launch goroutine from a lambda | `concurrent.go(() => work())` |
+| `Channel<T>(n)` | Create channel | `val ch = Channel<int>(5)` |
 | `ch.send(v)` | Send to channel | `ch.send(42)` |
 | `ch.receive()` | Receive from channel | `val v = ch.receive()` |
 | `ch.close()` | Close channel | `ch.close()` |

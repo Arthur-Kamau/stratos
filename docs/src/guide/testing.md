@@ -143,6 +143,8 @@ testing.describe("Fluent assertions", () => {
 Get a summary of your test results:
 
 ```stratos
+use testing;
+
 fn main() {
     // Run your tests
     testMath();
@@ -171,6 +173,8 @@ Test Summary:
 Check if tests passed or failed:
 
 ```stratos
+use testing;
+
 fn main() {
     runAllTests();
     testing.printSummary();

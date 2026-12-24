@@ -75,6 +75,10 @@ for name in attrs {
 
 ### Finding Elements
 
+::: warning Not working yet
+`find`, `findAll`, `findFirst` and `children` currently stop the program with `Runtime error: Unknown array method: push` (the module builds its result from an empty array, which the interpreter cannot append to). Until that is fixed, walk the tree with `childCount()` and `child(i)`, which work. The two examples below show the intended API. The complete examples at the end of this page (RSS feed, configuration file, building a document) also depend on these functions and do not run yet.
+:::
+
 ```stratos
 val doc = xml.parse("
     <library>

@@ -38,10 +38,10 @@ val conn = mysql.connect(
 );
 
 // Connect with default port (3306)
-val conn = mysql.connectDefault("localhost", "user", "pass", "mydb");
+val conn2 = mysql.connectDefault("localhost", "user", "pass", "mydb");
 
 // Connect to localhost
-val conn = mysql.connectLocal("user", "pass", "mydb");
+val conn3 = mysql.connectLocal("user", "pass", "mydb");
 ```
 
 ## Executing Queries

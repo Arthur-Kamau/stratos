@@ -15,7 +15,7 @@ Every Stratos file should declare its package:
 package main;
 
 fn main() {
-    print("Hello from main package");
+    println("Hello from main package");
 }
 ```
 
@@ -51,7 +51,7 @@ fn main() {
     val result = math.sqrt(16.0);
     val text = strings.toUpper("hello");
 
-    log.info("Result: " + result);
+    log.info("Result: ${result}");
     log.info("Text: " + text);
 }
 ```
@@ -81,8 +81,8 @@ fn main() {
     val squared = utils.square(5);
     val cubed = utils.cube(3);
 
-    print("5 squared: " + squared);
-    print("3 cubed: " + cubed);
+    println("5 squared: " + squared);
+    println("3 cubed: " + cubed);
 }
 ```
 
@@ -137,9 +137,9 @@ myproject/
 package models;
 
 class User {
-    var id: int;
-    var name: string;
-    var email: string;
+    pub var id: int;
+    pub var name: string;
+    pub var email: string;
 
     constructor(id: int, name: string, email: string) {
         this.id = id;
@@ -147,9 +147,19 @@ class User {
         this.email = email;
     }
 
-    fn getDisplayName() string {
+    pub fn getDisplayName() string {
         return this.name + " <" + this.email + ">";
     }
+}
+```
+
+```stratos
+// File: src/models/init.st
+package models;
+
+// A factory function gives other packages a way to create a User
+fn newUser(id: int, name: string, email: string) User {
+    return User(id, name, email);
 }
 ```
 
@@ -160,10 +170,16 @@ package main;
 use models;  // Import the models package
 
 fn main() {
-    val user = models.User(1, "Alice", "alice@example.com");
-    print(user.getDisplayName());
+    val user = models.newUser(1, "Alice", "alice@example.com");
+    println(user.getDisplayName());  // Alice <alice@example.com>
 }
 ```
+
+All `.st` files in a package directory are loaded together, so `init.st` can use the `User` class declared in `user.st`.
+
+::: warning Classes across packages
+A class declared in another package cannot be constructed directly yet: `models.User(1, ...)` fails with `Undefined function: models::User`. Export a factory function from the package, as `newUser` does above. Methods and `pub` fields of the returned object work normally.
+:::
 
 ## Using External Dependencies
 
@@ -204,26 +220,15 @@ stratos get
 
 ### Use External Package
 
+A fetched dependency is imported by the `name` given in `stratos.conf`, like any other package. For a dependency named `textutil` whose `init.st` declares `package textutil;` and a function `shout`:
+
 ```stratos
 package main;
 
-use http;
-use encoding;
-use log;
+use textutil;  // a dependency declared with `name = textutil` in stratos.conf
 
-async fn main() {
-    // Fetch data from API
-    val response = await http.get("https://api.github.com/users/octocat");
-
-    if (response.status() == 200) {
-        val data = encoding.json.decode(response.text());
-
-        log.info("User: " + data.login);
-        log.info("Name: " + data.name);
-        log.info("Repos: " + data.public_repos);
-    } else {
-        log.error("Request failed");
-    }
+fn main() {
+    println(textutil.shout("dependencies resolved"));
 }
 ```
 
@@ -239,7 +244,7 @@ Define what a package exports in its main file:
 // File: utils/init.st (package entry point)
 package utils;
 
-// Public functions - exported
+// Top-level functions are exported
 fn add(a: int, b: int) int {
     return a + b;
 }
@@ -248,25 +253,17 @@ fn multiply(a: int, b: int) int {
     return a * b;
 }
 
-// Private helper - not exported
-private fn validate(x: int) bool {
-    return x >= 0;
-}
-
-// Public class - exported
-class Calculator {
-    fn calculate(a: int, b: int, op: string) int {
-        return when (op) {
-            "+" -> add(a, b)
-            "*" -> multiply(a, b)
-            else -> 0
-        };
-    }
+fn calculate(a: int, b: int, op: string) int {
+    return when (op) {
+        "+" -> add(a, b);
+        "*" -> multiply(a, b);
+        else -> 0;
+    };
 }
 ```
 
 ::: info Visibility Rules
-- **Top-Level Items:** Functions and classes declared at the top level of a file are **public by default**. They are exported and can be used by other files that import the package. You can use the `private` keyword to make them internal to the package.
+- **Top-Level Items:** Functions declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. There is no way to hide a top-level function yet: `private fn` does not parse at the top level.
 - **Class Members:** In contrast, methods and fields defined within a class are **private by default**. You must explicitly use the `pub` keyword to make them accessible from outside the class.
 :::
 
@@ -275,7 +272,7 @@ class Calculator {
 Future versions of Stratos will support selective imports:
 
 ```stratos
-// Import specific items
+// Planned syntax - does not parse yet
 use math.{sin, cos, PI};
 use strings.{trim, split, join};
 
@@ -327,10 +324,8 @@ The `init.st` file serves as the entry point for a package:
 // File: src/models/init.st
 package models;
 
-// Re-export classes from other files in the package
-export User from "user.st";
-export Product from "product.st";
-export Order from "order.st";
+// Classes declared in user.st, product.st and order.st of this
+// directory are already part of the package: no re-export is needed.
 
 // Package-level functions
 fn createSampleData() Array<User> {
@@ -342,7 +337,7 @@ fn createSampleData() Array<User> {
 ```
 
 ::: tip Use init.st
-Create an `init.st` file as the entry point for each package to control what gets exported and provide a clear API surface.
+Create an `init.st` file as the entry point for each package and put the functions other packages should call there.
 :::
 
 ## Complete Example: Multi-Package Project
@@ -377,23 +372,21 @@ fn multiply(a: double, b: double) double {
     return a * b;
 }
 
-fn divide(a: double, b: double) Result<double, Error> {
+fn divide(a: double, b: double) Result<double, string> {
     if (b == 0.0) {
-        return Err(Error("Division by zero"));
+        return Err("Division by zero");
     }
     return Ok(a / b);
 }
 
-class Calculator {
-    fn execute(a: double, b: double, op: string) Result<double, Error> {
-        return when (op) {
-            "+" -> Ok(add(a, b))
-            "-" -> Ok(subtract(a, b))
-            "*" -> Ok(multiply(a, b))
-            "/" -> divide(a, b)
-            else -> Err(Error("Unknown operation: " + op))
-        };
-    }
+fn execute(a: double, b: double, op: string) Result<double, string> {
+    return when (op) {
+        "+" -> Ok(add(a, b));
+        "-" -> Ok(subtract(a, b));
+        "*" -> Ok(multiply(a, b));
+        "/" -> divide(a, b);
+        else -> Err("Unknown operation: " + op);
+    };
 }
 ```
 
@@ -418,34 +411,29 @@ package main;
 
 use operations;
 use utils;
-use log;
 
 fn performCalculation(a: double, b: double, op: string) {
-    val calc = operations.Calculator();
+    val result = operations.execute(a, b, op);
 
-    val result = calc.execute(a, b, op);
-
-    match (result) {
+    when (result) {
         Ok(value) -> {
-            val formatted = utils.formatResult(op, a, b, value);
-            log.info(formatted);
+            println(utils.formatResult(op, a, b, value));
         }
-        Err(error) -> {
-            val errorMsg = utils.formatError(error.message);
-            log.error(errorMsg);
+        Err(message) -> {
+            println(utils.formatError(message));
         }
     }
 }
 
 fn main() {
-    log.info("Calculator Application");
-    log.info("======================");
+    println("Calculator Application");
+    println("======================");
 
-    performCalculation(10.0, 5.0, "+");   // 10.0 + 5.0 = 15.0
-    performCalculation(20.0, 4.0, "-");   // 20.0 - 4.0 = 16.0
-    performCalculation(6.0, 7.0, "*");    // 6.0 * 7.0 = 42.0
-    performCalculation(15.0, 3.0, "/");   // 15.0 / 3.0 = 5.0
-    performCalculation(10.0, 0.0, "/");   // ERROR: Division by zero
+    performCalculation(10.0, 5.0, "+");
+    performCalculation(20.0, 4.0, "-");
+    performCalculation(6.0, 7.0, "*");
+    performCalculation(15.0, 3.0, "/");
+    performCalculation(10.0, 0.0, "/");
 }
 ```
 
@@ -473,23 +461,23 @@ dependencies = []
 # Navigate to project directory
 cd calculator-app
 
-# Build the project
-stratos build
+# Check the project for errors
+stratos check .
 
-# Run the executable
-./build/calculator
+# Run it
+stratos run .
 ```
 
 ### Output
 
 ```
-[INFO] Calculator Application
-[INFO] ======================
-[INFO] 10.0 + 5.0 = 15.0
-[INFO] 20.0 - 4.0 = 16.0
-[INFO] 6.0 * 7.0 = 42.0
-[INFO] 15.0 / 3.0 = 5.0
-[ERROR] ERROR: Division by zero
+Calculator Application
+======================
+10.000000 + 5.000000 = 15.000000
+20.000000 - 4.000000 = 16.000000
+6.000000 * 7.000000 = 42.000000
+15.000000 / 3.000000 = 5.000000
+ERROR: Division by zero
 ```
 
 ## Local vs External Dependencies

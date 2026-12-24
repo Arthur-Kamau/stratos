@@ -27,15 +27,22 @@ Clean, readable syntax with modern features like:
 Never worry about null pointer exceptions again:
 
 ```stratos
-val name: Option<string> = getUserName();
-
-match (name) {
-    Some(n) -> print(n)  // Type-safe access
-    None -> print("No name")
+fn getUserName() Optional<string> {
+    return Some("Ada");
 }
 
-// Safe navigation with Option
-val length = name.map((n) => n.length()).unwrapOr(0);
+fn main() {
+    val name: Optional<string> = getUserName();
+
+    when (name) {
+        Some(n) -> println(n);  // Type-safe access
+        None -> println("No name");
+    }
+
+    // Fall back to a default when there is no value
+    val shown = name.unwrapOr("anonymous");
+    println(shown);
+}
 ```
 
 ### Pattern Matching
@@ -43,12 +50,13 @@ val length = name.map((n) => n.length()).unwrapOr(0);
 Powerful pattern matching for handling complex control flow:
 
 ```stratos
+val score = 85;
 val grade = when (score) {
-    90..=100 -> "A"
-    80..=89 -> "B"
-    70..=79 -> "C"
-    60..=69 -> "D"
-    else -> "F"
+    in 90..=100 -> "A";
+    in 80..=89 -> "B";
+    in 70..=79 -> "C";
+    in 60..=69 -> "D";
+    else -> "F";
 };
 ```
 
@@ -79,14 +87,16 @@ class Circle : Shape {
 Write asynchronous code that looks synchronous:
 
 ```stratos
-async fn fetchData(url: string) Future<string>{
-    val response = await http.get(url);
-    return await response.text();
+use async;
+
+async fn fetchData(id: int) Future<string> {
+    await async.delay(100);  // stands in for a slow operation
+    return "data for item ${id}";
 }
 
 async fn main() {
-    val data = await fetchData("https://api.example.com");
-    print(data);
+    val data = await fetchData(7);
+    println(data);
 }
 ```
 
@@ -107,7 +117,7 @@ Here's a simple "Hello, World!" program to get you started:
 package main;
 
 fn main() {
-    print("Hello, Stratos!");
+    println("Hello, Stratos!");
 }
 ```
 

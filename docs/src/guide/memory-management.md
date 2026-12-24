@@ -1,6 +1,12 @@
 # Memory Management
 
-Stratos provides flexible memory management options, allowing you to choose between automatic garbage collection (GC) and manual memory management depending on your application's needs.
+::: warning Design proposal: manual memory management is not implemented
+Stratos programs are garbage collected. That is the only memory model the interpreter implements today. Everything on this page about manual memory management (`new`, `delete`, `ptr->field`, `own<T>`, `ref<T>`, `weak<T>`, destructors, the `mem` module, and the errors shown for `gc = false`) describes a proposed design: none of that syntax parses, and there is no `mem` module. The `memory { ... }` section of `stratos.conf` is read, but it does not change how programs run. The only working switch is the `--no-gc` command-line flag, which turns the collector off.
+
+The code on this page, apart from the "GC Mode" example, is illustrative and cannot be run.
+:::
+
+Stratos uses automatic garbage collection (GC). This page also describes a proposed manual memory management mode.
 
 ## Overview
 
@@ -37,16 +43,26 @@ memory {
 In GC mode, objects are allocated on the heap and automatically collected when no longer referenced:
 
 ```stratos
+class Person {
+    pub var name: string;
+    pub var age: int;
+
+    constructor(name: string, age: int) {
+        this.name = name;
+        this.age = age;
+    }
+}
+
 fn main() {
     val person = Person("Alice", 30);  // GC-managed
-    println(person.name);
+    println(person.name);              // Alice
     // No need to free - GC handles cleanup
 }
 ```
 
 This is the simplest mode and recommended for most applications.
 
-## Manual Memory Management
+## Manual Memory Management (Proposed)
 
 When GC is disabled (`gc = false`), you must use explicit memory management syntax.
 
@@ -215,9 +231,9 @@ fn main() {
 4. **Prefer `stack<T>` for short-lived objects** - Automatic cleanup, better cache locality
 5. **Use RAII patterns** - Put cleanup logic in destructors
 
-## Standard Library Support
+## Standard Library Support (Proposed)
 
-The `mem` module provides low-level memory operations:
+The proposed `mem` module would provide low-level memory operations:
 
 ```stratos
 use mem;

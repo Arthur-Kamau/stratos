@@ -17,9 +17,9 @@ fn divide(a: int, b: int) int {
 fn main() {
     try {
         val result = divide(10, 0);
-        print("Result: " + result);
+        println("Result: " + result);
     } catch (error) {
-        print("Error: " + error.message);
+        println("Error: " + error.message);
     }
 }
 ```
@@ -40,11 +40,14 @@ throw Error("Something went wrong");
 ### Custom Error Types
 
 ```stratos
-class ValidationError : Error {
-    var field: string;
+use strings;
+
+class ValidationError {
+    pub var message: string;
+    pub var field: string;
 
     constructor(message: string, field: string) {
-        super(message);
+        this.message = message;
         this.field = field;
     }
 }
@@ -58,14 +61,27 @@ fn validateEmail(email: string) {
 fn main() {
     try {
         validateEmail("invalid-email");
-    } catch (error: ValidationError) {
-        print("Validation failed for field: " + error.field);
-        print("Message: " + error.message);
-    } catch (error: Error) {
-        print("General error: " + error.message);
+    } catch (error) {
+        when (error) {
+            is ValidationError -> {
+                println("Validation failed for field: " + error.field);
+                println("Message: " + error.message);
+            }
+            else -> println("General error: " + error.message);
+        }
     }
 }
 ```
+
+Output:
+```
+Validation failed for field: email
+Message: Invalid email format
+```
+
+::: warning One catch clause
+A `try` takes a single `catch` clause. A type written in it (`catch (e: Error)`) is not used to select errors: the clause catches whatever was thrown. Tell error types apart with `when (error) { is SomeError -> ... }` as above. Extending the built-in `Error` class with `super(message)` is not supported yet, so a custom error class declares its own `message` field.
+:::
 
 ## Finally Block
 
@@ -80,7 +96,7 @@ fn processFile(filename: string) {
 
     try {
         val content = file.read();
-        print(content);
+        println(content);
     } catch (error) {
         log.error("Failed to read file: " + error.message);
     } finally {
@@ -97,8 +113,8 @@ Use Optional types instead of throwing errors:
 ```stratos
 fn parseInt(str: string) int? {
     try {
-        return Some(str.toInt());
-    } catch {
+        return Some(str as int);
+    } catch (error) {
         return None;
     }
 }
@@ -108,13 +124,13 @@ fn main() {
     val num2 = parseInt("not-a-number");
 
     when (num1) {
-        Some(n) -> print("Parsed: " + n)
-        None -> print("Failed to parse")
+        Some(n) -> println("Parsed: " + n);
+        None -> println("Failed to parse");
     }
 
     when (num2) {
-        Some(n) -> print("Parsed: " + n)
-        None -> print("Failed to parse")
+        Some(n) -> println("Parsed: " + n);
+        None -> println("Failed to parse");
     }
 }
 ```
@@ -130,10 +146,7 @@ Failed to parse
 A more explicit way to handle success/failure:
 
 ```stratos
-enum Result<T, E> {
-    Ok(T),
-    Err(E)
-}
+// Result<T, E>, Ok and Err are built in
 
 fn divide(a: double, b: double) Result<double, string> {
     if (b == 0.0) {
@@ -146,22 +159,22 @@ fn main() {
     val result = divide(10.0, 2.0);
 
     when (result) {
-        Ok(value) -> print("Result: " + value)
-        Err(error) -> print("Error: " + error)
+        Ok(value) -> println("Result: " + value);
+        Err(error) -> println("Error: " + error);
     }
 
     val badResult = divide(10.0, 0.0);
 
     when (badResult) {
-        Ok(value) -> print("Result: " + value)
-        Err(error) -> print("Error: " + error)
+        Ok(value) -> println("Result: " + value);
+        Err(error) -> println("Error: " + error);
     }
 }
 ```
 
 Output:
 ```
-Result: 5.0
+Result: 5.000000
 Error: Division by zero
 ```
 
@@ -170,17 +183,22 @@ Error: Division by zero
 ### Throwing Errors Up
 
 ```stratos
-fn readConfig() Config {
-    val content = io.readFile("config.json");  // May throw
-    return json.decode(content);                // May throw
+use io;
+
+fn readConfig() string {
+    val result = io.readFile("config.json");
+    return when (result) {
+        Ok(content) -> content;
+        Err(error) -> throw Error("Cannot read config.json: " + error.message);
+    };
 }
 
 fn initialize() {
     try {
         val config = readConfig();
-        print("Config loaded");
+        println("Config loaded");
     } catch (error) {
-        print("Failed to initialize: " + error.message);
+        println("Failed to initialize: " + error.message);
     }
 }
 ```
@@ -188,14 +206,14 @@ fn initialize() {
 ### Using Result Type
 
 ```stratos
-fn readConfig() Result<Config, string> {
-    try {
-        val content = io.readFile("config.json");
-        val config = json.decode(content);
-        return Ok(config);
-    } catch (error) {
-        return Err(error.message);
-    }
+use io;
+
+fn readConfig() Result<string, string> {
+    val result = io.readFile("config.json");
+    return when (result) {
+        Ok(content) -> Ok(content);
+        Err(error) -> Err(error.message);
+    };
 }
 
 fn initialize() {
@@ -203,11 +221,11 @@ fn initialize() {
 
     when (result) {
         Ok(config) -> {
-            print("Config loaded");
+            println("Config loaded");
             // Use config
         }
         Err(message) -> {
-            print("Failed to load config: " + message);
+            println("Failed to load config: " + message);
         }
     }
 }
@@ -216,34 +234,42 @@ fn initialize() {
 ## Validation Pattern
 
 ```stratos
+use strings;
+
 class Validator {
-    var errors: Array<string>;
+    pub var errors: string;
+    pub var count: int;
 
     constructor() {
-        this.errors = [];
+        this.errors = "";
+        this.count = 0;
     }
 
-    fn validate(condition: bool, message: string) {
+    pub fn validate(condition: bool, message: string) {
         if (!condition) {
-            this.errors.push(message);
+            if (this.count > 0) {
+                this.errors = this.errors + "\n";
+            }
+            this.errors = this.errors + message;
+            this.count++;
         }
     }
 
-    fn hasErrors() bool {
-        return this.errors.length > 0;
+    pub fn hasErrors() bool {
+        return this.count > 0;
     }
 
-    fn getErrors() string {
-        return strings.join(this.errors, "\n");
+    pub fn getErrors() string {
+        return this.errors;
     }
 }
 
 class User {
-    var name: string;
-    var email: string;
-    var age: int;
+    pub var name: string;
+    pub var email: string;
+    pub var age: int;
 
-    fn validate() Result<bool, string> {
+    pub fn validate() Result<bool, string> {
         val validator = Validator();
 
         validator.validate(
@@ -279,10 +305,10 @@ fn main() {
     val result = user.validate();
 
     when (result) {
-        Ok(_) -> print("User is valid")
+        Ok(_) -> println("User is valid");
         Err(errors) -> {
-            print("Validation errors:");
-            print(errors);
+            println("Validation errors:");
+            println(errors);
         }
     }
 }
@@ -293,31 +319,25 @@ fn main() {
 Handling errors in async functions:
 
 ```stratos
-use net;
 use async;
 use log;
 
-async fn fetchData(url: string) Result<any, string> {
-    try {
-        val response = await net.get(url);
+async fn fetchData(id: int) Result<string, string> {
+    await async.delay(100);  // stands in for a slow operation
 
-        if (response.status() == 200) {
-            return Ok(response.json());
-        } else {
-            return Err("HTTP " + response.status());
-        }
-    } catch (error) {
-        return Err(error.message);
+    if (id <= 0) {
+        return Err("invalid id " + id);
     }
+    return Ok("record " + id);
 }
 
-fn main() async {
-    val result = await fetchData("https://api.example.com/data");
+async fn main() {
+    val result = await fetchData(7);
 
     when (result) {
         Ok(data) -> {
             log.info("Data fetched successfully");
-            print(data);
+            println(data);
         }
         Err(message) -> {
             log.error("Failed to fetch data: " + message);
@@ -326,26 +346,22 @@ fn main() async {
 }
 ```
 
-## Panic and Recover
+## Panic
 
-For unrecoverable errors:
+For unrecoverable errors, `panic` stops the program. A panic cannot be caught with `try`/`catch`:
 
 ```stratos
-fn criticalOperation() {
-    if (someCondition) {
-        panic("Critical failure!");  // Terminates program
+fn criticalOperation(healthy: bool) {
+    if (!healthy) {
+        panic("Critical failure!");  // Prints "panic: Critical failure!" and exits with status 1
     }
 }
 
 fn main() {
-    try {
-        criticalOperation();
-    } catch (panic) {
-        // Can't recover from panic in normal code
-        // Use this only for logging before exit
-        log.error("Panic: " + panic.message);
-        os.exit(1);
-    }
+    criticalOperation(true);
+    println("still running");
+    criticalOperation(false);
+    println("never printed");
 }
 ```
 
@@ -372,7 +388,7 @@ Always handle errors appropriately. Don't catch and ignore:
 // Bad
 try {
     riskyOperation();
-} catch {}  // Error ignored!
+} catch (error) {}  // Error ignored!
 
 // Good
 try {

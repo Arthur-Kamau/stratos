@@ -106,27 +106,27 @@ fn main() {
 
     // Trimming
     val cleaned = strings.trim(text);
-    print(cleaned);  // "Hello, Stratos!"
+    println(cleaned);  // "Hello, Stratos!"
 
     // Case conversion
     val upper = strings.toUpper(cleaned);
-    print(upper);  // "HELLO, STRATOS!"
+    println(upper);  // "HELLO, STRATOS!"
 
     // Splitting
     val parts = strings.split("apple,banana,orange", ",");
     for fruit in parts {
-        print(fruit);
+        println(fruit);
     }
 
     // Searching
     if (strings.contains(cleaned, "Stratos")) {
         val index = strings.indexOf(cleaned, "Stratos");
-        print("Found at position: " + index);
+        println("Found at position: " + index);
     }
 
     // Formatting
     val padded = strings.padLeft("42", 5, "0");
-    print(padded);  // "00042"
+    println(padded);  // "00042"
 }
 ```
 
@@ -146,35 +146,45 @@ use io;
 ### File Operations
 
 ```stratos
-io.readFile(path: string) string
-io.writeFile(path: string, content: string) bool
-io.appendFile(path: string, content: string) bool
+io.readFile(path: string) Result<string, Error>
+io.writeFile(path: string, content: string) Result<bool, Error>
+io.appendFile(path: string, content: string) Result<bool, Error>
+io.readLines(path: string) Array<string>
 io.exists(path: string) bool
-io.remove(path: string) bool
+io.remove(path: string) Result<bool, Error>
 ```
+
+Functions that can fail return a `Result`. Handle it with `when`, or call `unwrap()` when a failure should stop the program.
 
 ### Example
 
 ```stratos
 use io;
-use log;
 
 fn main() {
     val filename = "data.txt";
 
     // Write to file
-    if (io.writeFile(filename, "Hello, Stratos!")) {
-        log.info("File written successfully");
+    val written = io.writeFile(filename, "Hello, Stratos!");
+    when (written) {
+        Ok(_) -> println("File written successfully");
+        Err(error) -> println("Write failed: " + error.message);
     }
 
     // Read from file
     if (io.exists(filename)) {
         val content = io.readFile(filename);
-        print(content);
+        when (content) {
+            Ok(text) -> println(text);  // Hello, Stratos!
+            Err(error) -> println("Read failed: " + error.message);
+        }
     }
 
     // Append to file
     io.appendFile(filename, "\nNew line");
+    println(io.readLines(filename));  // ["Hello, Stratos!", "New line"]
+
+    io.remove(filename);
 }
 ```
 
@@ -190,21 +200,32 @@ JSON encoding and decoding.
 ```stratos
 use json;
 
+class User {
+    pub var name: string;
+    pub var age: int;
+
+    constructor(name: string, age: int) {
+        this.name = name;
+        this.age = age;
+    }
+}
+
 fn main() {
     // Encode to JSON
-    val data = {
-        "name": "Alice",
-        "age": 30,
-        "active": true
-    };
-    val jsonStr = json.encode(data);
-    print(jsonStr);
+    val jsonStr = json.jsonStringify(User("Alice", 30));
+    println(jsonStr);  // {"age": 30, "name": "Alice"}
 
-    // Decode from JSON
-    val parsed = json.decode(jsonStr);
-    print(parsed.name);
+    println(json.jsonStringify([1, 2, 3]));  // [1, 2, 3]
+
+    // Decode from JSON into an object of the same class as the prototype
+    val parsed = json.jsonUnmarshal("{\"name\": \"Zed\", \"age\": 4}", User("", 0));
+    println(parsed.name);  // Zed
 }
 ```
+
+::: warning JSON limits
+There is no `json.encode` / `json.decode`. `json.jsonStringify` works for class instances, arrays, strings and numbers, but returns `null` for a map literal. `json.jsonParse` returns a `JsonValue` that cannot be printed or unwrapped yet; use `json.jsonUnmarshal` with a prototype object to read JSON.
+:::
 
 ### encoding/base64
 
@@ -217,12 +238,12 @@ fn main() {
     val original = "Hello, Stratos!";
 
     // Encode
-    val encoded = base64.encode(original);
-    print(encoded);
+    val encoded = base64.encodeString(original);
+    println(encoded);  // SGVsbG8sIFN0cmF0b3Mh
 
-    // Decode
-    val decoded = base64.decode(encoded);
-    print(decoded);
+    // Decode (returns a Result)
+    val decoded = base64.decodeString(encoded);
+    println(decoded.unwrap());  // Hello, Stratos!
 }
 ```
 
@@ -230,16 +251,19 @@ fn main() {
 
 CSV parsing and generation.
 
+::: warning Not working yet
+`csv.parse` runs, but the value it returns cannot be used: it is neither an array you can loop over nor a `Result` you can match or unwrap (`For loop requires an iterable ..., got: Result<Array<Array<string>>,Error>`). To read simple CSV today, split the text yourself with `strings.split`.
+:::
+
 ```stratos
-use csv;
+use strings;
 
 fn main() {
     val csvData = "name,age,city\nAlice,30,NYC\nBob,25,LA";
 
-    // Parse CSV
-    val rows = csv.parse(csvData);
-    for row in rows {
-        print(row[0]);  // Print names
+    for line in strings.split(csvData, "\n") {
+        val fields = strings.split(line, ",");
+        println(fields[0]);  // name, Alice, Bob (one per line)
     }
 }
 ```
@@ -260,60 +284,68 @@ use async;
 ### Async Functions
 
 ```stratos
-async fn fetchData(url: string) Future<string>{
-    val response = await http.get(url);
-    return await response.text();
+use async;
+
+async fn fetchData(id: int) string {
+    await async.delay(100);  // stands in for a slow operation
+    return "record " + id;
 }
 
-fn main() async {
-    val data = await fetchData("https://api.example.com");
-    print(data);
+async fn main() {
+    val data = await fetchData(7);
+    println(data);  // record 7
 }
 ```
 
-### Promise
+### Helpers
 
 ```stratos
-async.Promise<T>                           // Promise type
-promise.then(callback: fn(T) void) Promise<T>
-promise.catch(callback: fn(Error) void) Promise<T>
-promise.finally(callback: fn() void) Promise<T>
+async.delay(ms: int) void
+async.delayValue(ms: int, value: T) Future<T>
+async.sequence2(task1: Function, task2: Function) Future<bool>
+async.sequence3(task1: Function, task2: Function, task3: Function) Future<bool>
+async.parallel2(task1: Function, task2: Function) Future<bool>
+async.parallel3(task1: Function, task2: Function, task3: Function) Future<bool>
+async.delayThen(delayMs: int, task: Function) Future<bool>
+async.repeatWithDelay(task: Function, count: int, delayMs: int) Future<int>
+async.retryWithBackoff(task: Function, maxAttempts: int, initialDelayMs: int) Future<bool>
+async.withMinDuration(task: Function, minMs: int) Future<bool>
 ```
 
-### Concurrent Operations
-
-```stratos
-async.all(promises: Array<Promise<T>>) Promise<Array<T>>
-async.race(promises: Array<Promise<T>>) Promise<T>
-async.sleep(ms: int) Promise<void>
-```
+::: warning Not yet implemented
+`async.all`, `async.race`, `async.timeout` and the `.then()` / `.catch()` / `.finally()` methods do not exist. Async calls run one after another, not concurrently. See the [async guide](/guide/async).
+:::
 
 ### Example
 
 ```stratos
 use async;
-use log;
 
-async fn fetchUser(id: int) User {
-    await async.sleep(100);  // Simulate network delay
-    return User { id: id, name: "User" + id };
+class User {
+    pub var id: int;
+    pub var name: string;
+
+    constructor(id: int, name: string) {
+        this.id = id;
+        this.name = name;
+    }
 }
 
-fn main() async {
-    log.info("Fetching users...");
+async fn fetchUser(id: int) User {
+    await async.delay(100);  // Simulate network delay
+    return User(id, "User" + id);
+}
 
-    // Run multiple async operations concurrently
-    val promises = [
-        fetchUser(1),
-        fetchUser(2),
-        fetchUser(3)
-    ];
+async fn main() {
+    println("Fetching users...");
 
-    val users = await async.all(promises);
+    val first = await fetchUser(1);
+    val second = await fetchUser(2);
+    val third = await fetchUser(3);
 
-    for user in users {
-        log.info("Loaded: " + user.name);
-    }
+    println("Loaded: " + first.name);   // Loaded: User1
+    println("Loaded: " + second.name);  // Loaded: User2
+    println("Loaded: " + third.name);   // Loaded: User3
 }
 ```
 
@@ -344,7 +376,7 @@ crypto.md5String(s: string) string
 ```stratos
 crypto.randomBytes(length: int) Array<byte>
 crypto.randomHex(length: int) string
-crypto.randomBase64(length: int) string
+crypto.randomBase64(length: int) string     // declared, not implemented yet
 crypto.uuid() string                       // Generate UUID v4
 ```
 
@@ -381,16 +413,12 @@ fn main() {
     val token = crypto.randomHex(16);
     log.info("Random token: " + token);
 
-    // Password hashing
-    val password = "secure_password";
-    val hashedPassword = crypto.hashPassword(password);
-    log.info("Hashed: " + hashedPassword);
-
-    if (crypto.verifyPassword(password, hashedPassword)) {
-        log.info("Password verified!");
-    }
 }
 ```
+
+::: warning Not available in every build
+`crypto.hashPassword`, `crypto.verifyPassword` and `crypto.bcrypt` stop with `crypto.bcrypt is not implemented in this build (no bcrypt library linked)` unless the interpreter was built with a bcrypt library. `crypto.randomBase64` and the AES functions are declared but have no implementation yet. The hashing functions (`md5String`, `sha1String`, `sha256String`, `sha512String`), `uuid` and `randomHex` work.
+:::
 
 ---
 ---
@@ -398,6 +426,10 @@ fn main() {
 ## os
 
 Operating system interface for file system, processes, and environment.
+
+::: warning Not working in the current build
+Every `os` function tried against the current interpreter (`getenv`, `getpid`, `getcwd`, `homedir`, `hostname`, `platform`, `arch`, `exec`, `system`) stops with `Function 'os::<name>' is declared but not implemented`. The signatures below are the module's declared API; the example at the end of this section does not run yet. File operations are in the `io` module, which works.
+:::
 
 ### Import
 
@@ -409,25 +441,26 @@ use os;
 
 ```stratos
 // File operations live in the `io` module (use io;)
-io.readFile(path: string) string
-io.writeFile(path: string, content: string) bool
-io.appendFile(path: string, content: string) bool
-io.remove(path: string) bool
+io.readFile(path: string) Result<string, Error>
+io.writeFile(path: string, content: string) Result<bool, Error>
+io.appendFile(path: string, content: string) Result<bool, Error>
+io.remove(path: string) Result<bool, Error>
 io.exists(path: string) bool
 io.isFile(path: string) bool
 io.isDirectory(path: string) bool
-io.mkdir(path: string) bool
-io.mkdirAll(path: string) bool              // Create with parents
-io.readDir(path: string) Array<string>
-io.rename(oldPath: string, newPath: string) bool
-io.copy(src: string, dest: string) bool
+io.mkdir(path: string) Result<bool, Error>
+io.mkdirAll(path: string) Result<bool, Error>    // Create with parents
+io.readDir(path: string) Result<Array<FileInfo>, Error>
+io.rename(oldPath: string, newPath: string) Result<bool, Error>
+io.copy(src: string, dest: string) Result<bool, Error>
 ```
 
 ### Process Management
 
 ```stratos
-os.exec(command: string, args: Array<string>) ProcessResult
-os.spawn(command: string, args: Array<string>) Process
+os.exec(command: string, args: Array<string>) Result<int, Error>
+os.execWithOutput(command: string, args: Array<string>) Result<string, Error>
+os.spawn(command: string, args: Array<string>) Result<Process, Error>
 os.exit(code: int) void
 os.getpid() int
 ```
@@ -435,11 +468,11 @@ os.getpid() int
 ### Environment
 
 ```stratos
-os.getenv(name: string) string?
-os.setenv(name: string, value: string) bool
+os.getenv(name: string) string
+os.setenv(name: string, value: string) void
 os.environ() Map<string, string>
 os.getcwd() string                          // Current working directory
-os.chdir(path: string) bool                 // Change directory
+os.chdir(path: string) Result<void, Error>  // Change directory
 os.homedir() string
 os.tmpdir() string
 ```
@@ -447,8 +480,8 @@ os.tmpdir() string
 ### Platform Info
 
 ```stratos
-os.platform() string                        // "linux", "darwin", "windows"
-os.arch() string                            // "x64", "arm64"
+os.platform() Platform
+os.arch() Arch
 os.hostname() string
 ```
 
@@ -465,7 +498,7 @@ fn main() {
     io.writeFile(filename, "Hello, Stratos!");
 
     if (io.exists(filename)) {
-        val content = io.readFile(filename);
+        val content = io.readFile(filename).unwrap();
         log.info("Content: " + content);
     }
 
@@ -474,8 +507,11 @@ fn main() {
     log.info("Home directory: " + home);
 
     // Process execution
-    val result = os.exec("ls", ["-la"]);
-    log.info("Output: " + result.stdout);
+    val result = os.execWithOutput("ls", ["-la"]);
+    when (result) {
+        Ok(output) -> log.info("Output: " + output);
+        Err(error) -> log.error("ls failed: " + error.message);
+    }
 
     // Platform info
     log.info("Platform: " + os.platform());
@@ -500,41 +536,40 @@ use testing;
 ### Test Functions
 
 ```stratos
-testing.describe(name: string, fn() void)
-testing.it(name: string, fn() void)
-testing.beforeEach(fn() void)
-testing.afterEach(fn() void)
-testing.beforeAll(fn() void)
-testing.afterAll(fn() void)
+testing.describe(suiteName: string, suiteBody: Function) void
+testing.it(testName: string, testBody: Function) void
+testing.skip(testName: string, testBody: Function) void
+testing.beforeEach(action: Function) void
+testing.afterEach(action: Function) void
+testing.beforeAll(action: Function) void
+testing.afterAll(action: Function) void
 ```
 
 ### Assertions
 
 ```stratos
-testing.expect(value: T) Assertion<T>
-
-// Assertion methods
-assertion.toBe(expected: T)
-assertion.toEqual(expected: T)
-assertion.toBeNull()
-assertion.toBeUndefined()
-assertion.toBeTruthy()
-assertion.toBeFalsy()
-assertion.toContain(item: T)
-assertion.toThrow()
-assertion.toBeGreaterThan(value: number)
-assertion.toBeLessThan(value: number)
+testing.assertEqual(actual: any, expected: any) void
+testing.assertNotEqual(actual: any, expected: any) void
+testing.assertTrue(value: bool) void
+testing.assertFalse(value: bool) void
+testing.toBe(actual: any, expected: any) void
+testing.toEqual(actual: any, expected: any) void
+testing.toNotBe(actual: any, expected: any) void
 ```
 
-### Mock Functions
+### Results
 
 ```stratos
-testing.mock(fn: Function) MockFunction
-mock.mockReturnValue(value: any)
-mock.mockImplementation(fn: Function)
-mock.calls() Array<Array<any>>
-mock.reset()
+testing.printSummary() void
+testing.getPassedCount() int
+testing.getFailedCount() int
+testing.getSkippedCount() int
+testing.resetTests() void
 ```
+
+::: warning Not available
+There is no chained assertion style (`testing.expect(x).toBe(y)`, `.toContain`, `.toThrow`) and no `testing.mock`. Use the assertion functions above.
+:::
 
 ### Example
 
@@ -545,51 +580,25 @@ fn add(a: int, b: int) int {
     return a + b;
 }
 
-fn divide(a: int, b: int) int {
-    if (b == 0) {
-        throw Error("Division by zero");
-    }
-    return a / b;
+fn main() {
+    testing.describe("Math Operations", () => {
+        testing.it("should add two numbers", () => {
+            testing.assertEqual(add(2, 3), 5);
+        });
+
+        testing.it("should handle negative numbers", () => {
+            testing.toBe(add(-5, 3), -2);
+        });
+    });
+
+    testing.describe("String Operations", () => {
+        testing.it("should have correct length", () => {
+            testing.assertEqual("Hello, World!".length(), 13);
+        });
+    });
+
+    testing.printSummary();
 }
-
-testing.describe("Math Operations", fn() {
-    testing.it("should add two numbers", fn() {
-        val result = add(2, 3);
-        testing.expect(result).toBe(5);
-    });
-
-    testing.it("should handle negative numbers", fn() {
-        val result = add(-5, 3);
-        testing.expect(result).toBe(-2);
-    });
-
-    testing.it("should divide numbers", fn() {
-        val result = divide(10, 2);
-        testing.expect(result).toBe(5);
-    });
-
-    testing.it("should throw on division by zero", fn() {
-        testing.expect(fn() {
-            divide(10, 0);
-        }).toThrow();
-    });
-});
-
-testing.describe("String Operations", fn() {
-    var str: string;
-
-    testing.beforeEach(fn() {
-        str = "Hello, World!";
-    });
-
-    testing.it("should have correct length", fn() {
-        testing.expect(str.length()).toBe(13);
-    });
-
-    testing.it("should contain substring", fn() {
-        testing.expect(str).toContain("World");
-    });
-});
 ```
 
 ---
@@ -607,7 +616,7 @@ fn main() {
     log.info("Starting calculation");
 
     val result = math.sqrt(16.0);
-    val formatted = strings.padLeft(result, 10, " ");
+    val formatted = strings.padLeft("" + result, 10, " ");
 
     log.info("Result: " + formatted);
 }
@@ -616,7 +625,7 @@ fn main() {
 ### Selective Imports (Future Feature)
 
 ```stratos
-// Future: Import specific functions
+// Planned syntax - does not parse yet
 use math.{sin, cos, PI};
 use strings.{trim, split};
 ```

@@ -22,14 +22,14 @@ Fetch dependencies:
 stratos get
 ```
 
-Use in your code:
+Use in your code. The functions you can call are whatever the dependency's package exports; `http.get` below belongs to the example dependency, not to the standard library:
 
 ```stratos
 use http;
 
-fn main() async {
+async fn main() {
     val response = await http.get("https://api.example.com");
-    print(response.text());
+    println(response.text());
 }
 ```
 
@@ -426,6 +426,8 @@ dependencies = [
 
 ### src/main.st
 
+This sketch uses the APIs of the three example dependencies above (they are not standard library modules), so it only runs once those packages exist:
+
 ```stratos
 package main;
 
@@ -433,15 +435,15 @@ use http;
 use db;
 use logging;
 
-fn main() async {
+fn main() {
     logging.init("my-app");
 
     val database = db.connect("postgresql://localhost/mydb");
 
     val server = http.Server(8080);
 
-    server.get("/users", fn(req, res) async {
-        val users = await database.query("SELECT * FROM users");
+    server.get("/users", (req, res) => {
+        val users = database.query("SELECT * FROM users");
         res.json(users);
     });
 

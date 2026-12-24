@@ -9,30 +9,30 @@ Stratos provides robust None safety features to prevent null pointer exceptions 
 
 ## The Problem with None
 
-Traditional languages allow variables to be `None`, leading to runtime errors:
+Traditional languages allow any reference to be empty, which leads to runtime errors:
 
 ```stratos
 // In languages without None safety:
 val user = getUser(123);
-print(user.name);  // ❌ Crashes if user is None!
+println(user.name);  // ❌ Crashes if there is no user!
 ```
 
-Stratos solves this with **Optional types** that make nullability explicit in the type system.
+Stratos solves this with **Optional types** that make absence explicit in the type system.
 
 ## Optional Types
 
 ### Declaration Syntax
 
-In Stratos, `Optional<Type>` is used to indicate that a value can be None. This makes nullability explicit and checked at compile time.
+In Stratos, `Optional<Type>` is used to indicate that a value can be None. `Type?` is a shorter spelling of the same type.
 
 ```stratos
-// Non-nullable (cannot be None)
+// Always holds a value
 val name: string = "Alice";
-// name = None;  // ❌ Compile error!
 
-// Nullable (can be None)
-val maybeName: Optional<string> = None;     // ✅ Allowed
+// May hold a value
+val maybeName: Optional<string> = None;         // ✅ Allowed
 val userName: Optional<string> = Some("Bob");   // ✅ Also allowed
+val nickname: string? = Some("Bobby");          // `string?` is the same as Optional<string>
 ```
 
 ## Creating Optional Values
@@ -47,10 +47,10 @@ val empty: Optional<int> = None;
 // Check if value exists
 when (maybeNumber) {
     Some(v) -> {
-        print("Value is " + v);
+        println("Value is " + v);
     }
     None -> {
-        print("No value");
+        println("No value");
     }
 }
 // Output: Value is 42
@@ -66,94 +66,83 @@ when (maybeNumber) {
 val number: Optional<int> = Some(42);
 val noNumber: Optional<int> = None;
 
-// Using is_some() and is_none()
-if number.is_some() {
-    print("Has a value");
+// isSome() is true when a value is present
+if number.isSome() {
+    println("Has a value");             // Has a value
 }
 
-if noNumber.is_none() {
-    print("No value present");
+if not noNumber.isSome() {
+    println("No value present");        // No value present
 }
 ```
 
-## Auto-Unwrapping Rules
+::: warning isNone() on an empty Optional
+`isSome()` and `isNone()` both answer correctly for an Optional that holds a value. On an empty Optional they do not return a proper boolean yet, so `if opt.isNone() { ... }` does not run its block. Test with `isSome()` (as above) or with `when` until this is fixed.
+:::
 
-Stratos automatically unwraps Optional values in safe contexts:
+## Getting the Value Out
 
-### 1. Guard Statements with `is_some()`
+### `unwrap()` and `unwrapOr()`
 
-When you check if an Optional has a value using `is_some()`, inside that block the value is automatically unwrapped:
+`unwrap()` returns the value and raises a runtime error if there is none. `unwrapOr(default)` returns the default instead.
 
 ```stratos
 val maybeAge: Optional<int> = Some(25);
+val missing: Optional<int> = None;
 
-if maybeAge.is_some() {
-    // Inside this block, maybeAge is automatically treated as int
-    val age: int = maybeAge;
-    print("Age: " + age);  // Works! No need to unwrap manually
+if maybeAge.isSome() {
+    val age: int = maybeAge.unwrap();
+    println("Age: " + age);             // Age: 25
 }
+
+println(maybeAge.unwrapOr(0));          // 25
+println(missing.unwrapOr(0));           // 0
 ```
 
-### 2. Pattern Matching with `when`
+### Pattern Matching with `when`
 
-In pattern matching, the variable in `Some(v)` is automatically the unwrapped value:
+In pattern matching, the variable in `Some(v)` is the unwrapped value:
 
 ```stratos
 val maybeScore: Optional<int> = Some(95);
 
 when (maybeScore) {
     Some(score) -> {
-        // 'score' is automatically unwrapped to int
-        print("Score: " + score);
-        print("Grade: " + (score >= 90 ? "A" : "B"));
+        // 'score' is an int here
+        println("Score: " + score);
+        println("Grade: " + (if (score >= 90) "A" else "B"));
     }
     None -> {
-        print("No score available");
+        println("No score available");
     }
 }
 ```
 
-### 3. Safe Navigation Operator (`?.`)
-
-The safe navigation operator does NOT unwrap - it propagates None through the chain:
-
-```stratos
-val user: Optional<User> = Some(User("Alice"));
-
-// If any part of the chain is None, the whole expression returns None
-val emailLength: Optional<int> = user?.email?.length();
-
-// This is equivalent to:
-val emailLength: Optional<int> = when (user) {
-    Some(u) -> when (u.email) {
-        Some(e) -> Some(e.length())
-        None -> None
-    }
-    None -> None
-};
-```
-
 ## Safe Access Operators
 
-### Safe Navigation (`?.`)
+::: warning Not yet implemented
+The safe navigation operator `?.` (`user?.email`) and the default operator `?:` (`name ?: "Guest"`) are planned but do not parse yet. There is no `??` operator and no automatic unwrapping after an `isSome()` check. Use `when`, `unwrap()` and `unwrapOr()` as shown on this page.
+:::
 
-The safe navigation operator `?.` safely accesses properties/methods on Optional values. If any part of the chain is None, the entire expression returns None:
+### Reaching Through an Optional
+
+Until `?.` exists, use `when` to reach a member of an optional value:
 
 ```stratos
 class User {
-    var name: string;
-    var email: Optional<string>;
+    pub var name: string;
+    pub var email: Optional<string>;
 
     constructor(name: string, email: Optional<string>) {
         this.name = name;
         this.email = email;
     }
 
-    fn getEmailDomain() Optional<string> {
-        // Safe navigation - returns None if email is None
+    pub fn getEmailDomain() Optional<string> {
+        // Returns None if email is None
         return when (this.email) {
-            Some(e) -> Some(e.split("@")[1])
-            None -> None
+            Some(e) -> Some(e.split("@")[1]);
+            None -> None;
         };
     }
 }
@@ -162,38 +151,36 @@ fn main() {
     val user1 = User("Alice", Some("alice@example.com"));
     val user2 = User("Bob", None);
 
-    // Safe access returns Optional<int>
-    val len1: Optional<int> = user1.email?.length();  // Some(17)
-    val len2: Optional<int> = user2.email?.length();  // None
+    val domain1 = user1.getEmailDomain();
+    val domain2 = user2.getEmailDomain();
 
-    // Chaining safe calls
-    val domain1 = user1.getEmailDomain();  // Some("example.com")
-    val domain2 = user2.getEmailDomain();  // None
+    println(domain1.unwrapOr("no domain"));  // example.com
+    println(domain2.unwrapOr("no domain"));  // no domain
 }
 ```
 
-### None Coalescing (`??`)
+### Default Values
 
-Provide a default value when dealing with Nones:
+Provide a default value with `unwrapOr`:
 
 ```stratos
 val name: Optional<string> = None;
 
 // If name is None, use "Guest"
-val displayName = name ?? "Guest";
-print(displayName);  // "Guest"
+val displayName = name.unwrapOr("Guest");
+println(displayName);  // Guest
 
-// With non-None value
+// With a value present
 val actualName: Optional<string> = Some("Alice");
-val display = actualName ?? "Guest";
-print(display);  // "Alice"
+val display = actualName.unwrapOr("Guest");
+println(display);  // Alice
 ```
 
 ### Combined Usage
 
 ```stratos
 class Profile {
-    var bio: Optional<string>;
+    pub var bio: Optional<string>;
 
     constructor(bio: Optional<string>) {
         this.bio = bio;
@@ -201,23 +188,26 @@ class Profile {
 }
 
 class User {
-    var profile: Optional<Profile>;
+    pub var profile: Optional<Profile>;
 
     constructor(profile: Optional<Profile>) {
         this.profile = profile;
+    }
+
+    pub fn bioOrDefault() string {
+        return when (this.profile) {
+            Some(p) -> p.bio.unwrapOr("No bio available");
+            None -> "No bio available";
+        };
     }
 }
 
 fn main() {
     val user = User(Some(Profile(Some("Software Developer"))));
-
-    // Chain safe navigation with None coalescing
-    val bio = user.profile?.bio ?? "No bio available";
-    print(bio);  // "Software Developer"
+    println(user.bioOrDefault());  // Software Developer
 
     val userWithoutProfile = User(None);
-    val noBio = userWithoutProfile.profile?.bio ?? "No bio available";
-    print(noBio);  // "No bio available"
+    println(userWithoutProfile.bioOrDefault());  // No bio available
 }
 ```
 
@@ -229,12 +219,12 @@ fn main() {
 fn processOptional(value: Optional<int>) {
     when (value) {
         Some(v) -> {
-            // v is automatically unwrapped to int
-            print("Got value: " + v);
-            print("Doubled: " + (v * 2));
+            // v is the unwrapped int
+            println("Got value: " + v);
+            println("Doubled: " + (v * 2));
         }
         None -> {
-            print("No value present");
+            println("No value present");
         }
     }
 }
@@ -255,25 +245,25 @@ fn main() {
 ```stratos
 fn categorizeOptional(value: Optional<int>) string {
     return when (value) {
-        Some(v) if v > 100 -> "Large value"
-        Some(v) if v > 0 -> "Positive value"
-        Some(0) -> "Zero"
-        Some(v) -> "Negative value"
-        None -> "No value"
+        Some(v) if v > 100 -> "Large value";
+        Some(v) if v > 0 -> "Positive value";
+        Some(0) -> "Zero";
+        Some(v) -> "Negative value";
+        None -> "No value";
     };
 }
 
 fn main() {
-    print(categorizeOptional(Some(150)));   // "Large value"
-    print(categorizeOptional(Some(50)));    // "Positive value"
-    print(categorizeOptional(Some(0)));     // "Zero"
-    print(categorizeOptional(Some(-10)));   // "Negative value"
-    print(categorizeOptional(None));        // "No value"
+    println(categorizeOptional(Some(150)));   // "Large value"
+    println(categorizeOptional(Some(50)));    // "Positive value"
+    println(categorizeOptional(Some(0)));     // "Zero"
+    println(categorizeOptional(Some(-10)));   // "Negative value"
+    println(categorizeOptional(None));        // "No value"
 }
 ```
 
 ::: tip
-**Pattern matching with guards**: You can add conditions to patterns using `if`. The variable is still auto-unwrapped in the guard condition and the branch body.
+**Pattern matching with guards**: You can add conditions to patterns using `if`. The bound variable is the unwrapped value in the guard condition and in the branch body.
 :::
 
 ## Working with Functions
@@ -283,11 +273,11 @@ fn main() {
 ```stratos
 fn greet(name: string, title: Optional<string>) {
     val fullName = when (title) {
-        Some(t) -> t + " " + name
-        None -> name
+        Some(t) -> t + " " + name;
+        None -> name;
     };
 
-    print("Hello, " + fullName + "!");
+    println("Hello, " + fullName + "!");
 }
 
 fn main() {
@@ -301,6 +291,14 @@ fn main() {
 Functions can return Optional values by wrapping the result in `Some()` or returning `None`:
 
 ```stratos
+class User {
+    pub var name: string;
+
+    constructor(name: string) {
+        this.name = name;
+    }
+}
+
 fn findUser(id: int) Optional<User> {
     if id <= 0 {
         return None;
@@ -311,19 +309,23 @@ fn findUser(id: int) Optional<User> {
     return Some(User("User" + id));
 }
 
+fn nameOf(user: Optional<User>) string {
+    return when (user) {
+        Some(u) -> u.name;
+        None -> "Anonymous";
+    };
+}
+
 fn main() {
     val user1 = findUser(123);
-    if user1.is_some() {
-        // user1 is auto-unwrapped inside this block
-        print("Found: " + user1.name);
+    if user1.isSome() {
+        println("Found: " + user1.unwrap().name);  // Found: User123
     } else {
-        print("User not found");
+        println("User not found");
     }
 
     val user2 = findUser(-1);
-    // Using safe navigation with None coalescing
-    val userName = user2?.name ?? "Anonymous";
-    print(userName);  // "Anonymous"
+    println(nameOf(user2));  // Anonymous
 }
 ```
 
@@ -339,10 +341,10 @@ fn main() {
 val numbers: Array<Optional<int>> = [Some(1), None, Some(3), None, Some(5)];
 
 for num in numbers {
-    val value = num ?? 0;
-    print(value);
+    val value = num.unwrapOr(0);
+    println(value);
 }
-// Output: 1, 0, 3, 0, 5
+// Output: 1, 0, 3, 0, 5 (one per line)
 ```
 
 ### Filtering Optionals
@@ -360,11 +362,11 @@ fn firstPositive(numbers: Array<int>) Optional<int> {
 fn main() {
     val nums1 = [-1, -2, 3, 4, 5];
     val result1 = firstPositive(nums1);
-    print(result1 ?? -999);  // 3
+    println(result1.unwrapOr(-999));  // 3
 
     val nums2 = [-1, -2, -3];
     val result2 = firstPositive(nums2);
-    print(result2 ?? -999);  // -999
+    println(result2.unwrapOr(-999));  // -999
 }
 ```
 
@@ -374,9 +376,9 @@ fn main() {
 package main;
 
 class Address {
-    var street: string;
-    var city: string;
-    var zipCode: Optional<string>;
+    pub var street: string;
+    pub var city: string;
+    pub var zipCode: Optional<string>;
 
     constructor(street: string, city: string, zipCode: Optional<string>) {
         this.street = street;
@@ -384,17 +386,17 @@ class Address {
         this.zipCode = zipCode;
     }
 
-    fn getFullAddress() string {
-        val zip = this.zipCode ?? "No ZIP";
+    pub fn getFullAddress() string {
+        val zip = this.zipCode.unwrapOr("No ZIP");
         return this.street + ", " + this.city + " " + zip;
     }
 }
 
 class User {
-    var name: string;
-    var email: Optional<string>;
-    var address: Optional<Address>;
-    var age: Optional<int>;
+    pub var name: string;
+    pub var email: Optional<string>;
+    pub var address: Optional<Address>;
+    pub var age: Optional<int>;
 
     constructor(name: string) {
         this.name = name;
@@ -403,11 +405,11 @@ class User {
         this.age = None;
     }
 
-    fn getContactInfo() string {
-        val emailInfo = this.email ?? "No email";
+    pub fn getContactInfo() string {
+        val emailInfo = this.email.unwrapOr("No email");
         val addressInfo = when (this.address) {
-            Some(addr) -> addr.getFullAddress()
-            None -> "No address"
+            Some(addr) -> addr.getFullAddress();
+            None -> "No address";
         };
 
         return "Name: " + this.name + "\n" +
@@ -415,9 +417,9 @@ class User {
                "Address: " + addressInfo;
     }
 
-    fn isAdult() bool {
+    pub fn isAdult() bool {
         // If age is None, assume not adult
-        return (this.age ?? 0) >= 18;
+        return this.age.unwrapOr(0) >= 18;
     }
 }
 
@@ -436,7 +438,14 @@ fn findUserById(id: int) Optional<User> {
             user.age = Some(17);
             return Some(user);
         }
-        else -> return None
+        else -> return None;
+    }
+}
+
+fn nameOrUnknown(user: Optional<User>) string {
+    return when (user) {
+        Some(u) -> u.name;
+        None -> "Unknown User";
     };
 }
 
@@ -445,52 +454,47 @@ fn main() {
     val user1 = findUserById(1);
     when (user1) {
         Some(u) -> {
-            // u is auto-unwrapped here
-            print(u.getContactInfo());
-            print("Is adult: " + u.isAdult());
+            // u is the unwrapped User here
+            println(u.getContactInfo());
+            println("Is adult: " + u.isAdult());
         }
-        None -> print("User not found")
+        None -> println("User not found");
     }
 
-    print("\n---\n");
+    println("\n---");
 
     // User with partial info
     val user2 = findUserById(2);
-    if user2.is_some() {
-        // user2 is auto-unwrapped here
-        print(user2.getContactInfo());
-        print("Is adult: " + user2.isAdult());
+    if user2.isSome() {
+        val u = user2.unwrap();
+        println(u.getContactInfo());
+        println("Is adult: " + u.isAdult());
     }
 
-    print("\n---\n");
+    println("\n---");
 
-    // User not found - using safe navigation
+    // User not found
     val user3 = findUserById(999);
-    val userName = user3?.name ?? "Unknown User";
-    print("Looking for: " + userName);
+    println("Looking for: " + nameOrUnknown(user3));
 }
 ```
 
 ## Best Practices
 
 ::: tip
-**Make nullability explicit**: Use `Optional<T>` to clearly indicate when values can be None. This makes your intent clear and catches errors at compile time.
+**Make absence explicit**: Use `Optional<T>` to clearly indicate when values can be None. This makes your intent clear to the reader.
 :::
 
 ::: tip
-**Prefer safe operators**: Use `?.` and `??` instead of explicit None checks when possible. They make code more concise and readable.
+**Use pattern matching**: `when` expressions with `Some`/`None` patterns handle both cases in one place and give you the unwrapped value.
 :::
 
 ::: tip
-**Use pattern matching**: For complex None handling logic, `when` expressions with `Some`/`None` patterns are more expressive than if-else chains.
-:::
-
-::: tip
-**Leverage auto-unwrapping**: Use `is_some()` guards and pattern matching to automatically unwrap values in safe contexts.
+**Prefer `unwrapOr` to `unwrap`**: `unwrap()` raises a runtime error on an empty Optional. Use it only after an `isSome()` check.
 :::
 
 ::: info
-**Default to non-nullable**: Only make types optional when nullability is a valid state. Overusing optionals can make code harder to work with.
+**Default to plain types**: Only make types optional when absence is a valid state. Overusing optionals can make code harder to work with.
 :::
 
 ::: info
@@ -501,24 +505,23 @@ fn main() {
 
 | Feature | Syntax | Purpose |
 |---------|--------|---------|
-| Optional type | `Optional<Type>` | Declare nullable variable |
+| Optional type | `Optional<Type>` or `Type?` | Declare a variable that may be empty |
 | Some | `Some(42)` | Wrap value in Optional |
 | None | `None` | Empty Optional |
-| Check for value | `value.is_some()` | Returns true if Optional has a value |
-| Check for None | `value.is_none()` | Returns true if Optional is None |
-| Safe navigation | `obj?.method()` | Call method only if obj is not None, returns Optional |
-| None coalescing | `value ?? default` | Provide default for None values |
-| Pattern matching | `when (opt) { Some(v) -> ..., None -> ... }` | Match on Optional, auto-unwraps in Some branch |
-| Auto-unwrap in guard | `if (opt.is_some()) { use opt }` | Automatically unwraps inside guard block |
+| Check for value | `value.isSome()` | True if the Optional has a value |
+| Get the value | `value.unwrap()` | The value; runtime error if empty |
+| Default value | `value.unwrapOr(default)` | The value, or the default if empty |
+| Pattern matching | `when (opt) { Some(v) -> ...; None -> ...; }` | Match on Optional, `v` is the unwrapped value |
+| Safe navigation | `obj?.member` | Planned, not yet implemented |
+| Default operator | `value ?: default` | Planned, not yet implemented |
 
 ## Summary
 
-Stratos's None safety system ensures that null pointer exceptions are caught at compile time. Key features include:
+Stratos's None safety system makes absent values visible in the types. Key features include:
 
-- **Explicit Optional types** that make nullability part of the type system
-- **Automatic unwrapping** in safe contexts (guards and pattern matching)
-- **Safe navigation** (`?.`) that propagates None through call chains
-- **None coalescing** (`??`) for providing default values
-- **Pattern matching** with automatic unwrapping in `Some` branches
+- **Explicit Optional types** that make absence part of the type system
+- **Pattern matching** with the unwrapped value bound in `Some` branches
+- **`unwrap()` and `unwrapOr()`** for getting the value out
+- **`isSome()`** for a quick presence check
 
-By making None handling explicit and providing powerful operators, Stratos helps you write safer, more maintainable code.
+Safe navigation (`?.`) and the default operator (`?:`) are planned and will shorten the patterns shown here.

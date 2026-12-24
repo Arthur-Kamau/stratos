@@ -57,7 +57,7 @@ Stratos has several built-in primitive types:
 |------|-------------|---------|
 | `int` | Integer numbers | `42`, `-10`, `0` |
 | `double` | Floating-point numbers | `3.14`, `-0.5`, `2.0` |
-| `string` | Text values | `"Hello"`, `'World'` |
+| `string` | Text values | `"Hello"`, `"World"` |
 | `bool` | Boolean values | `true`, `false` |
 | `char` | Single character | `'a'`, `'Z'` |
 
@@ -79,7 +79,7 @@ fn main() {
 
     // String operations
     val greeting: string = "Hello";
-    val message: string = 'Welcome to Stratos';
+    val message: string = "Welcome to Stratos";
     val empty: string = "";
 
     // Boolean operations
@@ -144,8 +144,6 @@ fn main() {
     // Increment/Decrement
     count++;      // count = 7
     count--;      // count = 6
-    ++count;      // count = 7
-    --count;      // count = 6
 }
 ```
 
@@ -203,12 +201,12 @@ fn main() {
 
     // String concatenation with +
     val fullName = firstName + " " + lastName;
-    print(fullName);  // "John Doe"
+    println(fullName);  // "John Doe"
 
     // With numbers
     val age = 30;
     val message = "Age: " + age;
-    print(message);  // "Age: 30"
+    println(message);  // "Age: 30"
 }
 ```
 
@@ -226,12 +224,12 @@ fn main() {
     val y = 20;
 
     // Simple variable interpolation
-    print("Hello, $name!");           // "Hello, Alice!"
-    print("Age: $age years");         // "Age: 30 years"
+    println("Hello, $name!");           // "Hello, Alice!"
+    println("Age: $age years");         // "Age: 30 years"
 
     // Expression interpolation
-    print("Sum: ${x + y}");           // "Sum: 30"
-    print("Next year: ${age + 1}");   // "Next year: 31"
+    println("Sum: ${x + y}");           // "Sum: 30"
+    println("Next year: ${age + 1}");   // "Next year: 31"
 }
 ```
 
@@ -308,6 +306,11 @@ Stratos supports logical operators using both keyword and symbolic syntax:
 ```stratos
 package main;
 
+fn expensiveCheck() bool {
+    println("expensiveCheck called");
+    return true;
+}
+
 fn main() {
     val isAdult = true;
     val hasLicense = false;
@@ -373,22 +376,24 @@ fn main() {
 
 ### Safe Cast (`as?`)
 
-Use `as?` when the conversion might fail (e.g., parsing user input). If the cast fails, it returns `void` instead of crashing the program.
+Use `as?` when the conversion might fail (e.g., parsing user input). If the cast fails, the result is an empty value instead of a runtime error. Match it with `None` in a `when`.
 
 ```stratos
 package main;
 
 fn main() {
-    val valid = "123" as? int;       // Returns 123
-    val invalid = "abc" as? int;     // Returns void
+    val valid = "123" as? int;       // 123
+    val invalid = "abc" as? int;     // no value
 
-    // Check results before using
-    if (valid != void) {
-        print("Valid number: " + valid);
+    // Check the result with `when` before using it
+    when (valid) {
+        None -> println("Invalid number format");
+        else -> println("Valid number: ${valid}");    // Valid number: 123
     }
 
-    if (invalid == void) {
-        print("Invalid number format");
+    when (invalid) {
+        None -> println("Invalid number format");     // Invalid number format
+        else -> println("Valid number: ${invalid}");
     }
 }
 ```
@@ -399,8 +404,8 @@ fn main() {
 |--------|--------|----------|
 | `int` | `double` | Promotion (1 -> 1.0) |
 | `double` | `int` | Truncation (3.14 -> 3) |
-| `string` | `int` | Parses integer, throws/returns void on failure |
-| `string` | `double` | Parses float, throws/returns void on failure |
+| `string` | `int` | Parses integer, `as` raises a runtime error on failure, `as?` gives no value |
+| `string` | `double` | Parses float, `as` raises a runtime error on failure, `as?` gives no value |
 | `bool` | `int` | true -> 1, false -> 0 |
 | `int` | `bool` | 0 -> false, non-zero -> true |
 | `any` | `string` | String representation |
@@ -443,12 +448,12 @@ fn main() {
 
     // Iterate over array
     for val num in numbers {
-        print(num);
+        println(num);
     }
 
     // Iterate with index
     for val i in 0..numbers.length() {
-        print("Index " + i + ": " + numbers[i]);
+        println("Index " + i + ": " + numbers[i]);
     }
 }
 ```
@@ -507,14 +512,14 @@ fn main() {
     val product = a * b;
 
     // Output
-    print("Language: " + name);
-    print("Version: " + version);
-    print("Sum: " + sum);
-    print("Product: " + product);
+    println("Language: " + name);
+    println("Version: " + version);
+    println("Sum: " + sum);
+    println("Product: " + product);
 
     // Loop
     while (counter < 5) {
-        print("Count: " + counter);
+        println("Count: " + counter);
         counter++;
     }
 
@@ -526,13 +531,13 @@ fn main() {
         total = total + num;
     }
 
-    print("Total: " + total);
+    println("Total: " + total);
 
     // Logical operators
     val isPositive = sum > 0;
     val isEven = sum % 2 == 0;
     val result = isPositive and not isEven;
-    print("Positive and odd: " + result);
+    println("Positive and odd: " + result);
 }
 ```
 
@@ -576,9 +581,13 @@ For performance-critical code, Stratos provides fixed-size numeric types:
 
 ```stratos
 val byte: u8 = 255;
-val bigInt: i64 = 9223372036854775807;
+val bigInt: i64 = 2147483647;
 val precise: f64 = 3.14159265358979;
 ```
+
+::: warning Integer literal range
+Integer literals are limited to the 32-bit signed range (-2147483648 to 2147483647) today, whatever the declared type. A larger literal such as `9223372036854775807` fails at run time with `Number literal out of range`. Full 64-bit literals are planned.
+:::
 
 ## Operator Precedence
 

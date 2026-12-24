@@ -15,7 +15,7 @@ Learn how to define and use functions in Stratos, including lambdas, higher-orde
 package main;
 
 fn greet() {
-    print("Hello, Stratos!");
+    println("Hello, Stratos!");
 }
 
 fn main() {
@@ -30,7 +30,7 @@ fn main() {
 package main;
 
 fn greet(name: string) {
-    print("Hello, " + name + "!");
+    println("Hello, " + name + "!");
 }
 
 fn main() {
@@ -56,8 +56,8 @@ fn main() {
     val sum = add(5, 3);               // 8
     val product = multiply(4.5, 2.0);  // 9.0
 
-    print("Sum: " + sum);
-    print("Product: " + product);
+    println("Sum: " + sum);
+    println("Product: " + product);
 }
 ```
 
@@ -68,16 +68,16 @@ For simple functions, you can omit the braces and `return`:
 ```stratos
 package main;
 
-fn square(x: int) int = x * x;
+fn square(x: int) int => x * x;
 
-fn isEven(n: int) bool = n % 2 == 0;
+fn isEven(n: int) bool => n % 2 == 0;
 
-fn max(a: int, b: int) int = if (a > b) a else b;
+fn max(a: int, b: int) int => if (a > b) a else b;
 
 fn main() {
-    print(square(5));      // 25
-    print(isEven(4));      // true
-    print(max(10, 20));    // 20
+    println(square(5));      // 25
+    println(isEven(4));      // true
+    println(max(10, 20));    // 20
 }
 ```
 
@@ -100,10 +100,10 @@ fn formatName(first: string, last: string, middle: string) string {
 
 fn main() {
     val area = calculateArea(5.0, 10.0);
-    print("Area: " + area);  // 50.0
+    println("Area: " + area);  // Area: 50.000000
 
     val fullName = formatName("John", "Doe", "Q");
-    print(fullName);  // John Q Doe
+    println(fullName);  // John Q Doe
 }
 ```
 
@@ -127,11 +127,11 @@ fn square(x: int) int {
 fn main() {
     // Without pipe operator
     val result1 = square(twice(5));
-    print(result1);  // 100
+    println(result1);  // 100
 
     // With pipe operator (more readable)
     val result2 = 5 |> twice() |> square();
-    print(result2);  // 100
+    println(result2);  // 100
 
     // Equivalent to: square(twice(5))
 }
@@ -142,9 +142,9 @@ fn main() {
 ```stratos
 package main;
 
-fn increment(x: int) int = x + 1;
-fn twice(x: int) int = x * 2;
-fn square(x: int) int = x * x;
+fn increment(x: int) int => x + 1;
+fn twice(x: int) int => x * 2;
+fn square(x: int) int => x * x;
 
 fn main() {
     // Chain multiple operations
@@ -153,7 +153,7 @@ fn main() {
         |> twice()     // 8
         |> square();    // 64
 
-    print(result);  // 64
+    println(result);  // 64
 }
 ```
 
@@ -173,7 +173,7 @@ fn main() {
         |> strings.toUpper()
         |> strings.replace("STRATOS", "WORLD");
 
-    print(result);  // HELLO, WORLD!
+    println(result);  // HELLO, WORLD!
 }
 ```
 
@@ -203,9 +203,9 @@ fn main() {
         return result;
     };
 
-    print(twice(5));      // 10
-    print(add(5, 3));      // 8
-    print(multiply(4, 5)); // 20
+    println(twice(5));      // 10
+    println(add(5, 3));      // 8
+    println(multiply(4, 5)); // 20
 }
 ```
 
@@ -223,13 +223,13 @@ fn process(value: int, callback: Function) int {
 fn main() {
     // Pass lambda directly
     val result1 = process(10, (x) => x * 2);
-    print(result1);  // 20
+    println(result1);  // 20
 
     val result2 = process(5, (x) => {
         val y = x + 1;
         return y * y;
     });
-    print(result2);  // 36
+    println(result2);  // 36
 }
 ```
 
@@ -252,11 +252,11 @@ fn main() {
     val add10 = makeAdder(10);
     val add5 = makeAdder(5);
 
-    print(add10(5));  // 15
-    print(add5(5));   // 10
+    println(add10(5));  // 15
+    println(add5(5));   // 10
 
     val triple = makeMultiplier(3);
-    print(triple(7)); // 21
+    println(triple(7)); // 21
 }
 ```
 
@@ -277,22 +277,26 @@ fn apply(x: int, operation: Function) int {
     return operation(x);
 }
 
-fn twice(x: int) int = x * 2;
-fn square(x: int) int = x * x;
+fn twice(x: int) int => x * 2;
+fn square(x: int) int => x * x;
 
 fn main() {
-    // Pass named functions
-    val doubled = apply(5, twice);
-    print(doubled);  // 10
+    // Pass named functions by wrapping them in a lambda
+    val doubled = apply(5, (x) => twice(x));
+    println(doubled);  // 10
 
-    val squared = apply(5, square);
-    print(squared);  // 25
+    val squared = apply(5, (x) => square(x));
+    println(squared);  // 25
 
     // Pass lambda expressions
     val tripled = apply(5, (x) => x * 3);
-    print(tripled);  // 15
+    println(tripled);  // 15
 }
 ```
+
+::: warning Named functions as values
+Passing a named function directly (`apply(5, twice)`) is not supported yet: it fails at run time with `Undefined variable: twice`. Wrap the call in a lambda as shown above. The pipe operator (`5 |> twice`) does accept named functions.
+:::
 
 ### Functions Returning Functions
 
@@ -313,12 +317,14 @@ fn main() {
     val doubler = makeOperation("double");
     val squarer = makeOperation("square");
 
-    print(doubler(10));  // 20
-    print(squarer(5));   // 25
+    println(doubler(10));  // 20
+    println(squarer(5));   // 25
 }
 ```
 
 ### Practical Example: Array Operations
+
+Arrays already have built-in `map`, `filter`, `forEach` and `reduce` methods. The versions below are written by hand to show how callbacks work.
 
 ```stratos
 package main;
@@ -330,7 +336,8 @@ fn forEach(arr: Array<int>, action: Function) {
 }
 
 fn filter(arr: Array<int>, predicate: Function) Array<int> {
-    val result = [];
+    var result = [0];  // start from an emptied array, see the note below
+    result.clear();
     for val item in arr {
         if (predicate(item)) {
             result.push(item);
@@ -340,7 +347,8 @@ fn filter(arr: Array<int>, predicate: Function) Array<int> {
 }
 
 fn map(arr: Array<int>, transform: Function) Array<int> {
-    val result = [];
+    var result = [0];  // start from an emptied array, see the note below
+    result.clear();
     for val item in arr {
         val transformed = transform(item);
         result.push(transformed);
@@ -352,21 +360,25 @@ fn main() {
     val numbers = [1, 2, 3, 4, 5, 6];
 
     // Print each number
-    forEach(numbers, (n) => print(n));
+    forEach(numbers, (n) => println(n));
 
     // Filter even numbers
     val evens = filter(numbers, (n) => n % 2 == 0);
-    print(evens);  // [2, 4, 6]
+    println(evens);  // [2, 4, 6]
 
     // Filter numbers > 3
     val large = filter(numbers, (n) => n > 3);
-    print(large);  // [4, 5, 6]
+    println(large);  // [4, 5, 6]
 
     // Map: double each number
     val doubled = map(numbers, (n) => n * 2);
-    print(doubled);  // [2, 4, 6, 8, 10, 12]
+    println(doubled);  // [2, 4, 6, 8, 10, 12]
 }
 ```
+
+::: warning Empty array literals
+An array created from the empty literal `[]` does not accept `push`, `length` or the other array methods yet (`Unknown array method: push`), and `+` does not concatenate arrays. Until that is fixed, start from a one-element array and call `clear()`, or build the array with `map`/`filter`.
+:::
 
 ::: tip Higher-Order Functions
 Higher-order functions that take functions as parameters (like `map`, `filter`, `forEach`) enable powerful functional programming patterns.
@@ -379,9 +391,9 @@ Combine functions to create more complex operations:
 ```stratos
 package main;
 
-fn add(a: int, b: int) int = a + b;
-fn multiply(a: int, b: int) int = a * b;
-fn subtract(a: int, b: int) int = a - b;
+fn add(a: int, b: int) int => a + b;
+fn multiply(a: int, b: int) int => a * b;
+fn subtract(a: int, b: int) int => a - b;
 
 fn calculate(x: int, y: int) int {
     val sum = add(x, y);
@@ -392,7 +404,7 @@ fn calculate(x: int, y: int) int {
 fn main() {
     val result = calculate(5, 3);
     // (5 * 3) - (5 + 3) = 15 - 8 = 7
-    print(result);  // 7
+    println(result);  // 7
 }
 ```
 
@@ -416,14 +428,14 @@ fn fibonacci(n: int) int {
 }
 
 fn main() {
-    print("Factorials:");
-    for val i in 1..5 {
-        print("$i! = ${factorial(i)}");
+    println("Factorials:");
+    for val i in 1..=5 {
+        println("$i! = ${factorial(i)}");
     }
 
-    print("\nFibonacci:");
-    for val i in 0..10 {
-        print("fib($i) = ${fibonacci(i)}");
+    println("\nFibonacci:");
+    for val i in 0..=10 {
+        println("fib($i) = ${fibonacci(i)}");
     }
 }
 ```
@@ -463,7 +475,7 @@ Functions can have default parameter values:
 package main;
 
 fn greet(name: string, greeting: string = "Hello") {
-    print(greeting + ", " + name + "!");
+    println(greeting + ", " + name + "!");
 }
 
 fn main() {
@@ -491,10 +503,10 @@ fn sum(...numbers: int) int {
 }
 
 fn main() {
-    print(sum(1, 2, 3));           // 6
-    print(sum(10, 20, 30, 40));    // 100
-    print(sum(5));                 // 5
-    print(sum());                  // 0 (empty)
+    println(sum(1, 2, 3));           // 6
+    println(sum(10, 20, 30, 40));    // 100
+    println(sum(5));                 // 5
+    println(sum());                  // 0 (empty)
 }
 ```
 
@@ -507,20 +519,21 @@ package main;
 
 fn printWithPrefix(prefix: string, ...messages: string) {
     for val msg in messages {
-        print("$prefix: $msg");
+        println("$prefix: $msg");
     }
 }
 
 fn average(label: string, ...values: double) double {
-    if (values.length() == 0) {
-        return 0.0;
-    }
-
     var sum = 0.0;
+    var count = 0;
     for val v in values {
         sum += v;
+        count++;
     }
-    return sum / values.length();
+    if (count == 0) {
+        return 0.0;
+    }
+    return sum / count;
 }
 
 fn main() {
@@ -531,7 +544,7 @@ fn main() {
     // INFO: Ready
 
     val avg = average("Scores", 85.5, 92.0, 78.5, 90.0);
-    print("Average: " + avg);  // Average: 86.5
+    println("Average: " + avg);  // Average: 86.500000
 }
 ```
 
@@ -541,23 +554,25 @@ fn main() {
 package main;
 
 fn join(separator: string, ...parts: string) string {
-    if (parts.length() == 0) {
-        return "";
-    }
-    
-    var result = parts[0];
-    for val i in 1..parts.length() {
-        result = result + separator + parts[i];
+    var result = "";
+    var first = true;
+    for val part in parts {
+        if (first) {
+            result = part;
+            first = false;
+        } else {
+            result = result + separator + part;
+        }
     }
     return result;
 }
 
 fn main() {
     val path = join("/", "home", "user", "documents", "file.txt");
-    print(path);  // home/user/documents/file.txt
+    println(path);  // home/user/documents/file.txt
 
     val csv = join(", ", "Alice", "Bob", "Charlie", "David");
-    print(csv);  // Alice, Bob, Charlie, David
+    println(csv);  // Alice, Bob, Charlie, David
 }
 ```
 
@@ -566,12 +581,8 @@ fn main() {
 ```stratos
 package main;
 
-fn max(...numbers: int) int {
-    if (numbers.length() == 0) {
-        return 0;
-    }
-
-    var maximum = numbers[0];
+fn max(first: int, ...numbers: int) int {
+    var maximum = first;
     for val num in numbers {
         if (num > maximum) {
             maximum = num;
@@ -580,12 +591,8 @@ fn max(...numbers: int) int {
     return maximum;
 }
 
-fn min(...numbers: int) int {
-    if (numbers.length() == 0) {
-        return 0;
-    }
-
-    var minimum = numbers[0];
+fn min(first: int, ...numbers: int) int {
+    var minimum = first;
     for val num in numbers {
         if (num < minimum) {
             minimum = num;
@@ -595,16 +602,20 @@ fn min(...numbers: int) int {
 }
 
 fn main() {
-    print("Max: " + max(5, 2, 9, 1, 7));    // Max: 9
-    print("Min: " + min(5, 2, 9, 1, 7));    // Min: 1
+    println("Max: " + max(5, 2, 9, 1, 7));    // Max: 9
+    println("Min: " + min(5, 2, 9, 1, 7));    // Min: 1
 }
 ```
 
 ::: info Variadic Parameters
 - Variadic parameters are declared with `...` before the parameter name
 - Must be the last parameter in the function signature
-- Can be accessed like an array inside the function
+- Inside the function, iterate over it with `for` or index it (`numbers[0]`)
 - Similar to Go's variadic parameters and Java's varargs
+:::
+
+::: warning Variadic parameter limits
+Array methods such as `.length()` are not available on a variadic parameter yet (`Unknown array method: length`). Count the items in a loop instead. Spreading an array into a call (`sum(...xs)`) is not implemented either.
 :::
 
 ::: tip When to Use Variadic Functions
@@ -622,20 +633,20 @@ package main;
 use math;
 
 // Basic arithmetic functions
-fn add(a: int, b: int) int = a + b;
-fn subtract(a: int, b: int) int = a - b;
-fn multiply(a: int, b: int) int = a * b;
-fn divide(a: int, b: int) int = a / b;
+fn add(a: int, b: int) int => a + b;
+fn subtract(a: int, b: int) int => a - b;
+fn multiply(a: int, b: int) int => a * b;
+fn divide(a: int, b: int) int => a / b;
 
 // Utility functions
-fn square(x: int) int = x * x;
-fn cube(x: int) int = x * x * x;
-fn twice(x: int) int = x * 2;
-fn increment(x: int) int = x + 1;
+fn square(x: int) int => x * x;
+fn cube(x: int) int => x * x * x;
+fn twice(x: int) int => x * 2;
+fn increment(x: int) int => x + 1;
 
 // Higher-level functions
-fn isEven(n: int) bool = n % 2 == 0;
-fn isOdd(n: int) bool = !isEven(n);
+fn isEven(n: int) bool => n % 2 == 0;
+fn isOdd(n: int) bool => !isEven(n);
 
 fn isPrime(n: int) bool {
     if (n <= 1) return false;
@@ -666,36 +677,36 @@ fn processNumber(x: int) int {
 
 fn main() {
     // Test basic functions
-    print("5 + 3 = ${add(5, 3)}");
-    print("10 - 4 = ${subtract(10, 4)}");
-    print("6 * 7 = ${multiply(6, 7)}");
-    print("20 / 4 = ${divide(20, 4)}");
+    println("5 + 3 = ${add(5, 3)}");
+    println("10 - 4 = ${subtract(10, 4)}");
+    println("6 * 7 = ${multiply(6, 7)}");
+    println("20 / 4 = ${divide(20, 4)}");
 
     // Test utility functions
-    print("\nSquares:");
-    for val i in 1..5 {
-        print("$i^2 = ${square(i)}");
+    println("\nSquares:");
+    for val i in 1..=5 {
+        println("$i^2 = ${square(i)}");
     }
 
     // Test pipe operator
-    print("\nPipe operator:");
+    println("\nPipe operator:");
     val result = processNumber(3);
     // 3 -> 4 -> 8 -> 64
-    print("processNumber(3) = $result");
+    println("processNumber(3) = $result");
 
     // Test prime checking
-    print("\nPrime numbers from 1 to 20:");
-    for val i in 1..20 {
+    println("\nPrime numbers from 1 to 20:");
+    for val i in 1..=20 {
         if (isPrime(i)) {
-            print(i);
+            println(i);
         }
     }
 
     // Even/Odd classification
-    print("\nEven/Odd:");
-    for val i in 1..10 {
+    println("\nEven/Odd:");
+    for val i in 1..=10 {
         val type = if (isEven(i)) "even" else "odd";
-        print("$i is $type");
+        println("$i is $type");
     }
 }
 ```
@@ -731,7 +742,8 @@ fn main() {
 
     // 4. Map implementation using callbacks
     fn map(arr: Array<int>, transform: Function) Array<int> {
-        val result = [];
+        var result = [0];
+        result.clear();
 
         for val i in 0..arr.length() {
             val item = arr[i];
@@ -743,7 +755,7 @@ fn main() {
 
     val numbers = [1, 2, 3, 4, 5];
     val doubled = map(numbers, (x) => x * 2);
-    println("Doubled: " + doubled);  // [2, 4, 6, 8, 10]
+    println("Doubled: ${doubled}");  // Doubled: [2, 4, 6, 8, 10]
 
     println("--- Done ---");
 }

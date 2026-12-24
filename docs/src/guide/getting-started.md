@@ -32,7 +32,7 @@ Create a file named `hello.st`:
 package main;
 
 fn main() {
-    print("Hello, Stratos!");
+    println("Hello, Stratos!");
 }
 ```
 
@@ -124,7 +124,7 @@ package main;
 
 fn main() {
     // Your code here
-    print("Hello, Stratos!");
+    println("Hello, Stratos!");
 }
 ```
 

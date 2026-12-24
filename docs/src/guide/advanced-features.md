@@ -16,19 +16,21 @@ The `defer` statement schedules a function call to be executed when the surround
 ```stratos
 package main;
 
-fn processFile() {
-    val file = io.open("data.txt");
-    defer file.close();  // Executed when function returns
+fn processFile(name: string) {
+    println("Opening " + name);
+    defer println("Closing " + name);  // Executed when function returns
 
     // Process the file...
-    val content = file.read();
-    print(content);
+    println("Reading " + name);
 
-    // file.close() is called here automatically
+    // the deferred println runs here automatically
 }
 
 fn main() {
-    processFile();
+    processFile("data.txt");
+    // Opening data.txt
+    // Reading data.txt
+    // Closing data.txt
 }
 ```
 
@@ -40,11 +42,11 @@ When multiple defer statements are used, they execute in reverse order (LIFO):
 package main;
 
 fn multipleDefers() {
-    defer print("First defer (executed last)");
-    defer print("Second defer (executed second)");
-    defer print("Third defer (executed first)");
+    defer println("First defer (executed last)");
+    defer println("Second defer (executed second)");
+    defer println("Third defer (executed first)");
 
-    print("Function body");
+    println("Function body");
 }
 
 fn main() {
@@ -65,26 +67,34 @@ Defer is ideal for cleanup operations:
 package main;
 
 use concurrent;
+use db;
 
-fn withMutex() {
-    val mutex = concurrent.newMutex();
-
+fn withMutex(mutex: Mutex) {
     mutex.lock();
     defer mutex.unlock();  // Always unlocks, even on error
 
     // Critical section...
-    updateSharedState();
+    println("in critical section");
 }
 
 fn withDatabase() {
-    val conn = db.connect("localhost:5432");
+    val conn = db.open(":memory:");  // SQLite
     defer conn.close();
 
-    val tx = conn.beginTransaction();
-    defer tx.rollback();  // Rollback if not committed
+    conn.exec("CREATE TABLE notes (id INTEGER, body TEXT)");
+    conn.exec("INSERT INTO notes VALUES (1, 'hello')");
 
-    // Perform operations...
-    tx.commit();
+    val rows = conn.query("SELECT body FROM notes");
+    defer rows.close();
+
+    while (rows.next()) {
+        println(rows.getString(0));  // hello
+    }
+}
+
+fn main() {
+    withMutex(concurrent.newMutex());
+    withDatabase();
 }
 ```
 
@@ -109,14 +119,14 @@ fn main() {
     // Destructure into individual variables
     val (a, b, c) = numbers;
 
-    print(a);  // 10
-    print(b);  // 20
-    print(c);  // 30
+    println(a);  // 10
+    println(b);  // 20
+    println(c);  // 30
 
     // Mutable destructuring
     var (x, y, z) = [1, 2, 3];
     x = 100;
-    print(x);  // 100
+    println(x);  // 100
 }
 ```
 
@@ -129,9 +139,9 @@ fn main() {
     // Destructure from range
     val (first, second, third) = 1..4;
 
-    print(first);   // 1
-    print(second);  // 2
-    print(third);   // 3
+    println(first);   // 1
+    println(second);  // 2
+    println(third);   // 3
 }
 ```
 
@@ -145,12 +155,12 @@ package main;
 fn main() {
     // Fewer variables than elements
     val (a, b) = [1, 2, 3, 4, 5];
-    print(a);  // 1
-    print(b);  // 2
+    println(a);  // 1
+    println(b);  // 2
 
     // More variables than elements (defaults to 0)
     val (x, y, z) = [100, 200];
-    print(z);  // 0
+    println(z);  // 0
 }
 ```
 
@@ -176,10 +186,10 @@ struct Color {
 
 fn main() {
     val p = Point { x: 10, y: 20 };
-    print("Point: (" + p.x + ", " + p.y + ")");
+    println("Point: (" + p.x + ", " + p.y + ")");
 
     val c = Color { r: 255, g: 128, b: 0 };
-    print("Color: rgb(" + c.r + ", " + c.g + ", " + c.b + ")");
+    println("Color: rgb(" + c.r + ", " + c.g + ", " + c.b + ")");
 }
 ```
 
@@ -224,7 +234,7 @@ fn main() {
         mouse: mouse
     };
 
-    print("Mouse at: (" + screen.mouse.position.x + ", " + screen.mouse.position.y + ")");
+    println("Mouse at: (" + screen.mouse.position.x + ", " + screen.mouse.position.y + ")");
 }
 ```
 
@@ -248,7 +258,7 @@ fn main() {
     val age = 30;
 
     // Simple variable interpolation with $
-    print("Name: $name, Age: $age");
+    println("Name: $name, Age: $age");
     // Output: Name: Alice, Age: 30
 }
 ```
@@ -265,9 +275,9 @@ fn main() {
     val y = 20;
 
     // Expression interpolation
-    print("Sum: ${x + y}");
-    print("Product: ${x * y}");
-    print("Is x greater? ${x > y}");
+    println("Sum: ${x + y}");
+    println("Product: ${x * y}");
+    println("Is x greater? ${x > y}");
 
     // Output:
     // Sum: 30
@@ -286,9 +296,9 @@ fn main() {
     val lastName = "Doe";
     val scores = [85, 92, 78];
 
-    print("Student: $firstName $lastName");
-    print("Average: ${(scores[0] + scores[1] + scores[2]) / 3}");
-    print("Greeting: Hello, ${firstName + " " + lastName}!");
+    println("Student: $firstName $lastName");
+    println("Average: ${(scores[0] + scores[1] + scores[2]) / 3}");
+    println("Greeting: Hello, ${firstName + " " + lastName}!");
 }
 ```
 
@@ -324,11 +334,11 @@ fn main() {
     // Select waits on multiple channels
     select {
         case v <- ch1:
-            print("Received from ch1");
+            println("Received from ch1");
         case s <- ch2:
-            print("Received from ch2");
+            println("Received from ch2");
         else:
-            print("No channel ready");
+            println("No channel ready");
     }
 }
 ```
@@ -347,7 +357,7 @@ type Handler = Function<Request, Response, void>;
 type Callback = Function<int, bool>;
 
 fn processUser(id: UserId, email: Email) {
-    print("Processing user " + id + " with email " + email);
+    println("Processing user " + id + " with email " + email);
 }
 
 fn main() {
@@ -378,13 +388,13 @@ fn main() {
     val a = 0b1010;  // 10 in binary
     val b = 0b1100;  // 12 in binary
 
-    print("AND: " + (a & b));   // 0b1000 = 8
-    print("OR:  " + (a | b));   // 0b1110 = 14
-    print("XOR: " + (a ^ b));   // 0b0110 = 6
-    print("NOT: " + (~a));      // Inverts all bits
+    println("AND: " + (a & b));   // 0b1000 = 8
+    println("OR:  " + (a | b));   // 0b1110 = 14
+    println("XOR: " + (a ^ b));   // 0b0110 = 6
+    println("NOT: " + (~a));      // Inverts all bits
 
-    print("Left shift:  " + (a << 2));  // 40
-    print("Right shift: " + (a >> 1));  // 5
+    println("Left shift:  " + (a << 2));  // 40
+    println("Right shift: " + (a >> 1));  // 5
 }
 ```
 
@@ -425,60 +435,41 @@ package main;
 fn main() {
     val byte: u8 = 255;
     val word: u16 = 65535;
-    val dword: u32 = 4294967295;
-    val qword: u64 = 18446744073709551615;
+    val dword: u32 = 2147483647;
 
     val signed: i32 = -42;
     val float32: f32 = 3.14;
     val float64: f64 = 3.14159265358979;
 
-    print("Byte: " + byte);
-    print("Float64: " + float64);
+    println("Byte: " + byte);
+    println("Float64: " + float64);
 }
 ```
 
-## Safe Navigation Operator
+::: warning Literal range
+Integer literals above 2147483647 are rejected at run time (`Number literal out of range`), so the full range of `u32`, `u64` and `i64` cannot be written as a literal yet. The sized types are not range-checked either: `val b: u8 = 300;` is accepted.
+:::
 
-The safe navigation operator `?.` allows you to safely access properties on potentially null objects:
+## Safe Navigation and Elvis Operators
+
+::: warning Not yet implemented
+The safe navigation operator `?.` (`user?.name`) and the elvis operator `?:` (`name ?: "Anonymous"`) are planned but do not parse yet. Use `when` and `unwrapOr()` instead:
+:::
 
 ```stratos
 package main;
 
 fn main() {
-    val user: Optional<User> = getUser(123);
-
-    // Safe navigation - returns None if user is None
-    val name = user?.name;
-    val email = user?.profile?.email;
-
-    // Chain multiple safe accesses
-    val city = user?.address?.city;
-
-    if (city != None) {
-        print("City: " + city);
-    }
-}
-```
-
-## Elvis Operator
-
-The elvis operator `?:` provides a default value when the left side is null:
-
-```stratos
-package main;
-
-fn main() {
-    val name: Optional<string> = getName();
+    val name: Optional<string> = None;
 
     // Use default if name is None
-    val displayName = name ?: "Anonymous";
+    val displayName = name.unwrapOr("Anonymous");
 
-    print("Hello, " + displayName);
-
-    // Chain with safe navigation
-    val city = user?.address?.city ?: "Unknown";
+    println("Hello, " + displayName);  // Hello, Anonymous
 }
 ```
+
+See [None Safety](/guide/null-safety) for the full set of patterns.
 
 ## Result and Optional Types
 
@@ -489,9 +480,9 @@ package main;
 
 fn divide(a: int, b: int) Result<int, string> {
     if (b == 0) {
-        return Result.err("Division by zero");
+        return Err("Division by zero");
     }
-    return Result.ok(a / b);
+    return Ok(a / b);
 }
 
 fn main() {
@@ -499,8 +490,8 @@ fn main() {
     val result2 = divide(10, 0);
 
     when (result1) {
-        Ok(value) -> print("Result: " + value)
-        Err(error) -> print("Error: " + error)
+        Ok(value) -> println("Result: " + value);
+        Err(error) -> println("Error: " + error);
     }
 }
 ```
@@ -510,22 +501,33 @@ fn main() {
 ```stratos
 package main;
 
+class User {
+    pub var id: int;
+    pub var name: string;
+
+    constructor(id: int, name: string) {
+        this.id = id;
+        this.name = name;
+    }
+}
+
 fn findUser(id: int) Optional<User> {
     if (id == 0) {
-        return Optional.none();
+        return None;
     }
-    return Optional.some(User(id, "Alice"));
+    return Some(User(id, "Alice"));
 }
 
 fn main() {
     val user = findUser(123);
 
     if (user.isSome()) {
-        print("Found: " + user.unwrap().name);
+        println("Found: " + user.unwrap().name);  // Found: Alice
     }
 
     // With default
     val name = findUser(0).unwrapOr(User(0, "Guest")).name;
+    println(name);  // Guest
 }
 ```
 
@@ -537,13 +539,13 @@ package main;
 fn main() {
     val opt = Optional.some(42);
 
-    print(opt.isSome());     // true
-    print(opt.isNone());     // false
-    print(opt.unwrap());     // 42
-    print(opt.unwrapOr(0));  // 42
+    println(opt.isSome());     // true
+    println(opt.isNone());     // false
+    println(opt.unwrap());     // 42
+    println(opt.unwrapOr(0));  // 42
 
     val empty = Optional.none<int>();
-    print(empty.unwrapOr(100));  // 100
+    println(empty.unwrapOr(100));  // 100
 }
 ```
 
@@ -600,11 +602,11 @@ class Example {
     pub var explicitPublic: string; // Explicitly public
 
     fn privateMethod() {            // Private by default
-        print("Only accessible within class");
+        println("Only accessible within class");
     }
 
     pub fn publicMethod() {         // Explicitly public
-        print("Accessible from anywhere");
+        println("Accessible from anywhere");
     }
 }
 
@@ -623,7 +625,6 @@ fn main() {
 package main;
 
 use io;
-use concurrent;
 
 struct Config {
     host: string;
@@ -631,38 +632,37 @@ struct Config {
     debug: bool;
 }
 
-fn loadConfig() Result<Config, string> {
-    val content = io.readFile("config.json");
-    if (content == "") {
-        return Result.err("Failed to read config");
+fn loadConfig(path: string) Result<Config, string> {
+    if (!io.exists(path)) {
+        return Err("Failed to read " + path);
     }
 
-    return Result.ok(Config {
+    return Ok(Config {
         host: "localhost",
         port: 8080,
         debug: true
     });
 }
 
+fn start(config: Config) {
+    val url = "http://${config.host}:${config.port}";
+    println("Server starting at $url");
+
+    if (config.debug) {
+        defer println("Debug: Server shutdown complete");
+    }
+
+    // Destructure for convenience
+    val {host, port} = config;
+    println("Host: $host, Port: $port");
+}
+
 fn main() {
-    val configResult = loadConfig();
+    val configResult = loadConfig("config.json");
 
     when (configResult) {
-        Ok(config) -> {
-            val url = "http://${config.host}:${config.port}";
-            print("Server starting at $url");
-
-            if (config.debug) {
-                defer print("Debug: Server shutdown complete");
-            }
-
-            // Destructure for convenience
-            val (host, port, _) = [config.host, config.port, config.debug];
-            print("Host: $host, Port: $port");
-        }
-        Err(error) -> {
-            print("Configuration error: $error");
-        }
+        Ok(config) -> start(config);
+        Err(error) -> println("Configuration error: $error");
     }
 }
 ```

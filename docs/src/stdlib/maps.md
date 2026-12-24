@@ -1,242 +1,117 @@
 ---
-title: Maps Module
-description: Immutable key-value map operations in Stratos
+title: Maps
+description: Key-value maps in Stratos
 ---
 
-# Maps Module
+# Maps
 
-The `maps` module provides immutable key-value map operations for storing and retrieving data by keys.
+A map stores values by key. Maps are built into the language: there is nothing to import.
 
-## Importing
-
-```stratos
-use maps;
-```
+::: warning There is no `maps` module
+Earlier versions of this page described an immutable `maps` module (`use maps;`, `maps.create()`). That module does not exist in the standard library: `use maps;` fails with `Could not find module 'maps'`. Use map literals and the methods below.
+:::
 
 ## Creating Maps
 
-### maps.create
-
-Creates a new empty map.
+Write a map as a literal. Keys are strings (or bare identifiers); the declared type gives the value type:
 
 ```stratos
-use maps;
+package main;
 
 fn main() {
-    val emptyMap = maps.create();
+    val ages: map<string, int> = {"alice": 30, "bob": 25};
+    println(ages);  // {"alice": 30, "bob": 25}
+
+    var empty: map<string, int> = {};
+    println(empty.size());  // 0
 }
 ```
 
 ## Adding and Updating Values
 
-### Map.put
+Assign through an index, or call `put`. Both change the map in place:
 
-Adds a key-value pair to the map, returning a new map with the addition.
-
-**Signature:**
 ```stratos
-fn put(key: string, value: string) Map
-```
-
-**Example:**
-```stratos
-use maps;
+package main;
 
 fn main() {
-    val config = maps.create();
-    val config2 = config.put("host", "localhost");
-    val config3 = config2.put("port", "8080");
-    val config4 = config3.put("debug", "true");
+    var config: map<string, string> = {"host": "localhost"};
 
-    print(config4.get("host"));  // "localhost"
+    config["port"] = "8080";
+    config.put("debug", "true");
+    config["host"] = "example.com";  // replaces the old value
+
+    println(config["host"]);  // example.com
+    println(config.size());   // 3
 }
 ```
-
-::: info Immutability
-Maps are immutable. The `put` method returns a new map with the added key-value pair, leaving the original map unchanged.
-:::
 
 ## Accessing Values
 
-### Map.get
-
-Retrieves the value associated with a key.
-
-**Signature:**
 ```stratos
-fn get(key: string) string
-```
-
-**Example:**
-```stratos
-use maps;
+package main;
 
 fn main() {
-    val config = maps.create()
-        .put("host", "localhost")
-        .put("port", "8080");
+    val config: map<string, string> = {"host": "localhost", "port": "8080"};
 
     val host = config.get("host");
-    print("Host: $host");  // "Host: localhost"
+    println("Host: $host");  // Host: localhost
 
     // Index syntax also works
     val port = config["port"];
-    print("Port: $port");  // "Port: 8080"
+    println("Port: $port");  // Port: 8080
 }
 ```
 
-### Map.has
+### Checking for a Key
 
-Checks if a key exists in the map.
-
-**Signature:**
 ```stratos
-fn has(key: string) bool
-```
-
-**Example:**
-```stratos
-use maps;
+package main;
 
 fn main() {
-    val config = maps.create()
-        .put("host", "localhost");
+    val config: map<string, string> = {"host": "localhost"};
 
-    print(config.has("host"));     // true
-    print(config.has("timeout"));  // false
+    println(config.containsKey("host"));     // true
+    println(config.containsKey("timeout"));  // false
 }
 ```
+
+::: warning Missing keys
+Reading a key that is not in the map (`config["timeout"]` or `config.get("timeout")`) does not raise an error and does not return `None`: it returns an empty value that cannot be printed or compared. Check with `containsKey` first.
+:::
 
 ## Map Information
 
-### Map.size
-
-Returns the number of key-value pairs in the map.
-
-**Signature:**
 ```stratos
-fn size() int
-```
-
-### Map.isEmpty
-
-Checks if the map is empty.
-
-**Signature:**
-```stratos
-fn isEmpty() bool
-```
-
-**Example:**
-```stratos
-use maps;
+package main;
 
 fn main() {
-    val empty = maps.create();
-    val config = empty.put("key", "value");
+    val scores: map<string, int> = {"math": 90, "art": 85};
 
-    print(empty.isEmpty());   // true
-    print(empty.size());      // 0
-    print(config.isEmpty());  // false
-    print(config.size());     // 1
-}
-```
-
-## Removing Values
-
-### Map.remove
-
-Removes a key-value pair, returning a new map without that key.
-
-**Signature:**
-```stratos
-fn remove(key: string) Map
-```
-
-### Map.clear
-
-Returns an empty map.
-
-**Signature:**
-```stratos
-fn clear() Map
-```
-
-**Example:**
-```stratos
-use maps;
-
-fn main() {
-    val config = maps.create()
-        .put("a", "1")
-        .put("b", "2")
-        .put("c", "3");
-
-    val withoutB = config.remove("b");
-    print(withoutB.has("b"));  // false
-    print(withoutB.size());    // 2
-
-    val empty = config.clear();
-    print(empty.isEmpty());    // true
+    println(scores.size());    // 2
+    println(scores.length());  // 2
 }
 ```
 
 ## Iteration
 
-### Map.keys
+`keys()` returns an array you can loop over. The order of the entries is not defined:
 
-Returns an array of all keys in the map.
-
-**Signature:**
 ```stratos
-fn keys() Array<string>
-```
-
-### Map.values
-
-Returns an array of all values in the map.
-
-**Signature:**
-```stratos
-fn values() Array<string>
-```
-
-### Map.entries
-
-Returns an array of key-value pair objects.
-
-**Signature:**
-```stratos
-fn entries() Array<Entry>
-```
-
-**Example:**
-```stratos
-use maps;
+package main;
 
 fn main() {
-    val config = maps.create()
-        .put("host", "localhost")
-        .put("port", "8080")
-        .put("debug", "true");
+    val scores: map<string, int> = {"math": 90, "art": 85};
 
-    // Iterate over keys
-    val keys = config.keys();
-    for val key in keys {
-        print("Key: $key");
+    for key in scores.keys() {
+        println("${key}: ${scores[key]}");
     }
 
-    // Iterate over values
-    val values = config.values();
-    for val value in values {
-        print("Value: $value");
+    var total = 0;
+    for key in scores.keys() {
+        total += scores[key];
     }
-
-    // Iterate over entries
-    val entries = config.entries();
-    for val entry in entries {
-        print("${entry.first} = ${entry.second}");
-    }
+    println("Total: " + total);  // Total: 175
 }
 ```
 
@@ -245,84 +120,44 @@ fn main() {
 ```stratos
 package main;
 
-use maps;
-use log;
-
 fn main() {
-    // Create a configuration map
-    var config = maps.create();
+    var inventory: map<string, int> = {"apples": 5, "pears": 2};
 
-    // Add configuration values
-    config = config.put("database.host", "localhost");
-    config = config.put("database.port", "5432");
-    config = config.put("database.name", "myapp");
-    config = config.put("cache.enabled", "true");
-    config = config.put("cache.ttl", "3600");
+    // Restock
+    inventory["apples"] = inventory["apples"] + 10;
+    inventory["plums"] = 7;
 
-    log.info("Configuration loaded with ${config.size()} settings");
-
-    // Check and retrieve values
-    if (config.has("database.host")) {
-        val host = config.get("database.host");
-        val port = config.get("database.port");
-        log.info("Database: $host:$port");
+    if (inventory.containsKey("pears")) {
+        println("Pears in stock: " + inventory["pears"]);  // Pears in stock: 2
     }
 
-    // Print all settings
-    log.info("\nAll configuration:");
-    for val entry in config.entries() {
-        log.info("  ${entry.first}: ${entry.second}");
+    var total = 0;
+    for fruit in inventory.keys() {
+        total += inventory[fruit];
     }
 
-    // Remove a setting
-    config = config.remove("cache.enabled");
-    log.info("\nAfter removing cache.enabled: ${config.size()} settings");
+    println("Kinds of fruit: " + inventory.size());  // Kinds of fruit: 3
+    println("Total items: " + total);                // Total items: 24
 }
 ```
-
-## Best Practices
-
-::: tip Chain Operations
-Use method chaining for cleaner code when building maps:
-```stratos
-val config = maps.create()
-    .put("key1", "value1")
-    .put("key2", "value2")
-    .put("key3", "value3");
-```
-:::
-
-::: tip Check Before Access
-Always check if a key exists before accessing it to avoid errors:
-```stratos
-if (map.has("key")) {
-    val value = map.get("key");
-    // Use value...
-}
-```
-:::
-
-::: info Immutability Benefits
-Immutable maps are thread-safe and prevent accidental modifications. Always assign the result of `put` or `remove` to capture the new map.
-:::
 
 ## API Reference
 
-| Method | Description | Returns |
-|--------|-------------|---------|
-| `maps.create()` | Create empty map | `Map` |
-| `map.put(key, value)` | Add key-value pair | `Map` |
-| `map.get(key)` | Get value by key | `string` |
-| `map.has(key)` | Check if key exists | `bool` |
-| `map.remove(key)` | Remove key-value pair | `Map` |
-| `map.clear()` | Remove all entries | `Map` |
-| `map.size()` | Get entry count | `int` |
-| `map.isEmpty()` | Check if empty | `bool` |
-| `map.keys()` | Get all keys | `Array<string>` |
-| `map.values()` | Get all values | `Array<string>` |
-| `map.entries()` | Get all entries | `Array<Entry>` |
+| Operation | Syntax | Notes |
+|-----------|--------|-------|
+| Create | `{"key": value}` | Annotate the type: `map<string, int>` |
+| Read | `m["key"]`, `m.get("key")` | See the warning on missing keys |
+| Write | `m["key"] = value`, `m.put("key", value)` | Changes the map in place |
+| Has key | `m.containsKey("key")` | Returns `bool` |
+| Size | `m.size()`, `m.length()` | Number of entries |
+| Keys | `m.keys()` | `Array` of keys |
+| Values | `m.values()` | `Array` of values (can be printed; see below) |
+
+::: warning Not working yet
+These map methods are registered but fail on every map with `Type error calling maps.<name>(): argument types do not match what the function accepts`: `has`, `set`, `remove`, `isEmpty`, `merge`, `containsValue`, `first`, `last`. `clear()` runs but leaves the map unchanged. A map cannot be iterated directly (`for k in m` fails with `Unsupported map type in for loop`); iterate over `m.keys()`. The array returned by `values()` can be printed but not looped over when the values are numbers (`Failed to iterate over any array in for loop`). Map literals do not accept integer keys. There is no way to remove a key at present.
+:::
 
 ## See Also
 
-- [Collections Module](/stdlib/collections) - Lists, sets, and other data structures
-- [JSON Module](/stdlib/json) - Convert maps to/from JSON
+- [Collections](/stdlib/collections) - Lists, sets and other containers
+- [Basics](/guide/basics) - Arrays and maps in the language guide
