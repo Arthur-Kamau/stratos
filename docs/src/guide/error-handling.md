@@ -61,14 +61,11 @@ fn validateEmail(email: string) {
 fn main() {
     try {
         validateEmail("invalid-email");
-    } catch (error) {
-        when (error) {
-            is ValidationError -> {
-                println("Validation failed for field: " + error.field);
-                println("Message: " + error.message);
-            }
-            else -> println("General error: " + error.message);
-        }
+    } catch (error: ValidationError) {
+        println("Validation failed for field: " + error.field);
+        println("Message: " + error.message);
+    } catch (error: Error) {
+        println("General error: " + error.message);
     }
 }
 ```
@@ -79,8 +76,53 @@ Validation failed for field: email
 Message: Invalid email format
 ```
 
-::: warning One catch clause
-A `try` takes a single `catch` clause. A type written in it (`catch (e: Error)`) is not used to select errors: the clause catches whatever was thrown. Tell error types apart with `when (error) { is SomeError -> ... }` as above. Extending the built-in `Error` class with `super(message)` is not supported yet, so a custom error class declares its own `message` field.
+### Several Catch Clauses
+
+A `try` can have several `catch` clauses. Each names the type it handles, and the first clause whose type matches the thrown value runs. A clause without a type (`catch (error)`) catches anything, so put it last. If no clause matches, the error keeps propagating to the caller.
+
+Any value can be thrown: a class instance, an `Error`, or a plain string.
+
+```stratos
+class NotFound {
+    pub var what: string;
+
+    constructor(what: string) {
+        this.what = what;
+    }
+}
+
+fn risky(step: int) {
+    if (step == 1) {
+        throw NotFound("user 42");
+    }
+    if (step == 2) {
+        throw "something odd";
+    }
+    val zero = 0;
+    println(10 / zero);  // Division by zero is an error you can catch
+}
+
+fn attempt(step: int) {
+    try {
+        risky(step);
+    } catch (e: NotFound) {
+        println("Not found: " + e.what);
+    } catch (e: string) {
+        println("String thrown: " + e);
+    } catch (e: Error) {
+        println("Error: " + e.message);
+    }
+}
+
+fn main() {
+    attempt(1);  // Not found: user 42
+    attempt(2);  // String thrown: something odd
+    attempt(3);  // Error: Division by zero
+}
+```
+
+::: warning Extending Error
+A class cannot extend the built-in `Error` class with `super(message)` yet (`Class Error has no constructor that takes arguments`). Give a custom error class its own `message` field, as `ValidationError` does above.
 :::
 
 ## Finally Block
@@ -174,7 +216,7 @@ fn main() {
 
 Output:
 ```
-Result: 5.000000
+Result: 5
 Error: Division by zero
 ```
 

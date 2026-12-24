@@ -7,29 +7,34 @@ description: Key-value maps in Stratos
 
 A map stores values by key. Maps are built into the language: there is nothing to import.
 
-::: warning There is no `maps` module
-Earlier versions of this page described an immutable `maps` module (`use maps;`, `maps.create()`). That module does not exist in the standard library: `use maps;` fails with `Could not find module 'maps'`. Use map literals and the methods below.
+::: info There is no `maps` module
+Maps are a language feature, not a module. `use maps;` fails with `Could not find module 'maps'`. Use map literals and the methods below.
 :::
 
 ## Creating Maps
 
-Write a map as a literal. Keys are strings (or bare identifiers); the declared type gives the value type:
+Write a map as a literal. The declared type gives the key and value types. Keys can be strings or integers:
 
 ```stratos
 package main;
 
 fn main() {
-    val ages: map<string, int> = {"alice": 30, "bob": 25};
+    val ages: map<string, int> = {"bob": 25, "alice": 30};
     println(ages);  // {"alice": 30, "bob": 25}
 
     var empty: map<string, int> = {};
-    println(empty.size());  // 0
+    println(empty.isEmpty());  // true
+
+    val names: map<int, string> = {1: "one", 2: "two"};
+    println(names[2]);  // two
 }
 ```
 
+A map prints with its keys in sorted order, whatever order they were written or added in.
+
 ## Adding and Updating Values
 
-Assign through an index, or call `put`. Both change the map in place:
+Assign through an index, or call `set` (or its synonym `put`):
 
 ```stratos
 package main;
@@ -38,7 +43,7 @@ fn main() {
     var config: map<string, string> = {"host": "localhost"};
 
     config["port"] = "8080";
-    config.put("debug", "true");
+    config.set("debug", "true");
     config["host"] = "example.com";  // replaces the old value
 
     println(config["host"]);  // example.com
@@ -54,31 +59,39 @@ package main;
 fn main() {
     val config: map<string, string> = {"host": "localhost", "port": "8080"};
 
-    val host = config.get("host");
-    println("Host: $host");  // Host: localhost
-
-    // Index syntax also works
+    // Index syntax: the key must exist
     val port = config["port"];
     println("Port: $port");  // Port: 8080
+
+    // get() is safe: it gives None for a missing key
+    println(config.get("host"));     // localhost
+    println(config.get("timeout"));  // None
+
+    // has() tests for a key
+    println(config.has("host"));     // true
+    println(config.has("timeout"));  // false
 }
 ```
 
-### Checking for a Key
+::: warning Missing keys
+`config["timeout"]` on a key that is not in the map is a runtime error: `Key not found in map: "timeout"`. It can be caught with `try`/`catch`. Check with `has` when the key may be absent.
+:::
+
+## Removing Values
 
 ```stratos
 package main;
 
 fn main() {
-    val config: map<string, string> = {"host": "localhost"};
+    var stock: map<string, int> = {"apples": 5, "pears": 2, "plums": 7};
 
-    println(config.containsKey("host"));     // true
-    println(config.containsKey("timeout"));  // false
+    stock.remove("pears");
+    println(stock);            // {"apples": 5, "plums": 7}
+
+    stock.clear();
+    println(stock.isEmpty());  // true
 }
 ```
-
-::: warning Missing keys
-Reading a key that is not in the map (`config["timeout"]` or `config.get("timeout")`) does not raise an error and does not return `None`: it returns an empty value that cannot be printed or compared. Check with `containsKey` first.
-:::
 
 ## Map Information
 
@@ -88,32 +101,94 @@ package main;
 fn main() {
     val scores: map<string, int> = {"math": 90, "art": 85};
 
-    println(scores.size());    // 2
-    println(scores.length());  // 2
+    println(scores.size());             // 2
+    println(scores.length());           // 2
+    println(scores.isEmpty());          // false
+    println(scores.containsValue(85));  // true
 }
 ```
 
 ## Iteration
 
-`keys()` returns an array you can loop over. The order of the entries is not defined:
+A `for` loop over a map visits its keys in sorted order. `keys()` and `values()` return arrays in that same order:
 
 ```stratos
 package main;
 
 fn main() {
-    val scores: map<string, int> = {"math": 90, "art": 85};
+    val scores: map<string, int> = {"math": 90, "art": 85, "music": 70};
 
-    for key in scores.keys() {
-        println("${key}: ${scores[key]}");
+    for subject in scores {
+        println("${subject}: ${scores[subject]}");
     }
+
+    println(scores.keys());    // ["art", "math", "music"]
+    println(scores.values());  // [85, 90, 70]
 
     var total = 0;
-    for key in scores.keys() {
-        total += scores[key];
+    for value in scores.values() {
+        total += value;
     }
-    println("Total: " + total);  // Total: 175
+    println("Total: " + total);  // Total: 245
 }
 ```
+
+Output of the loop:
+```
+art: 85
+math: 90
+music: 70
+```
+
+::: tip Iteration order
+The order is always by key (alphabetical for strings), not the order in which entries were inserted. If you need insertion order, keep the keys in an array alongside the map.
+:::
+
+## Merging
+
+`merge` copies every entry of another map into this one, replacing values for keys that already exist:
+
+```stratos
+package main;
+
+fn main() {
+    var defaults: map<string, int> = {"retries": 3, "timeout": 30};
+
+    defaults.merge({"timeout": 60, "verbose": 1});
+    println(defaults);  // {"retries": 3, "timeout": 60, "verbose": 1}
+}
+```
+
+## Maps Are Values
+
+Assigning a map to another variable, or passing it to a function, copies it. Changes to the copy do not affect the original:
+
+```stratos
+package main;
+
+fn addDefaults(settings: map<string, int>) map<string, int> {
+    settings["volume"] = 5;  // changes the function's own copy
+    return settings;
+}
+
+fn main() {
+    val original: map<string, int> = {"brightness": 7};
+
+    var copy = original;
+    copy["contrast"] = 3;
+    println(original);  // {"brightness": 7}
+    println(copy);      // {"brightness": 7, "contrast": 3}
+
+    val updated = addDefaults(original);
+    println(original);  // {"brightness": 7}
+    println(updated);   // {"brightness": 7, "volume": 5}
+
+    // Two maps with the same entries are equal
+    println(original == {"brightness": 7});  // true
+}
+```
+
+To let a function change a map for its caller, return the changed map as `addDefaults` does. The same rule applies to arrays.
 
 ## Complete Example
 
@@ -125,14 +200,15 @@ fn main() {
 
     // Restock
     inventory["apples"] = inventory["apples"] + 10;
-    inventory["plums"] = 7;
+    inventory.set("plums", 7);
 
-    if (inventory.containsKey("pears")) {
+    if (inventory.has("pears")) {
         println("Pears in stock: " + inventory["pears"]);  // Pears in stock: 2
     }
 
     var total = 0;
-    for fruit in inventory.keys() {
+    for fruit in inventory {
+        println("${fruit}: ${inventory[fruit]}");
         total += inventory[fruit];
     }
 
@@ -145,16 +221,24 @@ fn main() {
 
 | Operation | Syntax | Notes |
 |-----------|--------|-------|
-| Create | `{"key": value}` | Annotate the type: `map<string, int>` |
-| Read | `m["key"]`, `m.get("key")` | See the warning on missing keys |
-| Write | `m["key"] = value`, `m.put("key", value)` | Changes the map in place |
-| Has key | `m.containsKey("key")` | Returns `bool` |
+| Create | `{"key": value}`, `{1: value}` | Annotate the type: `map<string, int>` |
+| Read | `m["key"]` | Runtime error if the key is missing |
+| Safe read | `m.get("key")` | `None` if the key is missing |
+| Write | `m["key"] = value`, `m.set("key", value)`, `m.put("key", value)` | Adds or replaces |
+| Has key | `m.has("key")`, `m.containsKey("key")` | Returns `bool` |
+| Has value | `m.containsValue(value)` | Returns `bool` |
+| Remove | `m.remove("key")` | |
+| Clear | `m.clear()` | Removes every entry |
 | Size | `m.size()`, `m.length()` | Number of entries |
-| Keys | `m.keys()` | `Array` of keys |
-| Values | `m.values()` | `Array` of values (can be printed; see below) |
+| Empty | `m.isEmpty()` | Returns `bool` |
+| Keys | `m.keys()` | `Array` of keys, sorted |
+| Values | `m.values()` | `Array` of values, in key order |
+| Iterate | `for key in m { ... }` | Keys in sorted order |
+| Merge | `m.merge(other)` | Copies `other`'s entries into `m` |
+| Compare | `a == b` | True when both hold the same entries |
 
-::: warning Not working yet
-These map methods are registered but fail on every map with `Type error calling maps.<name>(): argument types do not match what the function accepts`: `has`, `set`, `remove`, `isEmpty`, `merge`, `containsValue`, `first`, `last`. `clear()` runs but leaves the map unchanged. A map cannot be iterated directly (`for k in m` fails with `Unsupported map type in for loop`); iterate over `m.keys()`. The array returned by `values()` can be printed but not looped over when the values are numbers (`Failed to iterate over any array in for loop`). Map literals do not accept integer keys. There is no way to remove a key at present.
+::: warning Limits
+The `None` that `get` returns for a missing key prints as `None` but does not yet behave like one: `m.get("k") ?: fallback` and `m.get("k") == None` do not work, so test with `has`. A map with integer keys prints its keys quoted (`{"1": "one"}`). `first()` and `last()` are not usable (`Type error calling maps.first()`), and `entries()` returns its pairs in no particular order: iterate with `for key in m` instead.
 :::
 
 ## See Also

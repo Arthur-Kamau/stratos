@@ -579,8 +579,8 @@ When patterns need additional conditions, use guards (`_ if condition`) to keep 
 package main;
 
 class Point {
-    var x: int;
-    var y: int;
+    pub var x: int;
+    pub var y: int;
 
     constructor(x: int, y: int) {
         this.x = x;

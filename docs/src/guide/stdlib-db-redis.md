@@ -273,14 +273,14 @@ use crypto;
 use time;
 
 class Session {
-    var userId: int;
-    var username: string;
-    var createdAt: string;
+    pub var userId: int;
+    pub var username: string;
+    pub var createdAt: string;
 }
 
 class SessionStore {
-    var client: redis.Client;
-    var ttl: int;
+    pub var client: redis.Client;
+    pub var ttl: int;
 
     constructor(redisClient: redis.Client, sessionTtl: int) {
         this.client = redisClient;
@@ -353,9 +353,9 @@ package main;
 use db.redis;
 
 class RateLimiter {
-    var client: redis.Client;
-    var maxRequests: int;
-    var windowSeconds: int;
+    pub var client: redis.Client;
+    pub var maxRequests: int;
+    pub var windowSeconds: int;
 
     constructor(redisClient: redis.Client, max: int, window: int) {
         this.client = redisClient;

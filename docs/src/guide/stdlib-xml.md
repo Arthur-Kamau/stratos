@@ -75,10 +75,6 @@ for name in attrs {
 
 ### Finding Elements
 
-::: warning Not working yet
-`find`, `findAll`, `findFirst` and `children` currently stop the program with `Runtime error: Unknown array method: push` (the module builds its result from an empty array, which the interpreter cannot append to). Until that is fixed, walk the tree with `childCount()` and `child(i)`, which work. The two examples below show the intended API. The complete examples at the end of this page (RSS feed, configuration file, building a document) also depend on these functions and do not run yet.
-:::
-
 ```stratos
 val doc = xml.parse("
     <library>
@@ -203,6 +199,10 @@ val safeAttr = xml.escapeAttr("value with \"quotes\"");
 println(safeAttr);  // value with &quot;quotes&quot;
 ```
 
+::: warning Escaping is incomplete
+`xml.escapeText` and `xml.escapeAttr` currently replace only the first occurrence of each special character: the calls above actually print `&lt;script&gt;alert('xss')</script>` and `value with &quot;quotes"`. Do not rely on them to make untrusted text safe until this is fixed. The comments above show the intended result.
+:::
+
 ## Complete Example: RSS Feed Parser
 
 ```stratos
@@ -212,10 +212,10 @@ use encoding.xml;
 use net.http;
 
 class RssItem {
-    var title: string;
-    var link: string;
-    var description: string;
-    var pubDate: string;
+    pub var title: string;
+    pub var link: string;
+    pub var description: string;
+    pub var pubDate: string;
 }
 
 fn parseRssFeed(xmlStr: string) array<RssItem> {
@@ -300,10 +300,10 @@ use encoding.xml;
 use io;
 
 class ServerConfig {
-    var host: string;
-    var port: int;
-    var maxConnections: int;
-    var ssl: bool;
+    pub var host: string;
+    pub var port: int;
+    pub var maxConnections: int;
+    pub var ssl: bool;
 }
 
 fn loadConfig(path: string) ServerConfig {

@@ -154,32 +154,22 @@ class User {
 ```
 
 ```stratos
-// File: src/models/init.st
-package models;
-
-// A factory function gives other packages a way to create a User
-fn newUser(id: int, name: string, email: string) User {
-    return User(id, name, email);
-}
-```
-
-```stratos
 // File: src/main.st
 package main;
 
 use models;  // Import the models package
 
 fn main() {
-    val user = models.newUser(1, "Alice", "alice@example.com");
+    val user = models.User(1, "Alice", "alice@example.com");
     println(user.getDisplayName());  // Alice <alice@example.com>
+
+    // The class can be used as a type through the package name
+    val same: models.User = user;
+    println(same.name);  // Alice
 }
 ```
 
-All `.st` files in a package directory are loaded together, so `init.st` can use the `User` class declared in `user.st`.
-
-::: warning Classes across packages
-A class declared in another package cannot be constructed directly yet: `models.User(1, ...)` fails with `Undefined function: models::User`. Export a factory function from the package, as `newUser` does above. Methods and `pub` fields of the returned object work normally.
-:::
+All `.st` files in a package directory are loaded together, so code in one file of `models/` can use a class declared in another. Only `pub` members of a class are usable from other code.
 
 ## Using External Dependencies
 
@@ -263,28 +253,35 @@ fn calculate(a: int, b: int, op: string) int {
 ```
 
 ::: info Visibility Rules
-- **Top-Level Items:** Functions declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. There is no way to hide a top-level function yet: `private fn` does not parse at the top level.
-- **Class Members:** In contrast, methods and fields defined within a class are **private by default**. You must explicitly use the `pub` keyword to make them accessible from outside the class.
+- **Top-Level Items:** Functions and classes declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. `private fn` is accepted at the top level and documents that a function is internal, but it is not enforced yet: other packages can still call it.
+- **Class Members:** In contrast, fields and methods defined within a class are **private by default**. Mark them `pub` to make them accessible from outside the class. See [Encapsulation](/guide/oop#encapsulation).
 :::
 
-## Selective Imports (Future Feature)
+## Aliases and Selective Imports
 
-Future versions of Stratos will support selective imports:
+Give a package a shorter name with `as`, or import individual names so they can be used without the package prefix:
 
 ```stratos
-// Planned syntax - does not parse yet
-use math.{sin, cos, PI};
+package main;
+
+use math as m;                      // alias
+use math.{sin, PI};                 // selective import
 use strings.{trim, split, join};
 
 fn main() {
+    println(m.sqrt(16.0));          // 4
+
     // Use directly without package prefix
     val angle = PI / 2.0;
-    val result = sin(angle);
+    println(sin(angle));            // 1
 
-    val text = "  hello  ";
-    val cleaned = trim(text);
+    val cleaned = trim("  hello  ");
+    println(cleaned);               // hello
+    println(join(split("a,b,c", ","), "-"));  // a-b-c
 }
 ```
+
+Both forms work for your own packages as well: `use utils as u;` and `use utils.{cube};`.
 
 ## Package Organization Best Practices
 
@@ -473,10 +470,10 @@ stratos run .
 ```
 Calculator Application
 ======================
-10.000000 + 5.000000 = 15.000000
-20.000000 - 4.000000 = 16.000000
-6.000000 * 7.000000 = 42.000000
-15.000000 / 3.000000 = 5.000000
+10 + 5 = 15
+20 - 4 = 16
+6 * 7 = 42
+15 / 3 = 5
 ERROR: Division by zero
 ```
 

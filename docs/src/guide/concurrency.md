@@ -7,8 +7,8 @@ description: Goroutines, channels, mutexes, and concurrent programming in Strato
 
 Stratos provides powerful concurrency primitives inspired by Go, including lightweight goroutines, typed channels, and synchronization primitives.
 
-::: warning Runtime stability
-Goroutines, channels, `WaitGroup`, `Mutex` and `select` work, but the interpreter is not yet fully safe when several goroutines run interpreter code at the same moment. The examples on this page are written in the forms that proved most reliable, but a program with several goroutines can still crash on rare runs. Other forms (anonymous `go fn() { ... }` goroutines that call methods on a shared object, or a reader and a writer on the same channel at the same time) hang or crash more often. The warnings below describe the known cases.
+::: info How goroutines are scheduled
+Goroutines interleave: the runtime switches between them, but only one runs Stratos code at any moment, so they do not use several CPU cores. They are the right tool for waiting on several things at once and for structuring a program as communicating tasks. A program does not exit until its goroutines have finished, and if every goroutine is blocked the runtime stops with a `Deadlock` error instead of hanging.
 :::
 
 ## Goroutines
@@ -38,7 +38,7 @@ fn main() {
 
 ### Goroutines with Parameters
 
-Start a named function as a goroutine with the `go` statement:
+Start a function as a goroutine with the `go` statement. The arguments are evaluated when the `go` statement runs, so each goroutine started in a loop gets its own value:
 
 ```stratos
 package main;
@@ -53,12 +53,12 @@ fn worker(id: int, wg: WaitGroup) {
 
 fn main() {
     val wg = concurrent.newWaitGroup();
-    wg.add(3);
 
     // Launch multiple workers
-    go worker(1, wg);
-    go worker(2, wg);
-    go worker(3, wg);
+    for val i in 1..=3 {
+        wg.add(1);
+        go worker(i, wg);
+    }
 
     // Wait for all workers
     wg.wait();
@@ -66,13 +66,12 @@ fn main() {
 }
 ```
 
-::: warning Goroutines and loop variables
-A goroutine started inside a `for` loop cannot reliably read the loop variable: `go worker(i, wg)` and `concurrent.go(() => worker(i))` evaluate `i` after the loop has moved on and fail with `Error in goroutine: Undefined variable: i`. Start goroutines with literal arguments as above, or hand each one its input through a channel (see [WaitGroup](#waitgroup)).
-:::
+An anonymous function works too: `go fn() { ... };`. It shares the variables of the enclosing function.
 
 ::: tip Goroutine Characteristics
-- Extremely lightweight (small stack, grows as needed)
-- Multiplexed onto OS threads by the runtime
+- Lightweight: start as many as the problem needs
+- Interleaved by the runtime, one at a time (not run in parallel on several cores)
+- The program waits for running goroutines before it exits
 - Communication via channels (recommended) or shared memory with synchronization
 :::
 
@@ -120,6 +119,8 @@ fn main() {
 
 ### Channel Communication Pattern
 
+`receive()` blocks until a value arrives. After a channel is closed and emptied, `receive()` returns `None`, which tells the consumer that the producer is finished:
+
 ```stratos
 package main;
 
@@ -127,10 +128,9 @@ use concurrent;
 
 fn producer(ch: Channel<int>) {
     for val i in 1..=5 {
-        println("Sending: " + i);
         ch.send(i);
     }
-    ch.send(-1);  // Sentinel: no more values
+    ch.close();
 }
 
 fn main() {
@@ -140,37 +140,59 @@ fn main() {
 
     while true {
         val value = ch.receive();
-        if (value < 0) {
-            break;  // Producer is finished
+        if (value == None) {
+            break;  // Channel closed and drained
         }
         println("Received: " + value);
     }
+
+    println(ch.isClosed());  // true
 }
 ```
 
-::: warning Detecting the end of a channel
-`ch.close()` and `ch.isClosed()` work, but a `receive()` on a closed, empty channel returns a value that cannot be compared or printed (`value == null` does not work). Signal the end of the data with a sentinel value, as above, or agree on the number of values in advance.
-:::
-
-::: warning Receiving while another goroutine is sending
-A `receive()` that runs at the same moment as a `send()` on the same channel occasionally returns an empty value instead of waiting, which then fails with `cannot compare void with int`. The larger examples on this page avoid this by waiting for the senders with a `WaitGroup` before reading the results from a buffered channel.
-:::
+Output:
+```
+Received: 1
+Received: 2
+Received: 3
+Received: 4
+Received: 5
+true
+```
 
 ::: warning Arrow operators
-The Go-style operators `ch <- value` and `<-ch` do not parse. Use `ch.send(value)` and `ch.receive()`. The arrow form is only valid inside a `select` case.
+The Go-style operators `ch <- value` and `<-ch` do not parse as statements or expressions. Use `ch.send(value)` and `ch.receive()`. The arrow form is only valid inside a `select` case.
 :::
 
-## WaitGroup
+### Deadlocks
 
-WaitGroup waits for a collection of goroutines to finish. Here each worker receives its id through a channel:
+If the main function waits for something no goroutine can provide, the runtime reports it and stops instead of hanging:
 
 ```stratos
 package main;
 
 use concurrent;
 
-fn worker(ids: Channel<int>, wg: WaitGroup) {
-    val id = ids.receive();
+fn main() {
+    val ch = Channel<int>();
+    println(ch.receive());  // nothing will ever send
+}
+```
+
+```
+Runtime error: Deadlock: receive() can never finish, because no goroutine is left that could make it
+```
+
+## WaitGroup
+
+WaitGroup waits for a collection of goroutines to finish:
+
+```stratos
+package main;
+
+use concurrent;
+
+fn worker(id: int, wg: WaitGroup) {
     println("Worker " + id + " starting");
     concurrent.sleep(100);
     println("Worker " + id + " done");
@@ -179,18 +201,11 @@ fn worker(ids: Channel<int>, wg: WaitGroup) {
 
 fn main() {
     val wg = concurrent.newWaitGroup();
-    val ids = Channel<int>(5);
 
     for val i in 1..=5 {
-        ids.send(i);
+        wg.add(1);
+        go worker(i, wg);
     }
-
-    wg.add(5);
-    go worker(ids, wg);
-    go worker(ids, wg);
-    go worker(ids, wg);
-    go worker(ids, wg);
-    go worker(ids, wg);
 
     wg.wait();  // Block until all workers done
     println("All workers completed");
@@ -213,11 +228,11 @@ fn worker(id: int, wg: WaitGroup) {
 
 fn main() {
     val wg = concurrent.newWaitGroup();
-    wg.add(3);
 
-    go worker(1, wg);
-    go worker(2, wg);
-    go worker(3, wg);
+    for val i in 1..=3 {
+        wg.add(1);
+        go worker(i, wg);
+    }
 
     wg.wait();
     println("Complete");
@@ -235,34 +250,24 @@ package main;
 
 use concurrent;
 
-class Tally {
-    pub var count: int;
-
-    constructor() {
-        this.count = 0;
-    }
-}
-
-fn increment(mutex: Mutex, tally: Tally, wg: WaitGroup) {
-    mutex.lock();
-    tally.count += 1;
-    mutex.unlock();
-    wg.done();
-}
-
 fn main() {
     val mutex = concurrent.newMutex();
     val wg = concurrent.newWaitGroup();
-    val tally = Tally();
+    var counter = 0;
 
     // Launch concurrent incrementers
-    wg.add(3);
-    go increment(mutex, tally, wg);
-    go increment(mutex, tally, wg);
-    go increment(mutex, tally, wg);
+    for i in 0..50 {
+        wg.add(1);
+        go fn() {
+            mutex.lock();
+            counter = counter + 1;
+            mutex.unlock();
+            wg.done();
+        };
+    }
 
     wg.wait();
-    println("Counter: " + tally.count);  // Counter: 3
+    println("Counter: " + counter);  // Counter: 50
 }
 ```
 
@@ -307,19 +312,19 @@ fn main() {
 
 ## Worker Pool Pattern
 
-A common pattern for processing work concurrently. Each worker stops when it receives the sentinel `-1`:
+A common pattern for processing work concurrently. Workers take jobs from one channel until it is closed, and send results to another:
 
 ```stratos
 package main;
 
 use concurrent;
 
-fn worker(jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
+fn worker(id: int, jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
     defer wg.done();
 
     while true {
         val job = jobs.receive();
-        if (job < 0) {
+        if (job == None) {
             break;  // No more jobs
         }
         results.send(job * 2);
@@ -328,86 +333,72 @@ fn worker(jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
 
 fn main() {
     val numJobs = 6;
+    val numWorkers = 3;
 
-    val jobs = Channel<int>(10);
-    val results = Channel<int>(10);
+    val jobs = Channel<int>(numJobs);
+    val results = Channel<int>(numJobs);
+    val wg = concurrent.newWaitGroup();
 
-    // Queue the jobs, then one sentinel per worker
+    // Start workers
+    for val w in 1..=numWorkers {
+        wg.add(1);
+        go worker(w, jobs, results, wg);
+    }
+
+    // Send jobs
     for val j in 1..=numJobs {
         jobs.send(j);
     }
-    jobs.send(-1);
-    jobs.send(-1);
-    jobs.send(-1);
-
-    // Start workers and wait for them to drain the queue
-    val wg = concurrent.newWaitGroup();
-    wg.add(3);
-    go worker(jobs, results, wg);
-    go worker(jobs, results, wg);
-    go worker(jobs, results, wg);
-    wg.wait();
+    jobs.close();
 
     // Collect results
     var total = 0;
-    var received = 0;
-    while (received < numJobs) {
+    for val n in 0..numJobs {
         total += results.receive();
-        received++;
     }
+    wg.wait();
+
     println("Total: " + total);  // Total: 42
 }
 ```
 
 ## Pipeline Pattern
 
-Chain stages of processing using channels:
+Chain stages of processing using channels. Each stage closes its output when its input is exhausted:
 
 ```stratos
 package main;
 
 use concurrent;
 
-fn generate(out: Channel<int>, wg: WaitGroup) {
-    defer wg.done();
-
+fn generate(out: Channel<int>) {
     for val i in 1..=5 {
         out.send(i);
     }
-    out.send(-1);
+    out.close();
 }
 
-fn square(input: Channel<int>, output: Channel<int>, wg: WaitGroup) {
-    defer wg.done();
-
+fn square(input: Channel<int>, output: Channel<int>) {
     while true {
         val n = input.receive();
-        if (n < 0) {
+        if (n == None) {
             break;
         }
         output.send(n * n);
     }
-    output.send(-1);
+    output.close();
 }
 
 fn main() {
     val naturals = Channel<int>(10);
     val squares = Channel<int>(10);
 
-    // Run each stage and wait for it before starting the next
-    val stage1 = concurrent.newWaitGroup();
-    stage1.add(1);
-    go generate(naturals, stage1);
-    stage1.wait();
-
-    val stage2 = concurrent.newWaitGroup();
-    stage2.add(1);
-    go square(naturals, squares, stage2);
-    stage2.wait();
+    go generate(naturals);
+    go square(naturals, squares);
 
     while true {
         val n = squares.receive();
-        if (n < 0) {
+        if (n == None) {
             break;
         }
         println("Value: " + n);
@@ -513,22 +504,20 @@ class SafeCounter {
     }
 }
 
-fn bump(counter: SafeCounter, wg: WaitGroup) {
-    counter.increment();
-    wg.done();
-}
-
 fn main() {
     val counter = SafeCounter();
     val wg = concurrent.newWaitGroup();
 
-    wg.add(3);
-    go bump(counter, wg);
-    go bump(counter, wg);
-    go bump(counter, wg);
+    for i in 0..20 {
+        wg.add(1);
+        go fn() {
+            counter.increment();
+            wg.done();
+        };
+    }
 
     wg.wait();
-    println(counter.get());  // 3
+    println(counter.get());  // 20
 }
 ```
 
@@ -611,8 +600,8 @@ fn counter(lines: Channel<string>, counts: Channel<int>, wg: WaitGroup) {
 
     while true {
         val line = lines.receive();
-        if (line == "") {
-            break;  // Empty line is the sentinel
+        if (line == None) {
+            break;  // Channel closed: no more lines
         }
         counts.send(strings.wordCount(line));
     }
@@ -629,17 +618,17 @@ fn main() {
     val counts = Channel<int>(10);
     val wg = concurrent.newWaitGroup();
 
-    // Queue the work, then one sentinel per worker
+    // Start worker pool
+    for val w in 0..2 {
+        wg.add(1);
+        go counter(lines, counts, wg);
+    }
+
+    // Send the work, then close the channel to stop the workers
     for val line in text {
         lines.send(line);
     }
-    lines.send("");
-    lines.send("");
-
-    // Start worker pool
-    wg.add(2);
-    go counter(lines, counts, wg);
-    go counter(lines, counts, wg);
+    lines.close();
 
     wg.wait();
 
@@ -663,6 +652,8 @@ fn main() {
 | `ch.send(v)` | Send to channel | `ch.send(42)` |
 | `ch.receive()` | Receive from channel | `val v = ch.receive()` |
 | `ch.close()` | Close channel | `ch.close()` |
+| `ch.isClosed()` | Has the channel been closed | `if ch.isClosed() { ... }` |
+| closed and empty | `receive()` gives `None` | `if (v == None) { break; }` |
 | `newWaitGroup()` | Create wait group | `val wg = concurrent.newWaitGroup()` |
 | `wg.add(n)` | Add to wait count | `wg.add(1)` |
 | `wg.done()` | Decrement count | `wg.done()` |

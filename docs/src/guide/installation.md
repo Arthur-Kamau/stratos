@@ -165,12 +165,14 @@ Configure Stratos with environment variables:
 | `STRATOS_INSTALL_DIR` | Installation directory (install script) | `~/.stratos` |
 | `STRATOS_VERSION` | Version to install (install script) | `latest` |
 | `STRATOS_CACHE` | Dependency cache | `~/.stratos/cache` |
+| `STRATOS_STD` | Directory holding the standard library (`std/`) | Found relative to the binary and the working directory |
 
 Example:
 
 ```bash
 export STRATOS_INSTALL_DIR=/opt/stratos
 export STRATOS_CACHE=~/.cache/stratos
+export STRATOS_STD=/opt/stratos/std
 ```
 
 ## Updating
@@ -220,6 +222,22 @@ rm -rf ~/.stratos
 ```
 
 ## Troubleshooting
+
+### Could Not Find Module
+
+If a program that uses a standard module (`use math;`) stops with
+
+```
+[Error] 0:0: Could not find module 'math'. Searched in std directories.
+```
+
+the interpreter cannot find the standard library. This happens when the binary was moved away from the source tree it was built in, as in the manual install above. Keep a copy of the repository's `std/` directory and name it in `STRATOS_STD`:
+
+```bash
+export STRATOS_STD=/path/to/stratos/std
+```
+
+Add the line to your shell profile to make it permanent.
 
 ### Command Not Found
 

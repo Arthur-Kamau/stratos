@@ -258,11 +258,11 @@ package main;
 use template;
 
 class BlogPost {
-    var title: string;
-    var author: string;
-    var content: string;
-    var tags: array<string>;
-    var published: bool;
+    pub var title: string;
+    pub var author: string;
+    pub var content: string;
+    pub var tags: array<string>;
+    pub var published: bool;
 }
 
 fn renderPost(post: BlogPost) string {
@@ -427,7 +427,7 @@ Manual escaping for dynamic content:
 ```stratos
 val userInput = "<script>alert('xss')</script>";
 val safe = template.escapeHtml(userInput);
-println(safe);  // &lt;script&gt;alert('xss')&lt;/script&gt;
+println(safe);  // &lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;
 ```
 
 ## Best Practices

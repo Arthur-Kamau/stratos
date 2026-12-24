@@ -217,6 +217,9 @@ fn main() {
 
     println(json.jsonStringify([1, 2, 3]));  // [1, 2, 3]
 
+    // Maps encode with their keys in sorted order
+    println(json.jsonStringify({"name": "ada", "tags": ["x", "y"]}));  // {"name": "ada", "tags": ["x", "y"]}
+
     // Decode from JSON into an object of the same class as the prototype
     val parsed = json.jsonUnmarshal("{\"name\": \"Zed\", \"age\": 4}", User("", 0));
     println(parsed.name);  // Zed
@@ -224,7 +227,7 @@ fn main() {
 ```
 
 ::: warning JSON limits
-There is no `json.encode` / `json.decode`. `json.jsonStringify` works for class instances, arrays, strings and numbers, but returns `null` for a map literal. `json.jsonParse` returns a `JsonValue` that cannot be printed or unwrapped yet; use `json.jsonUnmarshal` with a prototype object to read JSON.
+There is no `json.encode` / `json.decode`; a call to either is a compile error. `json.jsonStringify` works for class instances, maps, arrays, strings and numbers. `json.jsonParse` returns a `JsonValue` that can be passed back to `json.jsonStringify`, but its accessors are not usable yet; to read fields out of JSON text use `json.jsonUnmarshal` with a prototype object.
 :::
 
 ### encoding/base64
@@ -251,20 +254,22 @@ fn main() {
 
 CSV parsing and generation.
 
-::: warning Not working yet
-`csv.parse` runs, but the value it returns cannot be used: it is neither an array you can loop over nor a `Result` you can match or unwrap (`For loop requires an iterable ..., got: Result<Array<Array<string>>,Error>`). To read simple CSV today, split the text yourself with `strings.split`.
-:::
-
 ```stratos
-use strings;
+use csv;
 
 fn main() {
     val csvData = "name,age,city\nAlice,30,NYC\nBob,25,LA";
 
-    for line in strings.split(csvData, "\n") {
-        val fields = strings.split(line, ",");
-        println(fields[0]);  // name, Alice, Bob (one per line)
+    // Parse CSV: a Result holding an array of rows, each an array of strings
+    val rows = csv.parse(csvData).unwrap();
+    println(rows.length());  // 3
+
+    for row in rows {
+        println(row[0]);  // name, Alice, Bob (one per line)
     }
+
+    // Turn rows back into CSV text
+    println(csv.stringify(rows));
 }
 ```
 
@@ -376,7 +381,7 @@ crypto.md5String(s: string) string
 ```stratos
 crypto.randomBytes(length: int) Array<byte>
 crypto.randomHex(length: int) string
-crypto.randomBase64(length: int) string     // declared, not implemented yet
+crypto.randomBase64(length: int) string     // Base64 text encoding `length` random bytes
 crypto.uuid() string                       // Generate UUID v4
 ```
 
@@ -417,7 +422,7 @@ fn main() {
 ```
 
 ::: warning Not available in every build
-`crypto.hashPassword`, `crypto.verifyPassword` and `crypto.bcrypt` stop with `crypto.bcrypt is not implemented in this build (no bcrypt library linked)` unless the interpreter was built with a bcrypt library. `crypto.randomBase64` and the AES functions are declared but have no implementation yet. The hashing functions (`md5String`, `sha1String`, `sha256String`, `sha512String`), `uuid` and `randomHex` work.
+`crypto.hashPassword`, `crypto.verifyPassword` and `crypto.bcrypt` stop with `crypto.bcrypt is not implemented in this build (no bcrypt library linked)` unless the interpreter was built with a bcrypt library. The AES and RSA functions are declared but have no implementation yet. The hashing functions (`md5String`, `sha1String`, `sha256String`, `sha512String`), `uuid`, `randomHex` and `randomBase64` work.
 :::
 
 ---
@@ -427,8 +432,8 @@ fn main() {
 
 Operating system interface for file system, processes, and environment.
 
-::: warning Not working in the current build
-Every `os` function tried against the current interpreter (`getenv`, `getpid`, `getcwd`, `homedir`, `hostname`, `platform`, `arch`, `exec`, `system`) stops with `Function 'os::<name>' is declared but not implemented`. The signatures below are the module's declared API; the example at the end of this section does not run yet. File operations are in the `io` module, which works.
+::: warning Process execution is not implemented
+The environment, directory and process-information functions work. `os.exec`, `os.execWithOutput`, `os.spawn` and `os.system` stop with `Function 'os::exec' is declared but not implemented`, and so do `os.platform` and `os.arch`.
 :::
 
 ### Import
@@ -468,7 +473,9 @@ os.getpid() int
 ### Environment
 
 ```stratos
-os.getenv(name: string) string
+os.getenv(name: string) string              // "" when the variable is not set
+os.getEnvOr(name: string, defaultValue: string) string
+os.hasEnv(name: string) bool
 os.setenv(name: string, value: string) void
 os.environ() Map<string, string>
 os.getcwd() string                          // Current working directory
@@ -489,34 +496,20 @@ os.hostname() string
 
 ```stratos
 use os;
-use io;
-use log;
 
 fn main() {
-    // File operations
-    val filename = "data.txt";
-    io.writeFile(filename, "Hello, Stratos!");
-
-    if (io.exists(filename)) {
-        val content = io.readFile(filename).unwrap();
-        log.info("Content: " + content);
-    }
-
     // Environment variables
-    val home = os.getenv("HOME");
-    log.info("Home directory: " + home);
+    os.setenv("APP_MODE", "test");
+    println(os.getenv("APP_MODE"));              // test
+    println(os.hasEnv("APP_MODE"));              // true
+    println(os.getEnvOr("APP_REGION", "local")); // local (when APP_REGION is not set)
 
-    // Process execution
-    val result = os.execWithOutput("ls", ["-la"]);
-    when (result) {
-        Ok(output) -> log.info("Output: " + output);
-        Err(error) -> log.error("ls failed: " + error.message);
-    }
+    // Process and directories
+    println(os.getpid() > 0);                    // true
+    println(os.getcwd().length() > 0);           // true
+    println(os.hostname().length() > 0);         // true
 
-    // Platform info
-    log.info("Platform: " + os.platform());
-    log.info("Architecture: " + os.arch());
-    log.info("Hostname: " + os.hostname());
+    os.exit(0);                                  // End the program with a status code
 }
 ```
 
@@ -622,12 +615,26 @@ fn main() {
 }
 ```
 
-### Selective Imports (Future Feature)
+### Aliases and Selective Imports
 
 ```stratos
-// Planned syntax - does not parse yet
-use math.{sin, cos, PI};
+use math as m;
+use math.{sin, PI};
 use strings.{trim, split};
+
+fn main() {
+    println(m.sqrt(16.0));    // 4
+    println(sin(PI / 2.0));   // 1
+    println(trim("  hi  "));  // hi
+}
+```
+
+### The Standard Library Location
+
+The interpreter finds these modules in its `std` directory. Set the `STRATOS_STD` environment variable to point it at a different copy:
+
+```bash
+STRATOS_STD=/path/to/stratos/std stratos run main.st
 ```
 
 ## See Also

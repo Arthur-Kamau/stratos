@@ -6,7 +6,7 @@ Stratos has `async`/`await` syntax for code that waits on slow operations such a
 `async fn`, `await` and the helpers in the `async` module shown on this page work. Three things described in earlier versions of this page are not implemented yet:
 
 - **Calls are not concurrent.** An `async` function runs to completion when it is called, so two calls made one after the other take the sum of their times, whether or not you `await` them later.
-- **`async.all`, `async.race` and `async.timeout` do not exist**, and a Future has no `.then()` method.
+- **`async.all`, `async.race` and `async.timeout` do not exist** (a call to one is a compile error: `Module 'async' has no function 'all'`), and a Future has no `.then()` method.
 - **There is no `net.get` / `net.post`.** The `net` module provides TCP and UDP sockets; see the [standard library reference](/reference/stdlib).
 
 For work that must run at the same time today, use the `concurrent` module: see [Concurrency](/guide/concurrency).
@@ -86,10 +86,6 @@ async fn main() {
     log.info("Done!");
 }
 ```
-
-::: warning Statements that start with `async.`
-A statement cannot begin with `async.` because the parser reads `async` as the start of an `async fn`. Write `await async.delay(100);` or assign the result (`val ok = async.delay(100);`).
-:::
 
 ## Running Several Operations
 

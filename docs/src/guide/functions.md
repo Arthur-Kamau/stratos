@@ -54,7 +54,7 @@ fn multiply(x: double, y: double) double {
 
 fn main() {
     val sum = add(5, 3);               // 8
-    val product = multiply(4.5, 2.0);  // 9.0
+    val product = multiply(4.5, 2.0);  // 9
 
     println("Sum: " + sum);
     println("Product: " + product);
@@ -100,7 +100,7 @@ fn formatName(first: string, last: string, middle: string) string {
 
 fn main() {
     val area = calculateArea(5.0, 10.0);
-    println("Area: " + area);  // Area: 50.000000
+    println("Area: " + area);  // Area: 50
 
     val fullName = formatName("John", "Doe", "Q");
     println(fullName);  // John Q Doe
@@ -206,6 +206,13 @@ fn main() {
     println(twice(5));      // 10
     println(add(5, 3));      // 8
     println(multiply(4, 5)); // 20
+
+    // Parameter types are optional; write them when you want them checked
+    val half = (x: int) => x / 2;
+    val area = (w: int, h: int) => w * h;
+
+    println(half(10));       // 5
+    println(area(3, 4));     // 12
 }
 ```
 
@@ -273,7 +280,9 @@ Functions can accept other functions as parameters and return functions as resul
 ```stratos
 package main;
 
-fn apply(x: int, operation: Function) int {
+// `fn(int) int` is the type of a function that takes an int and returns an int.
+// `Function` also works when you do not want to spell the signature out.
+fn apply(x: int, operation: fn(int) int) int {
     return operation(x);
 }
 
@@ -281,12 +290,17 @@ fn twice(x: int) int => x * 2;
 fn square(x: int) int => x * x;
 
 fn main() {
-    // Pass named functions by wrapping them in a lambda
-    val doubled = apply(5, (x) => twice(x));
+    // Pass named functions directly
+    val doubled = apply(5, twice);
     println(doubled);  // 10
 
-    val squared = apply(5, (x) => square(x));
+    val squared = apply(5, square);
     println(squared);  // 25
+
+    // A named function is a value: store it, or hand it to map
+    val op = twice;
+    println(op(8));                 // 16
+    println([1, 2, 3].map(twice));  // [2, 4, 6]
 
     // Pass lambda expressions
     val tripled = apply(5, (x) => x * 3);
@@ -294,16 +308,12 @@ fn main() {
 }
 ```
 
-::: warning Named functions as values
-Passing a named function directly (`apply(5, twice)`) is not supported yet: it fails at run time with `Undefined variable: twice`. Wrap the call in a lambda as shown above. The pipe operator (`5 |> twice`) does accept named functions.
-:::
-
 ### Functions Returning Functions
 
 ```stratos
 package main;
 
-fn makeOperation(operation: string) Function {
+fn makeOperation(operation: string) fn(int) int {
     if (operation == "double") {
         return (x) => x * 2;
     } else if (operation == "square") {
@@ -336,8 +346,7 @@ fn forEach(arr: Array<int>, action: Function) {
 }
 
 fn filter(arr: Array<int>, predicate: Function) Array<int> {
-    var result = [0];  // start from an emptied array, see the note below
-    result.clear();
+    var result: Array<int> = [];
     for val item in arr {
         if (predicate(item)) {
             result.push(item);
@@ -347,8 +356,7 @@ fn filter(arr: Array<int>, predicate: Function) Array<int> {
 }
 
 fn map(arr: Array<int>, transform: Function) Array<int> {
-    var result = [0];  // start from an emptied array, see the note below
-    result.clear();
+    var result: Array<int> = [];
     for val item in arr {
         val transformed = transform(item);
         result.push(transformed);
@@ -376,9 +384,7 @@ fn main() {
 }
 ```
 
-::: warning Empty array literals
-An array created from the empty literal `[]` does not accept `push`, `length` or the other array methods yet (`Unknown array method: push`), and `+` does not concatenate arrays. Until that is fixed, start from a one-element array and call `clear()`, or build the array with `map`/`filter`.
-:::
+An empty array needs a type annotation (`var result: Array<int> = [];`) because there is no element to infer the type from. Arrays can also be joined with `+`: `[1, 2] + [3]` is `[1, 2, 3]`.
 
 ::: tip Higher-Order Functions
 Higher-order functions that take functions as parameters (like `map`, `filter`, `forEach`) enable powerful functional programming patterns.
@@ -485,6 +491,25 @@ fn main() {
 }
 ```
 
+### Named Arguments
+
+Arguments can be passed by name, in any order. This reads well when a function has several parameters of the same type:
+
+```stratos
+package main;
+
+fn connect(host: string, port: int = 8080, secure: bool = false) string {
+    val scheme = if (secure) "https" else "http";
+    return "${scheme}://${host}:${port}";
+}
+
+fn main() {
+    println(connect("localhost"));                           // http://localhost:8080
+    println(connect(host: "example.com", secure: true));     // https://example.com:8080
+    println(connect(port: 443, secure: true, host: "a.io")); // https://a.io:443
+}
+```
+
 ## Variadic Functions
 
 Variadic functions accept a variable number of arguments of the same type, similar to Go's variadic parameters. The variadic parameter is declared with `...` before the parameter name and must be the last parameter.
@@ -507,6 +532,10 @@ fn main() {
     println(sum(10, 20, 30, 40));    // 100
     println(sum(5));                 // 5
     println(sum());                  // 0 (empty)
+
+    // Spread an array into the variadic parameter
+    val values = [4, 5, 6];
+    println(sum(...values));         // 15
 }
 ```
 
@@ -544,7 +573,7 @@ fn main() {
     // INFO: Ready
 
     val avg = average("Scores", 85.5, 92.0, 78.5, 90.0);
-    println("Average: " + avg);  // Average: 86.500000
+    println("Average: " + avg);  // Average: 86.5
 }
 ```
 
@@ -610,12 +639,9 @@ fn main() {
 ::: info Variadic Parameters
 - Variadic parameters are declared with `...` before the parameter name
 - Must be the last parameter in the function signature
-- Inside the function, iterate over it with `for` or index it (`numbers[0]`)
+- Inside the function it is an array: iterate over it with `for`, index it (`numbers[0]`), or call array methods such as `numbers.length()`
+- Pass an existing array with the spread operator: `sum(...values)`
 - Similar to Go's variadic parameters and Java's varargs
-:::
-
-::: warning Variadic parameter limits
-Array methods such as `.length()` are not available on a variadic parameter yet (`Unknown array method: length`). Count the items in a loop instead. Spreading an array into a call (`sum(...xs)`) is not implemented either.
 :::
 
 ::: tip When to Use Variadic Functions
@@ -742,8 +768,7 @@ fn main() {
 
     // 4. Map implementation using callbacks
     fn map(arr: Array<int>, transform: Function) Array<int> {
-        var result = [0];
-        result.clear();
+        var result: Array<int> = [];
 
         for val i in 0..arr.length() {
             val item = arr[i];
@@ -804,7 +829,10 @@ Recursive functions without tail-call optimization can cause stack overflow for 
 | Lambda (block) | `(params) => { ... }` | `(x) => { return x * 2; }` |
 | Higher-order function | `fn name(f: Function) Type` | `fn apply(x: int, f: Function) int` |
 | Closure | `return (params) => expr` | `return (x) => x + n` |
+| Function type | `fn(ParamTypes) ReturnType` | `fn apply(x: int, f: fn(int) int) int` |
 | Default parameter | `fn name(p: Type = val)` | `fn greet(name: string = "User")` |
+| Named argument | `name(param: value)` | `greet(greeting: "Hi", name: "Bo")` |
+| Spread | `name(...array)` | `sum(...values)` |
 | Variadic | `fn name(...args: Type)` | `fn sum(...nums: int) int` |
 
 ## Next Steps

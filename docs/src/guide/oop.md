@@ -15,15 +15,15 @@ Stratos supports object-oriented programming with classes, interfaces, and inher
 package main;
 
 class Person {
-    var name: string;
-    var age: int;
+    pub var name: string;
+    pub var age: int;
 
     constructor(name: string, age: int) {
         this.name = name;
         this.age = age;
     }
 
-    fn greet() {
+    pub fn greet() {
         println("Hello, I'm " + this.name);
     }
 }
@@ -37,6 +37,7 @@ fn main() {
 
 ::: tip Class Basics
 - Classes combine data (fields) and behavior (methods) into a single unit
+- Members are private to the class unless marked `pub` (see [Encapsulation](#encapsulation))
 - Use `this` to reference the current instance within methods
 - The `constructor` is called when creating new instances
 :::
@@ -47,23 +48,23 @@ fn main() {
 package main;
 
 class Rectangle {
-    var width: double;
-    var height: double;
+    pub var width: double;
+    pub var height: double;
 
     constructor(width: double, height: double) {
         this.width = width;
         this.height = height;
     }
 
-    fn area() double {
+    pub fn area() double {
         return this.width * this.height;
     }
 
-    fn perimeter() double {
+    pub fn perimeter() double {
         return 2.0 * (this.width + this.height);
     }
 
-    fn isSquare() bool {
+    pub fn isSquare() bool {
         return this.width == this.height;
     }
 }
@@ -71,8 +72,8 @@ class Rectangle {
 fn main() {
     val rect = Rectangle(10.0, 5.0);
 
-    println("Area: " + rect.area());           // Area: 50.000000
-    println("Perimeter: " + rect.perimeter()); // Perimeter: 30.000000
+    println("Area: " + rect.area());           // Area: 50
+    println("Perimeter: " + rect.perimeter()); // Perimeter: 30
     println("Is square: " + rect.isSquare());  // Is square: false
 
     val square = Rectangle(7.0, 7.0);
@@ -93,35 +94,35 @@ interface Shape {
 }
 
 class Circle : Shape {
-    var radius: double;
+    pub var radius: double;
 
     constructor(radius: double) {
         this.radius = radius;
     }
 
-    fn area() double {
+    pub fn area() double {
         return 3.14159 * this.radius * this.radius;
     }
 
-    fn perimeter() double {
+    pub fn perimeter() double {
         return 2.0 * 3.14159 * this.radius;
     }
 }
 
 class Rectangle : Shape {
-    var width: double;
-    var height: double;
+    pub var width: double;
+    pub var height: double;
 
     constructor(width: double, height: double) {
         this.width = width;
         this.height = height;
     }
 
-    fn area() double {
+    pub fn area() double {
         return this.width * this.height;
     }
 
-    fn perimeter() double {
+    pub fn perimeter() double {
         return 2.0 * (this.width + this.height);
     }
 }
@@ -147,9 +148,15 @@ fn main() {
 Interfaces allow you to write code that works with any type implementing the interface, enabling polymorphism and flexible design.
 :::
 
+A class that names an interface must implement every method of it. Leaving one out is a compile error:
+
+```
+[Error] main.st:8:7: Class 'Circle' does not implement method 'perimeter' of interface 'Shape'.
+```
+
 ## Inheritance
 
-Classes can inherit from other classes to reuse code and create hierarchies:
+Classes can inherit from other classes to reuse code and create hierarchies. A subclass gets the fields and methods of its parent, calls the parent constructor with `super(...)`, and can override methods:
 
 ```stratos
 package main;
@@ -176,9 +183,7 @@ class Dog : Animal {
     pub var breed: string;
 
     constructor(name: string, age: int, breed: string) {
-        // Inherited fields are set directly
-        this.name = name;
-        this.age = age;
+        super(name, age);  // Call parent constructor
         this.breed = breed;
     }
 
@@ -187,8 +192,9 @@ class Dog : Animal {
         println(this.name + " barks!");
     }
 
+    // Extend a parent method with super.method()
     pub fn getInfo() string {
-        return this.name + " (" + this.age + " years old, " + this.breed + ")";
+        return super.getInfo() + ", " + this.breed;
     }
 
     pub fn wagTail() {
@@ -200,18 +206,13 @@ class Cat : Animal {
     pub var indoor: bool;
 
     constructor(name: string, age: int, indoor: bool) {
-        this.name = name;
-        this.age = age;
+        super(name, age);
         this.indoor = indoor;
     }
 
     // Override parent method
     pub fn speak() {
         println(this.name + " meows!");
-    }
-
-    pub fn getInfo() string {
-        return this.name + " (" + this.age + " years old)";
     }
 
     pub fn purr() {
@@ -227,13 +228,13 @@ fn main() {
     val dog = Dog("Max", 3, "Golden Retriever");
     val cat = Cat("Luna", 2, true);
 
-    println(dog.getInfo());  // Max (3 years old, Golden Retriever)
+    println(dog.getInfo());  // Max (3 years old), Golden Retriever
     dog.speak();           // Max barks!
     dog.wagTail();         // Max wags tail happily
 
     println("");
 
-    println(cat.getInfo());  // Luna (2 years old)
+    println(cat.getInfo());  // Luna (2 years old)   <- inherited from Animal
     cat.speak();           // Luna meows!
     cat.purr();            // Luna purrs contentedly
 
@@ -242,16 +243,51 @@ fn main() {
 }
 ```
 
-::: warning Inheritance limits
-A subclass inherits the fields of its parent, and a method it overrides is dispatched on the actual class. Two parts of inheritance are not implemented yet:
-
-- `super(...)` and `super.method()` do not parse. Set the inherited fields in the subclass constructor.
-- A method defined only in the parent cannot be called on a subclass instance (`Undefined method: Dog::getInfo`). Define the method in each subclass that needs it.
-:::
-
 ::: tip Method Overriding
-Child classes can override parent methods to provide specialized behavior. Use `super()` to call the parent constructor.
+Child classes can override parent methods to provide specialized behavior. Use `super(...)` to call the parent constructor and `super.method()` to call the parent's version of a method.
 :::
+
+## Field Defaults and Printing
+
+A field can be given an initial value where it is declared. A class whose fields all have defaults needs no constructor:
+
+```stratos
+package main;
+
+class Settings {
+    pub var theme: string = "dark";
+    pub var fontSize: int = 14;
+}
+
+class Point {
+    pub var x: int;
+    pub var y: int;
+
+    constructor(x: int, y: int) {
+        this.x = x;
+        this.y = y;
+    }
+
+    pub fn toString() string {
+        return "(${this.x}, ${this.y})";
+    }
+}
+
+fn main() {
+    val settings = Settings();
+    println(settings.theme);  // dark
+
+    // Printing an object shows its class and fields
+    println(settings);        // Settings { theme: "dark", fontSize: 14 }
+
+    // A toString() method replaces that format
+    val p = Point(1, 2);
+    println(p);               // (1, 2)
+    println("at ${p}");       // at (1, 2)
+}
+```
+
+Class instances are references: assigning one to another variable does not copy it, and `==` is true only when both sides are the same object. (Arrays and maps are values: they are copied on assignment and compared by content. Structs are compared by content too.)
 
 ## Encapsulation
 
@@ -263,15 +299,15 @@ Encapsulation protects internal state by restricting access to class members:
 package main;
 
 class BankAccount {
-    var owner: string;           // Public by default
-    private var balance: double; // Private field
+    pub var owner: string;       // Public: readable and writable from outside
+    private var balance: double; // Private: only code inside BankAccount can touch it
 
     constructor(owner: string, initialBalance: double) {
         this.owner = owner;
         this.balance = initialBalance;
     }
 
-    // Public methods require 'pub' keyword
+    // Methods that other code calls are marked 'pub'
     pub fn getBalance() double {
         return this.balance;
     }
@@ -314,14 +350,29 @@ fn main() {
 - Makes code more maintainable and less prone to bugs
 :::
 
-::: warning Method Visibility
-Class members are meant to be **private by default**: mark a field or method `pub` to use it from outside the class. The interpreter does not enforce this everywhere yet (an unmarked member is rejected inside string interpolation but accepted in most other places), so always write `pub` on members that other code uses.
+### Visibility Rules
+
+Privacy is per class. A member without a modifier is **private**: only code inside the same class can use it. Write `pub` to make it part of the class's public interface; `private` may be written out for emphasis.
+
 ```stratos
 class Example {
-    fn privateMethod() { } // Meant for use inside Example only
-    pub fn publicMethod() { } // Callable from anywhere
+    var count: int = 0;             // private (no modifier)
+    private var cache: string = ""; // private (explicit)
+    pub var label: string = "x";    // public
+
+    fn helper() { }                 // meant for use inside Example only
+    pub fn run() { }                // part of the public interface
 }
 ```
+
+Reading or writing a private field from outside the class is a compile error:
+
+```
+[Error] main.st:12:21: Member 'count' is private and cannot be accessed from outside class 'Example'.
+```
+
+::: warning Method privacy is not enforced yet
+The check above applies to fields. A method without `pub` (or marked `private`) can currently still be called from outside its class. Mark the methods other code should call `pub` anyway: the rule is intended to be the same as for fields.
 :::
 
 ## Polymorphism
@@ -336,39 +387,39 @@ interface Drawable {
 }
 
 class Circle : Drawable {
-    var radius: double;
+    pub var radius: double;
 
     constructor(radius: double) {
         this.radius = radius;
     }
 
-    fn draw() {
+    pub fn draw() {
         println("Drawing circle with radius " + this.radius);
     }
 }
 
 class Square : Drawable {
-    var side: double;
+    pub var side: double;
 
     constructor(side: double) {
         this.side = side;
     }
 
-    fn draw() {
+    pub fn draw() {
         println("Drawing square with side " + this.side);
     }
 }
 
 class Triangle : Drawable {
-    var base: double;
-    var height: double;
+    pub var base: double;
+    pub var height: double;
 
     constructor(base: double, height: double) {
         this.base = base;
         this.height = height;
     }
 
-    fn draw() {
+    pub fn draw() {
         println("Drawing triangle: base=" + this.base + ", height=" + this.height);
     }
 }
@@ -393,10 +444,10 @@ fn main() {
 
 **Output:**
 ```
-Drawing circle with radius 5.000000
-Drawing square with side 10.000000
-Drawing triangle: base=8.000000, height=6.000000
-Drawing circle with radius 3.000000
+Drawing circle with radius 5
+Drawing square with side 10
+Drawing triangle: base=8, height=6
+Drawing circle with radius 3
 ```
 
 ::: info Polymorphism
@@ -431,7 +482,7 @@ The standard `math` package is built the same way. Usage:
 use math;
 
 fn main() {
-    println("PI = " + math.PI);              // PI = 3.141593
+    println("PI = " + math.PI);              // PI = 3.14159
     println("Square root of 25 = " + math.sqrt(25.0));
 }
 ```
@@ -451,12 +502,12 @@ class Temperature {
     }
 
     // Getter
-    fn getCelsius() double {
+    pub fn getCelsius() double {
         return this.celsius;
     }
 
     // Setter with validation
-    fn setCelsius(value: double) {
+    pub fn setCelsius(value: double) {
         if (value >= -273.15) {  // Absolute zero
             this.celsius = value;
         } else {
@@ -465,11 +516,11 @@ class Temperature {
     }
 
     // Computed property
-    fn getFahrenheit() double {
+    pub fn getFahrenheit() double {
         return this.celsius * 9.0 / 5.0 + 32.0;
     }
 
-    fn setFahrenheit(value: double) {
+    pub fn setFahrenheit(value: double) {
         this.celsius = (value - 32.0) * 5.0 / 9.0;
     }
 }
@@ -502,13 +553,11 @@ interface Borrowable {
 class LibraryItem : Borrowable {
     pub var title: string;
     pub var id: string;
-    pub var details: string;
     private var borrowedBy: Optional<string>;
 
-    constructor(title: string, id: string, details: string) {
+    constructor(title: string, id: string) {
         this.title = title;
         this.id = id;
-        this.details = details;
         this.borrowedBy = None;
     }
 
@@ -533,40 +582,58 @@ class LibraryItem : Borrowable {
     }
 
     pub fn isAvailable() bool {
-        when (this.borrowedBy) {
-            Some(_) -> return false;
-            None -> return true;
-        }
+        return this.borrowedBy.isNone();
     }
 
     pub fn getStatus() string {
-        when (this.borrowedBy) {
-            Some(borrower) -> return "Borrowed by " + borrower;
-            None -> return "Available";
-        }
+        return when (this.borrowedBy) {
+            Some(borrower) -> "Borrowed by " + borrower;
+            None -> "Available";
+        };
+    }
+}
+
+class Book : LibraryItem {
+    pub var author: string;
+    pub var pages: int;
+
+    constructor(title: string, id: string, author: string, pages: int) {
+        super(title, id);
+        this.author = author;
+        this.pages = pages;
     }
 
     pub fn getInfo() string {
-        return this.title + " " + this.details;
+        return "Book: " + this.title + " by " + this.author + " (" + this.pages + " pages)";
     }
 }
 
-// Factory functions build the two kinds of item
-fn newBook(title: string, id: string, author: string, isbn: string, pages: int) LibraryItem {
-    return LibraryItem(title, id, "by " + author + " (" + pages + " pages, ISBN: " + isbn + ")");
-}
+class DVD : LibraryItem {
+    pub var director: string;
+    pub var duration: int;  // minutes
 
-fn newDVD(title: string, id: string, director: string, duration: int) LibraryItem {
-    return LibraryItem(title, id, "directed by " + director + " (" + duration + " minutes)");
+    constructor(title: string, id: string, director: string, duration: int) {
+        super(title, id);
+        this.director = director;
+        this.duration = duration;
+    }
+
+    pub fn getInfo() string {
+        return "DVD: " + this.title + " directed by " + this.director + " (" + this.duration + " minutes)";
+    }
 }
 
 class Library {
     pub var name: string;
-    pub var items: Array<LibraryItem>;
+    private var items: Array<LibraryItem> = [];
 
-    constructor(name: string, items: Array<LibraryItem>) {
+    constructor(name: string) {
         this.name = name;
-        this.items = items;
+    }
+
+    pub fn addItem(item: LibraryItem) {
+        this.items.push(item);
+        println("Added: " + item.title);
     }
 
     pub fn listAvailable() {
@@ -589,21 +656,26 @@ class Library {
 }
 
 fn main() {
-    val book1 = newBook("The Pragmatic Programmer", "B001", "Hunt & Thomas", "978-0201616224", 352);
-    val book2 = newBook("Clean Code", "B002", "Robert Martin", "978-0132350884", 464);
-    val dvd1 = newDVD("The Matrix", "D001", "Wachowskis", 136);
+    val library = Library("City Library");
 
-    val library = Library("City Library", [book1, book2, dvd1]);
+    // Add items
+    val book1 = Book("The Pragmatic Programmer", "B001", "Hunt & Thomas", 352);
+    val book2 = Book("Clean Code", "B002", "Robert Martin", 464);
+    val dvd1 = DVD("The Matrix", "D001", "Wachowskis", 136);
+
+    library.addItem(book1);
+    library.addItem(book2);
+    library.addItem(dvd1);
     println(book1.getInfo());
 
     // List available
     library.listAvailable();
 
-    // Borrow items
+    // Borrow items (inherited from LibraryItem)
     println("\nBorrowing items:");
     book1.borrow("Alice");
     dvd1.borrow("Bob");
-    book2.borrow("Charlie");
+    book1.borrow("Charlie");
 
     // Check status
     library.listAvailable();
@@ -618,10 +690,6 @@ fn main() {
     library.listBorrowed();
 }
 ```
-
-::: warning Arrays of class instances
-An array whose elements are class instances can be iterated with `for` and indexed, but it has no methods yet: `push`, `length` and the others fail with `Unknown array method`. That is why the library above receives all its items up front.
-:::
 
 ## Best Practices
 
@@ -659,7 +727,10 @@ Use interfaces to define contracts. This makes your code more testable and allow
 | Interface | `interface Name { ... }` | Define a contract |
 | Inheritance | `class Child : Parent` | Extend a class |
 | Implementation | `class Type : Interface` | Implement an interface |
-| Private | `private var field` | Restrict access |
+| Super call | `super(args)`, `super.method()` | Call the parent constructor or method |
+| Private | `var field` or `private var field` | Members are private unless marked `pub` |
+| Field default | `pub var n: int = 0;` | Initial value without a constructor |
+| Printing | `pub fn toString() string` | Controls how the object prints |
 | Public Method | `pub fn method()` | Export method |
 | This | `this.field` | Reference current instance |
 

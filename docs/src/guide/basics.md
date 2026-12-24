@@ -45,6 +45,24 @@ fn main() {
 }
 ```
 
+## Type Checking
+
+Stratos checks types before a program runs. `stratos check` and `stratos run` both reject a program with any of these mistakes, and nothing is executed:
+
+| Mistake | Example | Error |
+|---------|---------|-------|
+| Assigning to a `val` | `val x = 1; x = 2;` | `Cannot assign to 'x': it is declared with 'val'.` |
+| Initialiser of the wrong type | `val n: int = "five";` | `Type mismatch: 'n' is declared as 'int' but its initialiser is of type 'string'.` |
+| Argument of the wrong type | `square("3")` | `Argument 1 of 'square' must be of type 'int', found 'string'.` |
+| Returning the wrong type | `fn f() int { return "x"; }` | `Return type mismatch: function is declared to return 'int' but returns 'string'.` |
+| Function that can end without returning | `fn f(n: int) int { if n > 0 { return 1; } }` | `Missing return: 'f' is declared to return 'int' ...` |
+| Unknown type name | `val u: Usr = ...` | `Unknown type 'Usr': no class, struct, enum, interface or type alias with that name is declared.` |
+| Two functions with the same name | `fn f() {}` twice | `Function 'f' is already defined in this file.` |
+| Call to a function a module does not have | `math.cube(2.0)` | `Module 'math' has no function 'cube'.` |
+| Using a private class member from outside | `account.balance` | `Member 'balance' is private ...` |
+
+Classes are also checked against the interfaces they implement, and struct literals against the struct's fields. See [Object-Oriented Programming](/guide/oop).
+
 ::: info Naming Convention
 Use `val` by default for immutable values. Only use `var` when you need to reassign the variable. Immutable values lead to fewer bugs and more predictable code.
 :::
@@ -132,7 +150,7 @@ fn main() {
     // With doubles
     val x = 10.0;
     val y = 3.0;
-    val result = x / y;      // 3.333...
+    val result = x / y;      // 3.33333
 
     // Compound assignment
     var count = 10;
@@ -183,10 +201,16 @@ count--;      // 0
 `val next = count++;` is not. The left-hand side must be something assignable: a variable,
 a field, or an indexed element.
 
-::: warning
-A `val` is meant to be immutable, but the interpreter does not yet reject an assignment to
-one. Do not rely on that: it will become an error.
-:::
+Assigning to a `val` is a compile error. The program is rejected before it runs:
+
+```stratos
+val limit = 10;
+limit = 20;
+```
+
+```
+[Error] main.st:2:1: Cannot assign to 'limit': it is declared with 'val'. Declare it with 'var' to change it.
+```
 
 ## String Operations
 
@@ -362,7 +386,7 @@ fn main() {
     val integerPi = pi as int;       // 3 (truncates)
 
     val count = 10;
-    val doubleCount = count as double; // 10.0
+    val doubleCount = count as double; // 10 (whole doubles print without a decimal part)
 
     // String conversions
     val strNum = "123";
@@ -376,14 +400,17 @@ fn main() {
 
 ### Safe Cast (`as?`)
 
-Use `as?` when the conversion might fail (e.g., parsing user input). If the cast fails, the result is an empty value instead of a runtime error. Match it with `None` in a `when`.
+Use `as?` when the conversion might fail (e.g., parsing user input). If the cast fails, the result is `None` instead of a runtime error. Supply a fallback with `?:`, compare with `None`, or match it in a `when`. When the cast succeeds the result is the plain converted value (`123`), not `Some(123)`, so match it with `None` and `else` as shown below, not with `Some(n)`.
 
 ```stratos
 package main;
 
 fn main() {
     val valid = "123" as? int;       // 123
-    val invalid = "abc" as? int;     // no value
+    val invalid = "abc" as? int;     // None
+
+    println(invalid == None);        // true
+    println(invalid ?: 0);           // 0 (fallback when the cast failed)
 
     // Check the result with `when` before using it
     when (valid) {
@@ -404,8 +431,8 @@ fn main() {
 |--------|--------|----------|
 | `int` | `double` | Promotion (1 -> 1.0) |
 | `double` | `int` | Truncation (3.14 -> 3) |
-| `string` | `int` | Parses integer, `as` raises a runtime error on failure, `as?` gives no value |
-| `string` | `double` | Parses float, `as` raises a runtime error on failure, `as?` gives no value |
+| `string` | `int` | Parses integer, `as` raises a runtime error on failure, `as?` gives `None` |
+| `string` | `double` | Parses float, `as` raises a runtime error on failure, `as?` gives `None` |
 | `bool` | `int` | true -> 1, false -> 0 |
 | `int` | `bool` | 0 -> false, non-zero -> true |
 | `any` | `string` | String representation |
@@ -466,9 +493,40 @@ val items: Array<string> = ["apple", "banana", "orange"];
 ```
 :::
 
+### Arrays Are Values
+
+Assigning an array to another variable, or passing it to a function, copies it. Changing the copy does not change the original:
+
+```stratos
+package main;
+
+fn addNine(items: Array<int>) {
+    items.push(9);
+    println(items);  // [1, 2, 3, 9]
+}
+
+fn main() {
+    val original = [1, 2, 3];
+    var copy = original;
+    copy.push(4);
+
+    println(original);  // [1, 2, 3]
+    println(copy);      // [1, 2, 3, 4]
+
+    addNine(original);
+    println(original);  // [1, 2, 3]
+}
+```
+
+Maps behave the same way (see [Maps](/stdlib/maps)). Class instances are different: they are references, so two variables can refer to the same object. To get a changed array out of a function, return it.
+
+Strings inside an array print with quotes: `println(["a", "b"]);` prints `["a", "b"]`.
+
 ::: info Array Indexing
 Arrays in Stratos are zero-indexed, meaning the first element is at index 0. Accessing an index outside the array bounds will cause a runtime error.
 :::
+
+Maps follow the same rule: they are copied on assignment and when passed to a function. A `for` loop over a map visits its keys in sorted order. See [Maps](/stdlib/maps).
 
 ## Comments
 
@@ -544,7 +602,7 @@ fn main() {
 **Output:**
 ```
 Language: Stratos
-Version: 1.0
+Version: 1
 Sum: 13
 Product: 30
 Count: 0
@@ -581,12 +639,18 @@ For performance-critical code, Stratos provides fixed-size numeric types:
 
 ```stratos
 val byte: u8 = 255;
-val bigInt: i64 = 2147483647;
+val bigInt: i64 = 5000000000;
 val precise: f64 = 3.14159265358979;
 ```
 
-::: warning Integer literal range
-Integer literals are limited to the 32-bit signed range (-2147483648 to 2147483647) today, whatever the declared type. A larger literal such as `9223372036854775807` fails at run time with `Number literal out of range`. Full 64-bit literals are planned.
+Integers are 64-bit: `val big: i64 = 5000000000;` works, and so does arithmetic on it. A value that does not fit the declared sized type is an error:
+
+```
+Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
+```
+
+::: warning Very large literals
+An integer literal of 19 digits or more (1000000000000000000 and above) is rejected with `Number literal out of range`, although it would fit in an `i64`. Literals up to 999999999999999999 work.
 :::
 
 ## Operator Precedence

@@ -24,7 +24,7 @@ stratos --version
 | `stratos <file.st>` | Compile a single file |
 | `stratos run <file.st>` | Execute a program directly |
 | `stratos check <file\|dir>` | Parse and analyze without code generation |
-| `stratos fmt <file\|dir> [-w]` | Format source code |
+| `stratos fmt <file\|dir> [-w\|--check]` | Format source code |
 | `stratos build` | Build project from stratos.conf |
 | `stratos new <name>` | Create new project |
 | `stratos get` | Fetch dependencies |
@@ -49,6 +49,8 @@ stratos <file.st>              # Shorthand
 - `-o, --output <file>` - Specify output file path
 - `-v, --verbose` - Enable verbose output
 - `-r, --run` - Execute after compiling
+- `-t, --target <target>` - `native` (default), `wasm` or `wasm-emscripten`
+- `-O0`, `-O1`, `-O2` (default), `-O3`, `-Os`, `-Oz`, or `--opt <level>` - Optimization level
 
 **Examples:**
 ```bash
@@ -83,7 +85,78 @@ stratos run hello.st
 
 # Run with verbose output
 stratos run -v server.st
+
+# Run with the DevTools server (http://localhost:9222, UI on http://localhost:8080)
+stratos run --devtools server.st
 ```
+
+**Options:**
+- `-v, --verbose` - Enable verbose output
+- `--devtools` - Start the DevTools server for debugging
+
+Before a program runs it is parsed and analysed. Errors found at that stage (a type mismatch, assigning to a `val`, a call to a module function that does not exist, a missing `return`, access to a private field) are printed as `[Error] file:line:column: message`, the program does not start, and the exit status is 1. See [Type Checking](/guide/basics#type-checking).
+
+### stratos check
+
+Parse and analyse source files without running them. It reports the same compile errors as `stratos run`, so it is a fast way to validate a file or a whole directory.
+
+**Usage:**
+```bash
+stratos check <file.st>
+stratos check <directory>
+```
+
+**Examples:**
+```bash
+stratos check src/main.st
+# ✓ src/main.st is valid
+
+stratos check src/
+```
+
+The exit status is 0 when every file is valid and 1 otherwise.
+
+### stratos fmt
+
+Format source files. Without options the formatted code is printed; nothing is changed on disk.
+
+**Usage:**
+```bash
+stratos fmt <file.st>            # Print the formatted file
+stratos fmt <file|directory> -w  # Rewrite files in place
+stratos fmt <file|directory> --check
+```
+
+**Options:**
+- `-w, --write` - Write the result back to the file
+- `--check` - Change nothing; exit with status 1 if any file is not formatted
+- `-v, --verbose` - Enable verbose output
+
+### stratos generate-ir
+
+Write the LLVM IR (`.ll`) for a file or project into `build/`.
+
+**Usage:**
+```bash
+stratos generate-ir <file.st>
+stratos generate-ir <project_dir>
+```
+
+### stratos doc generate
+
+Generate API documentation from doc comments.
+
+**Usage:**
+```bash
+stratos doc generate [options]
+```
+
+**Options:**
+- `-s, --source <dir>` - Source directory (default `src`)
+- `-o, --output <dir>` - Output directory (default `docs`)
+- `-f, --format <format>` - `html` (default), `md` or `json`
+- `-t, --title <title>` - Title of the generated documentation
+- `-v, --verbose` - Enable verbose output
 
 ### stratos build
 
@@ -308,8 +381,26 @@ These options work with most commands:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `STRATOS_STD` | Directory that holds the standard library modules (`math/`, `strings/`, ...) | Found relative to the binary and the working directory |
 | `STRATOS_CACHE` | Dependency cache directory | `~/.stratos/cache` |
 | `STRATOS_INSTALL_DIR` | Installation directory (used by `scripts/install.sh`) | `~/.stratos` |
+
+### Locating the standard library
+
+`use math;` loads `math/init.st` from the standard library directory. The interpreter looks for a `std/` directory in the project, next to the source tree the binary was built in, and in the working directory and its parents. When the binary has been copied elsewhere, or a script is run from an unrelated directory, that search fails:
+
+```
+[Error] 0:0: Could not find module 'math'. Searched in std directories.
+```
+
+Point `STRATOS_STD` at the `std` directory to fix it:
+
+```bash
+export STRATOS_STD=/path/to/stratos/std
+stratos run hello.st
+```
+
+A project's own `src/<module>` and `deps/<module>` directories are searched before `STRATOS_STD`.
 
 ## Exit Codes
 

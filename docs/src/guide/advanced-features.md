@@ -190,6 +190,49 @@ fn main() {
 
     val c = Color { r: 255, g: 128, b: 0 };
     println("Color: rgb(" + c.r + ", " + c.g + ", " + c.b + ")");
+
+    // Structs print with their name and fields, and compare by content
+    println(p);                             // Point { x: 10, y: 20 }
+    println(p == Point { x: 10, y: 20 });   // true
+}
+```
+
+A struct literal must name every field and only fields the struct has. Mistakes are compile errors:
+
+```
+[Error] main.st:9:21: Struct 'Point' has no field 'z'.
+[Error] main.st:9:21: Missing field 'y' in the initialiser of struct 'Point'.
+```
+
+### Generic Structs and Enums
+
+Structs and enums can take type parameters:
+
+```stratos
+package main;
+
+struct Pair<T> {
+    first: T;
+    second: T;
+}
+
+enum Maybe<T> {
+    Just(v: T),
+    Nothing
+}
+
+fn main() {
+    val names = Pair<string> { first: "Ada", second: "Grace" };
+    println(names.first + " and " + names.second);  // Ada and Grace
+    println(names);  // Pair { first: "Ada", second: "Grace" }
+
+    val found = Maybe.Just(3);
+    println(found);  // Maybe.Just(3)
+
+    when (found) {
+        Maybe.Just(v) -> println("value " + v);   // value 3
+        Maybe.Nothing -> println("nothing");
+    }
 }
 ```
 
@@ -241,7 +284,8 @@ fn main() {
 ::: info Struct vs Class
 - Use **structs** for simple data containers without behavior
 - Use **classes** when you need methods, constructors, or inheritance
-- Structs are value types; classes are reference types
+- Two structs with the same field values are equal (`==`); two class instances are equal only if they are the same object
+- Assigning a struct to another variable does not copy it: both names refer to the same struct
 :::
 
 ## String Interpolation
@@ -435,7 +479,8 @@ package main;
 fn main() {
     val byte: u8 = 255;
     val word: u16 = 65535;
-    val dword: u32 = 2147483647;
+    val dword: u32 = 4294967295;
+    val big: i64 = 5000000000;
 
     val signed: i32 = -42;
     val float32: f32 = 3.14;
@@ -446,26 +491,63 @@ fn main() {
 }
 ```
 
-::: warning Literal range
-Integer literals above 2147483647 are rejected at run time (`Number literal out of range`), so the full range of `u32`, `u64` and `i64` cannot be written as a literal yet. The sized types are not range-checked either: `val b: u8 = 300;` is accepted.
+Sized types are range-checked. A value that does not fit stops the program:
+
+```
+Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
+```
+
+::: warning Very large literals
+An integer literal of 19 digits or more (1000000000000000000 and above) is rejected with `Number literal out of range`, so the top of the `i64` and `u64` ranges cannot be written as a literal. Literals up to 999999999999999999 work.
 :::
 
 ## Safe Navigation and Elvis Operators
 
-::: warning Not yet implemented
-The safe navigation operator `?.` (`user?.name`) and the elvis operator `?:` (`name ?: "Anonymous"`) are planned but do not parse yet. Use `when` and `unwrapOr()` instead:
-:::
+The safe navigation operator `?.` reads a member of an optional value and gives `None` when the value is absent. The elvis operator `?:` supplies a default for `None`:
 
 ```stratos
 package main;
 
+class Address {
+    pub var city: string;
+
+    constructor(city: string) {
+        this.city = city;
+    }
+}
+
+class User {
+    pub var name: string;
+    pub var address: Optional<Address>;
+
+    constructor(name: string, address: Optional<Address>) {
+        this.name = name;
+        this.address = address;
+    }
+}
+
+fn getUser(id: int) Optional<User> {
+    if (id == 1) {
+        return Some(User("Alice", Some(Address("Nairobi"))));
+    }
+    if (id == 2) {
+        return Some(User("Bob", None));
+    }
+    return None;
+}
+
 fn main() {
+    // Safe navigation - None if there is no user
+    println(getUser(1)?.name);                         // Alice
+    println(getUser(9)?.name);                         // None
+
+    // Chain multiple safe accesses, then fall back to a default
+    println(getUser(1)?.address?.city ?: "Unknown");   // Nairobi
+    println(getUser(2)?.address?.city ?: "Unknown");   // Unknown
+    println(getUser(9)?.address?.city ?: "Unknown");   // Unknown
+
     val name: Optional<string> = None;
-
-    // Use default if name is None
-    val displayName = name.unwrapOr("Anonymous");
-
-    println("Hello, " + displayName);  // Hello, Anonymous
+    println("Hello, " + (name ?: "Anonymous"));        // Hello, Anonymous
 }
 ```
 
@@ -592,32 +674,35 @@ class User {
 
 ## Visibility Modifiers
 
-Control access to class members with visibility modifiers:
+Class members are private to their class unless marked `pub`:
 
 ```stratos
 package main;
 
 class Example {
-    var publicField: int;           // Public by default
-    pub var explicitPublic: string; // Explicitly public
+    var hiddenField: int = 0;             // Private (no modifier)
+    private var alsoHidden: int = 0;      // Private (explicit)
+    pub var visibleField: string = "";    // Public
 
-    fn privateMethod() {            // Private by default
-        println("Only accessible within class");
+    fn helper() {                         // Meant for use inside the class
+        this.hiddenField++;
     }
 
-    pub fn publicMethod() {         // Explicitly public
-        println("Accessible from anywhere");
+    pub fn publicMethod() {               // Public
+        this.helper();
+        println("Called ${this.hiddenField} time(s)");
     }
 }
 
 fn main() {
     val ex = Example();
-    ex.publicField = 10;     // OK
-    ex.explicitPublic = "hi"; // OK
-    ex.publicMethod();        // OK
-    // ex.privateMethod();    // Error: private method
+    ex.visibleField = "hi";   // OK
+    ex.publicMethod();        // Called 1 time(s)
+    // ex.hiddenField = 10;   // Compile error: Member 'hiddenField' is private ...
 }
 ```
+
+Access to a private field from outside the class is rejected at compile time. See [Encapsulation](/guide/oop#encapsulation) for the details, including the current gap for methods.
 
 ## Complete Example
 
