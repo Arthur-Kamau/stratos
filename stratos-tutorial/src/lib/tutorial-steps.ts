@@ -502,7 +502,7 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Match against values; each arm ends with a semicolon</li>
                 <li>Several values in one arm: <code>2, 3 -&gt; ...</code></li>
-                <li>Default case with <code>else</code></li>
+                <li>Default case with <code>else</code>. A <code>when</code> used as a value must have one; without it the program does not run</li>
                 <li>Guards: name the value, then test it, as in <code>n if n &lt; 13 -&gt; ...</code></li>
                 <li>Ranges: <code>in 80..90</code> leaves out 90, <code>in 90..=100</code> includes 100</li>
             </ul>
@@ -1730,7 +1730,7 @@ fn main() {
                 <li><code>wg.done()</code> - Decrement count (call when done)</li>
                 <li><code>wg.wait()</code> - Block until count is zero</li>
                 <li>Combine with <code>defer</code> for safety</li>
-                <li><code>concurrent.newAtomicInt(0)</code> makes a number that goroutines can change safely: <code>.add(n)</code> to change it, <code>.load()</code> to read it</li>
+                <li><code>AtomicInt(0)</code> makes a number that goroutines can change safely: <code>.add(n)</code> to change it, <code>.load()</code> to read it</li>
             </ul>
         `,
         initialCode: `package main;
@@ -1750,7 +1750,7 @@ fn main() {
     val numTasks = 4;
 
     // An AtomicInt is a number that goroutines can change safely
-    val total = concurrent.newAtomicInt(0);
+    val total = AtomicInt(0);
 
     println("Starting $numTasks tasks and waiting for them...");
 
