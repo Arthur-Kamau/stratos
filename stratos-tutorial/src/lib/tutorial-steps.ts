@@ -259,8 +259,8 @@ fn main() {
             <p class="mb-4">Stratos requires explicit type conversion. Two ways to cast:</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><strong>Forced Cast (<code>as</code>):</strong> Use when you are sure. Throws error if invalid.</li>
-                <li><strong>Safe Cast (<code>as?</code>):</strong> Use when it might fail. Gives <code>None</code> on failure.</li>
-                <li><strong>Default (<code>?:</code>):</strong> <code>value ?: fallback</code> uses the fallback when the value is <code>None</code>.</li>
+                <li><strong>Safe Cast (<code>as?</code>):</strong> Use when it might fail. Gives <code>Some(value)</code> on success and <code>None</code> on failure.</li>
+                <li><strong>Default (<code>?:</code>):</strong> <code>value ?: fallback</code> takes the value out of a <code>Some</code>, or uses the fallback for <code>None</code>.</li>
             </ul>
         `,
         initialCode: `package main;
@@ -272,15 +272,16 @@ fn main() {
     val rounded = pi as int;
     println("Rounded: $rounded");
 
-    // Safe cast (success)
+    // Safe cast (success gives Some)
     val num = "123" as? int;
-    println("Parsed: \${num ?: 0}");
+    println("Parsed: $num");
 
     // Safe cast (failure gives None)
     val invalid = "abc" as? int;
     println("Invalid result: $invalid");
 
-    // ?: supplies a value to use instead of None
+    // ?: takes the value out, or uses the fallback for None
+    println("Parsed value: \${num ?: 0}");
     println("With a default: \${invalid ?: -1}");
 
     // Int to double
@@ -451,10 +452,11 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><code>for i in 1..5</code> counts 1 to 4: <code>..</code> leaves out the end</li>
                 <li><code>for i in 1..=5</code> counts 1 to 5: <code>..=</code> includes the end</li>
+                <li><code>for i in 0..=10 step 2</code> counts in steps</li>
+                <li><code>for i in 5 downTo 1</code> counts down and includes both ends; add <code>step n</code> for bigger steps</li>
                 <li>No parentheses around <code>i in 1..5</code></li>
                 <li>Works with arrays and other collections</li>
             </ul>
-            <p class="mb-4">A range only counts upwards. To count down or in steps, use a <code>while</code> loop.</p>
         `,
         initialCode: `package main;
 
@@ -476,17 +478,18 @@ fn main() {
     }
 
     println("\\nCounting by twos:");
-    var j = 0;
-    while (j <= 10) {
+    for j in 0..=10 step 2 {
         println("j: $j");
-        j += 2;
     }
 
     println("\\nReverse counting:");
-    var k = 5;
-    while (k >= 1) {
+    for k in 5 downTo 1 {
         println("k: $k");
-        k--;
+    }
+
+    println("\\nDown in steps of 5:");
+    for m in 20 downTo 0 step 5 {
+        println("m: $m");
     }
 }`
     },
@@ -685,6 +688,7 @@ fn main() {
                 <li>Multiple parameters: <code>(a, b) => a + b</code></li>
                 <li>Block body: <code>(x) => { ... return value; }</code></li>
                 <li>With parameter types: <code>(x: int) => x * x</code></li>
+                <li>With a return type as well: <code>(a: int, b: int) double => (a + b) / 2.0</code></li>
                 <li>Functions are values: pass a lambda or a named function to a parameter of type <code>fn(int) int</code></li>
                 <li>Closures capture variables from surrounding scope</li>
             </ul>
@@ -711,6 +715,10 @@ fn main() {
     // With parameter types
     val square = (x: int) => x * x;
     println("4 squared: \${square(4)}");
+
+    // With a return type as well
+    val average = (a: int, b: int) double => (a + b) / 2.0;
+    println("Average of 3 and 4: \${average(3, 4)}");
 
     // Closure (captures outer variable)
     val factor = 10;
@@ -824,7 +832,8 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Type annotation: <code>Map&lt;string, int&gt;</code></li>
                 <li>Add or replace entries with <code>map[key] = value</code> or <code>.set(key, value)</code></li>
-                <li>Get values with <code>map[key]</code> or <code>.get(key)</code></li>
+                <li>Get a value with <code>map[key]</code> when you know the key is there</li>
+                <li><code>.get(key)</code> gives an Optional: <code>Some(value)</code>, or <code>None</code> for a missing key. Add <code>?: fallback</code> to get a plain value</li>
                 <li>Check existence with <code>.has(key)</code>; remove an entry with <code>.remove(key)</code></li>
                 <li><code>.size()</code> counts the entries; <code>.keys()</code> and <code>.values()</code> return arrays</li>
                 <li><code>for key in map</code> goes through the keys</li>
@@ -844,7 +853,11 @@ fn main() {
 
     // Get values
     println("Alice's score: \${scores["Alice"]}");
+
+    // .get() gives an Optional: Some(value), or None for a missing key
     println("Dana's score: \${scores.get("Dana")}");
+    println("Eve's score: \${scores.get("Eve")}");
+    println("Eve's score or 0: \${scores.get("Eve") ?: 0}");
 
     // Check if key exists
     println("Bob exists: \${scores.has("Bob")}");
@@ -884,6 +897,7 @@ fn main() {
                 <li><code>.isSome()</code>, <code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
                 <li><code>optional?.field</code> - Read a field only when there is a value; otherwise the result is <code>None</code></li>
                 <li><code>optional ?: fallback</code> - Use the fallback when there is no value</li>
+                <li><code>optional ?: return ...</code> - Leave the function when there is no value (<code>throw</code>, <code>break</code> and <code>continue</code> work too)</li>
             </ul>
         `,
         initialCode: `package main;
@@ -910,6 +924,12 @@ fn describe(id: int) string {
     };
 }
 
+// ?: can also leave the function when there is no value
+fn greeting(id: int) string {
+    val user = findUser(id) ?: return "Nobody has id $id";
+    return "Hello, \${user.name}!";
+}
+
 fn main() {
     println(describe(1));
     println(describe(2));
@@ -925,6 +945,9 @@ fn main() {
     // ?: gives the value to use when there is none
     println("Email of 2: \${findUser(2)?.email ?: "unknown"}");
     println("Email of 99: \${findUser(99)?.email ?: "unknown"}");
+
+    println(greeting(1));
+    println(greeting(99));
 
     // unwrapOr does the same for a whole value
     val guest = User { name: "Guest", email: "" };
@@ -942,6 +965,7 @@ fn main() {
                 <li><code>Err(message)</code> - Create error</li>
                 <li>Pattern match with <code>Ok(value)</code> and <code>Err(error)</code></li>
                 <li><code>expect result else { ... }</code> gives the value of an <code>Ok</code>, or runs the block on <code>Err</code></li>
+                <li><code>.isOk()</code>, <code>.isErr()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
                 <li>More explicit than exceptions</li>
             </ul>
         `,
@@ -976,6 +1000,14 @@ fn main() {
     show(20, 4);
 
     println("Half of 8: \${half(8)}");
+
+    // Check a Result, or take its value with a fallback
+    val good = divide(9, 3);
+    val bad = divide(9, 0);
+    println("good.isOk(): \${good.isOk()}");
+    println("bad.isErr(): \${bad.isErr()}");
+    println("good.unwrapOr(-1): \${good.unwrapOr(-1)}");
+    println("bad.unwrapOr(-1): \${bad.unwrapOr(-1)}");
 }`
     },
     {
@@ -988,18 +1020,22 @@ fn main() {
                 <li>Wrap risky code in <code>try { ... }</code></li>
                 <li>Catch errors with <code>catch (e) { ... }</code></li>
                 <li><code>catch (e: NotFound)</code> catches only that type; several <code>catch</code> clauses are tried in order</li>
-                <li>Throw errors with <code>throw Error("message")</code>, or throw an object of your own class</li>
+                <li>Throw errors with <code>throw Error("message")</code></li>
+                <li>Make your own error type with <code>class NotFound : Error</code>; <code>super(message)</code> sets its message</li>
+                <li><code>catch (e: Error)</code> also catches every class that extends <code>Error</code>, so put the specific clause first</li>
                 <li>Dividing by zero throws an <code>Error</code> that you can catch</li>
                 <li><code>finally { ... }</code> runs whether or not an error was thrown</li>
             </ul>
         `,
         initialCode: `package main;
 
-// Any class can be thrown
-class NotFound {
+// Your own error type: a class that extends Error
+class NotFound : Error {
     pub val what: string;
 
     constructor(what: string) {
+        // The parent constructor sets the message
+        super("Could not find $what");
         this.what = what;
     }
 }
@@ -1019,7 +1055,7 @@ fn attempt(total: int, people: int) {
     try {
         println("Each gets: \${share(total, people)}");
     } catch (e: NotFound) {
-        println("Could not find \${e.what}");
+        println("Nothing found: \${e.message}");
     } catch (e: Error) {
         println("Caught error: \${e.message}");
     } finally {
@@ -1045,14 +1081,17 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><code>package name;</code> declares the current package</li>
                 <li><code>use name;</code> imports a module</li>
-                <li>Standard library: <code>math</code>, <code>strings</code>, <code>log</code>, <code>io</code>, etc.</li>
+                <li><code>use strings as str;</code> gives the module a shorter name</li>
+                <li><code>use time.{date, isLeapYear};</code> brings chosen names in, to use without a prefix</li>
+                <li>Standard library: <code>math</code>, <code>strings</code>, <code>time</code>, <code>json</code>, <code>log</code>, <code>io</code>, etc.</li>
                 <li>Access with <code>module.function()</code> syntax</li>
             </ul>
         `,
         initialCode: `package main;
 
 use math;
-use strings;
+use strings as str;
+use time.{date, isLeapYear, DateOnly};
 
 fn main() {
     // Math module
@@ -1060,10 +1099,16 @@ fn main() {
     println("sqrt(16) = $root");
     println("max(3, 7) = \${math.max(3, 7)}");
 
-    // Strings module
-    val upper = strings.toUpper("hello");
+    // Strings module, under the shorter name str
+    val upper = str.toUpper("hello");
+    val repeated = str.repeat("ab", 3);
     println("Uppercase: $upper");
-    println("Repeated: \${strings.repeat("ab", 3)}");
+    println("Repeated: $repeated");
+
+    // Names picked out of the time module need no prefix
+    val launch = date(2024, 2, 29);
+    println("Launch day: \${launch.format(DateOnly)}");
+    println("Leap year: \${isLeapYear(2024)}");
 
     println("\\nModules are powerful!");
 }`
@@ -1115,7 +1160,7 @@ fn main() {
                 <li><code>toUpper</code>, <code>toLower</code> - Case conversion</li>
                 <li><code>trim</code>, <code>length</code> - Whitespace and size</li>
                 <li><code>contains</code>, <code>indexOf</code> - Searching</li>
-                <li><code>split</code>, <code>replace</code> - Manipulation</li>
+                <li><code>split</code>, <code>replace</code> (every occurrence), <code>replaceFirst</code> (only the first) - Manipulation</li>
             </ul>
         `,
         initialCode: `package main;
@@ -1138,6 +1183,9 @@ fn main() {
 
     println("\\n=== Replace ===");
     println(strings.replace("Hello, Stratos!", "Stratos", "World"));
+    // replace changes every occurrence, replaceFirst only the first
+    println(strings.replace("2024-01-15", "-", "/"));
+    println(strings.replaceFirst("2024-01-15", "-", "/"));
 
     println("\\n=== Split ===");
     val csv = "apple,banana,orange";
@@ -1158,8 +1206,8 @@ fn main() {
                 <li>Constructor initializes new instances</li>
                 <li>Methods define behavior</li>
                 <li>Use <code>this</code> to reference current instance</li>
-                <li>Fields are private to the class unless marked <code>pub</code></li>
-                <li>Mark the methods that other code may call with <code>pub</code></li>
+                <li>Fields and methods are private to the class unless marked <code>pub</code></li>
+                <li>Using a private member from outside the class is an error, and the program does not run</li>
             </ul>
         `,
         initialCode: `package main;
@@ -1179,8 +1227,13 @@ class Person {
         this.age = age;
     }
 
+    // Without pub, a method is private too: only the class can call it
+    fn title() string {
+        return if (this.age >= 18) "adult" else "child";
+    }
+
     pub fn greet() {
-        println("Hello, I'm \${this.name}!");
+        println("Hello, I'm \${this.name}, an \${this.title()}!");
     }
 
     pub fn isAdult() bool {
@@ -1206,8 +1259,9 @@ fn main() {
     person.haveBirthday();
     println("Birthdays seen: \${person.birthdaysSeen()}");
 
-    // person.age is private: this line would be rejected
+    // age and title() are private: these lines would be rejected
     // println(person.age);
+    // println(person.title());
 }`
     },
     {
@@ -1218,10 +1272,10 @@ fn main() {
             <p class="mb-4">Interfaces define contracts that classes must implement.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Define method signatures without implementation</li>
-                <li>Classes implement with <code>: InterfaceName</code></li>
+                <li>Classes implement with <code>: InterfaceName</code>, or several with <code>: Shape, Named</code></li>
                 <li>Enables polymorphism</li>
                 <li>A function that takes the interface accepts any class that implements it</li>
-                <li>A class can name one interface after the colon</li>
+                <li>With a parent class as well, name the parent first: <code>class Book : Item, Named, Priced</code></li>
             </ul>
         `,
         initialCode: `package main;
@@ -1231,7 +1285,12 @@ interface Shape {
     fn describe() string;
 }
 
-class Circle : Shape {
+interface Named {
+    fn name() string;
+}
+
+// A class can implement several interfaces
+class Circle : Shape, Named {
     val radius: double;
 
     constructor(radius: double) {
@@ -1245,9 +1304,13 @@ class Circle : Shape {
     pub fn describe() string {
         return "Circle with radius \${this.radius}";
     }
+
+    pub fn name() string {
+        return "circle";
+    }
 }
 
-class Rectangle : Shape {
+class Rectangle : Shape, Named {
     val width: double;
     val height: double;
 
@@ -1263,6 +1326,10 @@ class Rectangle : Shape {
     pub fn describe() string {
         return "Rectangle \${this.width}x\${this.height}";
     }
+
+    pub fn name() string {
+        return "rectangle";
+    }
 }
 
 // Works with anything that is a Shape
@@ -1270,9 +1337,20 @@ fn report(shape: Shape) {
     println("\${shape.describe()}: area = \${shape.area()}");
 }
 
+// Works with anything that is Named
+fn label(thing: Named) string {
+    return "a \${thing.name()}";
+}
+
 fn main() {
-    report(Circle(5.0));
-    report(Rectangle(4.0, 6.5));
+    val circle = Circle(5.0);
+    val rect = Rectangle(4.0, 6.5);
+
+    report(circle);
+    report(rect);
+
+    println("This is \${label(circle)}");
+    println("This is \${label(rect)}");
 }`
     },
     {
@@ -1519,7 +1597,7 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Launch with <code>go worker(id);</code> or <code>go fn() { ... };</code></li>
                 <li><code>go</code> returns at once; the goroutine runs later</li>
-                <li>Goroutines run side by side, so the order of their output can change from run to run</li>
+                <li>Goroutines run side by side. Here each one waits a different time, so the output order is always the same</li>
                 <li>Use <code>concurrent.sleep()</code> for delays</li>
             </ul>
         `,
@@ -1527,9 +1605,9 @@ fn main() {
 
 use concurrent;
 
+// Each worker waits a different time, so they finish in a known order
 fn worker(id: int) {
-    println("Worker $id starting");
-    concurrent.sleep(50);
+    concurrent.sleep(id * 100);
     println("Worker $id done");
 }
 
@@ -1543,14 +1621,16 @@ fn main() {
 
     // An anonymous function works too
     go fn() {
-        println("Anonymous goroutine running");
+        concurrent.sleep(400);
+        println("Anonymous goroutine done");
     };
 
+    // go does not wait: this line prints before any worker is done
     println("Workers launched!");
 
     // Give the goroutines time to finish
     // (the next steps show better ways to wait)
-    concurrent.sleep(500);
+    concurrent.sleep(600);
 
     println("All workers finished");
 }`
@@ -1565,33 +1645,52 @@ fn main() {
                 <li>Create with <code>Channel&lt;T&gt;(size)</code></li>
                 <li>Send with <code>ch.send(value)</code></li>
                 <li>Receive with <code>ch.receive()</code>, which waits for a value</li>
-                <li>Close with <code>ch.close()</code>; receiving from a closed, empty channel gives <code>None</code></li>
+                <li>Close with <code>ch.close()</code>; receiving from a closed, empty channel gives <code>None</code>, so <code>ch.receive() ?: break</code> ends a loop</li>
+                <li><code>select</code> waits for the first case that is ready; <code>time.after(ms)</code> is a channel that delivers after a delay, which makes a timeout</li>
             </ul>
         `,
         initialCode: `package main;
 
 use concurrent;
+use time;
 
 fn producer(ch: Channel<int>, count: int) {
     for i in 1..=count {
-        println("Sending: $i");
         ch.send(i * 10);
     }
+    // No more values are coming
+    ch.close();
 }
 
 fn main() {
-    val count = 5;
-    val ch = Channel<int>(count);
+    val ch = Channel<int>(2);
 
-    go producer(ch, count);
+    go producer(ch, 5);
 
-    // receive() waits until a value is available
-    for i in 1..=count {
-        val value = ch.receive();
+    // receive() waits for a value; None means closed and empty
+    loop {
+        val value = ch.receive() ?: break;
         println("Received: $value");
     }
+    println("Channel closed");
 
-    ch.close();
+    // select waits for whichever case is ready first
+    val quiet = Channel<string>(1);
+    select {
+        case msg <- quiet:
+            println("Got: $msg");
+        case t <- time.after(100):
+            println("No message after 100 ms");
+    }
+
+    quiet.send("hello");
+    select {
+        case msg <- quiet:
+            println("Got: $msg");
+        case t <- time.after(100):
+            println("No message after 100 ms");
+    }
+
     println("\\nDone!");
 }`
     },
@@ -1607,32 +1706,42 @@ fn main() {
                 <li><code>wg.done()</code> - Decrement count (call when done)</li>
                 <li><code>wg.wait()</code> - Block until count is zero</li>
                 <li>Combine with <code>defer</code> for safety</li>
+                <li>Goroutines finish in any order, so collect their results through a channel</li>
             </ul>
         `,
         initialCode: `package main;
 
 use concurrent;
 
-fn task(id: int, wg: WaitGroup) {
+fn task(id: int, wg: WaitGroup, results: Channel<int>) {
     defer wg.done();
 
-    println("Task $id starting");
+    // Pretend to work, then report a result
     concurrent.sleep(50);
-    println("Task $id complete");
+    results.send(id * id);
 }
 
 fn main() {
     val wg = WaitGroup();
+    val numTasks = 4;
+    val results = Channel<int>(numTasks);
 
-    println("Starting tasks and waiting for them...");
+    println("Starting $numTasks tasks and waiting for them...");
 
-    for id in 1..=3 {
+    for id in 1..=numTasks {
         wg.add(1);
-        go task(id, wg);
+        go task(id, wg, results);
     }
     wg.wait();
 
     println("All tasks complete!");
+
+    // The tasks finish in any order, so add the results up
+    var total = 0;
+    for i in 0..numTasks {
+        total += results.receive();
+    }
+    println("Sum of squares 1..$numTasks: $total");
 }`
     },
     {
@@ -1645,6 +1754,10 @@ fn main() {
                 <li><code>async fn</code> declares an async function</li>
                 <li><code>await</code> waits for an async call to finish; it can only be used inside an <code>async fn</code></li>
                 <li><code>await async.delay(ms)</code> pauses for a number of milliseconds</li>
+                <li>Calling an async function starts it and gives a <code>Future</code>; several can run at the same time</li>
+                <li><code>async.all([...])</code> waits for all of them and gives the results in the order you listed them</li>
+                <li><code>async.race([...])</code> gives the first to finish; <code>async.timeout(future, ms)</code> throws if it takes too long</li>
+                <li><code>future.then((value) => ...)</code> transforms the result</li>
                 <li>Calling an async function from <code>main</code> runs it to the end</li>
             </ul>
         `,
@@ -1652,22 +1765,38 @@ fn main() {
 
 use async;
 
-async fn fetchData(id: int) string {
-    println("Fetching data for id $id...");
-    await async.delay(100);
+async fn fetchData(id: int, ms: int) string {
+    await async.delay(ms);
     return "Data-$id";
 }
 
 async fn processAll() {
-    println("Starting async operations...");
-
-    val data1 = await fetchData(1);
+    // One at a time: await waits for the result
+    val data1 = await fetchData(1, 100);
     println("Got: $data1");
 
-    val data2 = await fetchData(2);
-    println("Got: $data2");
+    // Calling an async function starts it and gives a Future
+    val slow = fetchData(2, 200);
+    val quick = fetchData(3, 100);
 
-    println("All data fetched!");
+    // Both are already running; wait for both
+    val both = await async.all([slow, quick]);
+    println("Got together: $both");
+
+    // race gives the first one to finish
+    val winner = await async.race([fetchData(4, 300), fetchData(5, 50)]);
+    println("Fastest: $winner");
+
+    // timeout gives up on a slow one
+    try {
+        await async.timeout(fetchData(6, 400), 100);
+    } catch (e) {
+        println("Gave up: \${e.message}");
+    }
+
+    // then transforms the result of a Future
+    val size = await fetchData(7, 10).then((data) => data.length());
+    println("Length of Data-7: $size");
 }
 
 fn main() {
@@ -1761,23 +1890,19 @@ fn main() {
                 <li>Launch multiple worker goroutines</li>
                 <li>Send jobs, close the job channel so the workers stop, and collect results</li>
             </ul>
-            <p class="mb-4">Which worker takes which job changes from run to run.</p>
+            <p class="mb-4">Which worker takes which job changes from run to run, and so does the order of the results. Sorting them gives the same output every time.</p>
         `,
         initialCode: `package main;
 
 use concurrent;
 
-fn worker(id: int, jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
+fn worker(jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
     defer wg.done();
 
     loop {
         // receive() waits for a job; None means the channel is closed and empty
-        val job = jobs.receive();
-        if (job == None) {
-            break;
-        }
+        val job = jobs.receive() ?: break;
 
-        println("Worker $id processing job $job");
         concurrent.sleep(10);
         results.send(job * 2);
     }
@@ -1794,26 +1919,30 @@ fn main() {
     // Start the workers
     for id in 1..=numWorkers {
         wg.add(1);
-        go worker(id, jobs, results, wg);
+        go worker(jobs, results, wg);
     }
+    println("Started $numWorkers workers");
 
     // Send the jobs, then close the channel: no more are coming
     for j in 1..=numJobs {
         jobs.send(j);
     }
     jobs.close();
+    println("Sent $numJobs jobs");
 
     // Wait for the workers to finish
     wg.wait();
 
-    // Collect results
-    println("\\nResults:");
+    // Collect results: they arrive in any order, so sort them
+    var doubled: Array<int> = [];
     var total = 0;
     for r in 0..numJobs {
         val result = results.receive();
-        println("  Got: $result");
+        doubled.push(result);
         total += result;
     }
+
+    println("Results: \${doubled.sort()}");
     println("Total: $total");
 }`
     },
@@ -2027,30 +2156,39 @@ fn main() {
                 <li><strong>Timing waterfall:</strong> Visual breakdown of DNS, connect, send, wait, and receive times</li>
                 <li>Status codes are color-coded: green (2xx), yellow (3xx), red (4xx/5xx)</li>
             </ul>
-            <p class="mb-4">Programs run in this tutorial have no network access, so the example below only simulates a server answering requests.</p>
+            <p class="mb-4">Programs run in this tutorial have no network access, so the example below only simulates a server answering requests. The <code>json</code> module reads the responses: <code>json.jsonParse(text)</code>, then <code>.get("field")</code> with <code>.asString()</code>, <code>.asInt()</code> or <code>.asArray()</code>.</p>
         `,
         initialCode: `package main;
+
+use json;
 
 // A stand-in for a server: it answers requests without using the network
 fn handle(method: string, path: string) string {
     return when (path) {
-        "/api/status" -> "200 {\\"status\\": \\"ok\\", \\"uptime\\": 42}";
-        "/api/users" -> "200 [{\\"name\\": \\"Alice\\"}, {\\"name\\": \\"Bob\\"}]";
-        else -> "404 Not Found";
+        "/api/status" -> "{\\"status\\": \\"ok\\", \\"uptime\\": 42}";
+        "/api/users" -> "{\\"users\\": [\\"Alice\\", \\"Bob\\"]}";
+        else -> "{\\"error\\": \\"Not Found\\"}";
     };
-}
-
-fn request(method: string, path: string) {
-    val response = handle(method, path);
-    println("$method $path -> $response");
 }
 
 fn main() {
     println("Network demo - simulated requests");
 
-    request("GET", "/api/status");
-    request("GET", "/api/users");
-    request("GET", "/api/missing");
+    // Read fields out of a JSON response
+    val status = json.jsonParse(handle("GET", "/api/status"));
+    println("GET /api/status");
+    println("  status: \${status.get("status")?.asString() ?: "unknown"}");
+    println("  uptime: \${status.get("uptime")?.asInt() ?: 0}");
+
+    val users = json.jsonParse(handle("GET", "/api/users"));
+    println("GET /api/users");
+    for user in users.get("users").unwrap().asArray() {
+        println("  user: \${user.asString()}");
+    }
+
+    val missing = json.jsonParse(handle("GET", "/api/missing"));
+    println("GET /api/missing");
+    println("  error: \${missing.get("error")?.asString() ?: "none"}");
 }`
     },
     {
