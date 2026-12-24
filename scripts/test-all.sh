@@ -7,8 +7,13 @@
 #   fail    known to fail (the note says why); reported as "known". If it starts
 #           passing, the run fails until the line is changed to `pass`.
 #   gui     opens a window; not run (needs a display), but it must pass `stratos check`
+#   needsgui  runs without a display, but only on a build with GUI support (it creates
+#           widgets): must exit 0 there, and is skipped when `stratos --features` says
+#           "gui no"
 #   server  runs until stopped; skipped
 #   manual  needs setup the suite does not do (network, a compiled library); skipped
+# An example whose stratos.conf names a package under external/ is skipped, with the reason
+# printed, when that directory is empty (a checkout without the submodules).
 # A project directory that is not listed fails the run, so new examples cannot be
 # forgotten. Projects run from a temporary copy, so they cannot dirty the repository.
 #
@@ -38,7 +43,7 @@ while [[ $# -gt 0 ]]; do
         --stop-on-fail) STOP_ON_FAIL=true; shift ;;
         --test) ONLY="$2"; shift 2 ;;
         --timeout) TIMEOUT="$2"; shift 2 ;;
-        -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -82,6 +87,24 @@ ln -s "$ROOT/std" "$WORK/std"
 pass=0; known=0; skipped=0; bad=0
 problems=()
 
+# Does this build have GUI support? (A binary too old to answer is taken to have it.)
+HAS_GUI=true
+"$BIN" --features 2>/dev/null | grep -qx 'gui no' && HAS_GUI=false
+
+# The packages under external/ that the project's stratos.conf depends on and that are
+# not there: an empty directory is a submodule that was not checked out.
+missing_external() {
+    local conf="$EXAMPLES/$1/stratos.conf" url dir
+    [ -f "$conf" ] || return 0
+    grep -oE 'url[[:space:]]*=[[:space:]]*"[^"]*external/[^"]*"' "$conf" | sed -E 's/^[^"]*"//; s/"$//' |
+    while IFS= read -r url; do
+        dir="$(cd "$EXAMPLES/$1" 2>/dev/null && realpath -m "$url")"
+        if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
+            echo "external/${url##*external/}"
+        fi
+    done
+}
+
 report_problem() {
     bad=$((bad + 1)); problems+=("$1")
     echo "$1"
@@ -124,9 +147,23 @@ while IFS= read -r line; do
                 fi
             fi
             continue ;;
+        needsgui)
+            if [ "$HAS_GUI" = false ]; then
+                skipped=$((skipped + 1))
+                echo "SKIP      $name  (needs a build with GUI support; this one has none)"
+                continue
+            fi
+            status=pass ;;
         pass|fail) ;;
         *) report_problem "BADSTATUS $name  (unknown status '$status')"; continue ;;
     esac
+
+    absent="$(missing_external "$name" | paste -sd' ')"
+    if [ -n "$absent" ]; then
+        skipped=$((skipped + 1))
+        echo "SKIP      $name  ($absent is empty: the submodule is not checked out)"
+        continue
+    fi
 
     log="$WORK/$(tr '/ ' '__' <<<"$name").log"
     (cd "$WORK/examples/$name" && SDL_VIDEODRIVER=dummy timeout "$TIMEOUT" "$BIN" run . > "$log" 2>&1 < /dev/null)

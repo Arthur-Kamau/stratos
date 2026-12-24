@@ -21,7 +21,8 @@ public:
     bool hadError() const { return errorFlag; }
 
 private:
-    const std::vector<Token>& tokens;
+    std::vector<Token> tokens;                       // Without the doc comments
+    std::unordered_map<int, Token> docComments;      // Doc comment in front of tokens[index]
     int current = 0;
     std::unique_ptr<DocComment> pendingDocComment;  // Track pending doc comment
     bool errorFlag = false;

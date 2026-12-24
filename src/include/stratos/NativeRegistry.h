@@ -66,6 +66,10 @@ public:
 
     // Check if a function is native
     bool isNative(const std::string& moduleName, const std::string& functionName) const;
+    // Whether an implementation is registered under exactly this name
+    bool isRegistered(const std::string& moduleName, const std::string& functionName) const {
+        return functions_.find(getQualifiedName(moduleName, functionName)) != functions_.end();
+    }
 
     // Check if a module exists (has any registered functions)
     bool hasModule(const std::string& moduleName) const;
@@ -123,6 +127,7 @@ private:
     void initXML();
     void initTemplate();
     void initGui();
+    void initReactive(); // The gui natives that need no display
     void initAnimation();
 
 };

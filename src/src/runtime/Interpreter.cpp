@@ -292,8 +292,16 @@ void Interpreter::checkDebugBreak(const std::string& file, int line) {
 // --- Expression Visitors ---
 
 static std::any runtimeValueToAny(const RuntimeValue& v);
+static bool onlyReads(Expr* expr);
+static RuntimeValue* containerSlot(Interpreter::Environment& env, Expr* object);
 
 void Interpreter::visit(BinaryExpr& expr) {
+    evaluateBinary(expr);
+    // `a.b` where the checker saw that the Optional holds a value: the value inside
+    if (expr.narrowed) unwrapPresent(lastValue);
+}
+
+void Interpreter::evaluateBinary(BinaryExpr& expr) {
     if (expr.op.line > 0) currentLine = expr.op.line;
     // Assignment and compound assignment. `a op= b` computes `a op b` with the same
     // rules as the binary operator, then stores the result in a. `i++` / `i--` arrive
@@ -311,6 +319,20 @@ void Interpreter::visit(BinaryExpr& expr) {
         // For a[i], evaluate the container and the index once, so `a[next()] += 1`
         // calls next() once.
         if (auto* indexExpr = dynamic_cast<IndexExpr*>(expr.left.get())) {
+            // xs[i] = v and m[key] = v on a variable, with an index and a value that only
+            // read: stored where the array or map lives. The general path below copies the
+            // container out of the variable and back in, for the same result.
+            if (baseOp == TokenType::ERROR && onlyReads(indexExpr->index.get()) && onlyReads(expr.right.get())) {
+                if (RuntimeValue* slot = containerSlot(*currentEnv, indexExpr->object.get())) {
+                    indexExpr->index->accept(*this);
+                    RuntimeValue index = lastValue;
+                    expr.right->accept(*this);
+                    RuntimeValue value = lastValue;
+                    storeElement(*slot, index, value);
+                    lastValue = value;
+                    return;
+                }
+            }
             indexExpr->object->accept(*this);
             RuntimeValue container = lastValue;
             indexExpr->index->accept(*this);
@@ -358,12 +380,10 @@ void Interpreter::visit(BinaryExpr& expr) {
                 std::string valueName = rightVar->name.lexeme;
                 std::string fullName = enumName + "." + valueName;
 
-                // Try to look up the enum value
-                try {
-                    lastValue = currentEnv->get(fullName);
+                // An enum value is held under its full name; anything else is evaluated normally
+                if (RuntimeValue* enumValue = currentEnv->find(fullName)) {
+                    lastValue = *enumValue;
                     return;
-                } catch (...) {
-                    // Not an enum value, continue to evaluate normally
                 }
             }
         }
@@ -503,10 +523,9 @@ void Interpreter::visit(BinaryExpr& expr) {
             // A variable holding a function value shadows a declared function of that name
             RuntimeValue held;
             bool isVariable = false;
-            try {
-                held = currentEnv->get(name->name.lexeme);
+            if (RuntimeValue* found = currentEnv->find(name->name.lexeme)) {
+                held = *found;
                 isVariable = true;
-            } catch (const std::runtime_error&) {
             }
             lastValue = (isVariable && held.type == "function")
                 ? executeCallback(held, args)
@@ -553,10 +572,10 @@ void Interpreter::visit(BinaryExpr& expr) {
 
   //  std::cerr << "[DEBUG] Evaluating right side..." << std::endl;
     expr.right->accept(*this);
-    RuntimeValue right = lastValue;
-   // std::cerr << "[DEBUG] Right side evaluated, type=" << right.type << std::endl;
 
-    lastValue = applyBinaryOperator(expr.op.type, left, right);
+    // (the operands are handed over, not copied: applyBinaryOperator sets lastValue anew)
+    RuntimeValue right = std::move(lastValue);
+    applyBinaryOperator(expr.op.type, std::move(left), std::move(right));
 }
 
 // Stores `value` in an assignable expression: a variable, a field (a.b) or an element (a[i]).
@@ -1020,9 +1039,20 @@ void Interpreter::visit(UnaryExpr& expr) {
 void Interpreter::visit(LiteralExpr& expr) {
     switch (expr.type) {
         case TokenType::NUMBER:
+            // Read from the text once; afterwards the number is at hand
+            if (expr.numberKind == 1) {
+                lastValue = RuntimeValue(std::any(expr.intNumber), "int");
+                break;
+            }
+            if (expr.numberKind == 2) {
+                lastValue = RuntimeValue(std::any(expr.doubleNumber), "double");
+                break;
+            }
             try {
                 if (isFloatLiteral(expr.value)) {
-                    lastValue = RuntimeValue(std::any(parseFloatLiteral(expr.value)), "double");
+                    expr.doubleNumber = parseFloatLiteral(expr.value);
+                    expr.numberKind = 2;
+                    lastValue = RuntimeValue(std::any(expr.doubleNumber), "double");
                 } else if (expr.value.size() >= 10 && expr.value.size() <= 20 &&
                            std::all_of(expr.value.begin(), expr.value.end(),
                                        [](unsigned char c) { return std::isdigit(c) != 0; })) {
@@ -1030,7 +1060,9 @@ void Interpreter::visit(LiteralExpr& expr) {
                     // i64 range an unsigned one (stoull throws past 18446744073709551615)
                     lastValue = makeExactInteger(static_cast<Int128>(std::stoull(expr.value)));
                 } else {
-                    lastValue = RuntimeValue(std::any(parseIntLiteral(expr.value)), "int");
+                    expr.intNumber = parseIntLiteral(expr.value);
+                    expr.numberKind = 1;
+                    lastValue = RuntimeValue(std::any(expr.intNumber), "int");
                 }
             } catch (const std::out_of_range&) {
                 error("Number literal out of range: " + expr.value +
@@ -1071,6 +1103,8 @@ void Interpreter::visit(LiteralExpr& expr) {
 void Interpreter::visit(VariableExpr& expr) {
     if (RuntimeValue* held = currentEnv->find(expr.name.lexeme)) {
         lastValue = *held;
+        // Inside `if x != None { ... }` x is the value it holds, not the Optional around it
+        if (expr.narrowed) unwrapPresent(lastValue);
         return;
     }
     // A declared function used as a value: `apply(twice, 4)`, `val t = twice;`
@@ -1256,15 +1290,12 @@ void Interpreter::visit(CallExpr& expr) {
                 // Result.ok(...) / Result.err(...) / Optional.some(...) / Optional.none():
                 // `Result` and `Optional` are type names, not variables (handled further down)
                 const std::string& n = staticVar->name.lexeme;
-                if (n == "Result" || n == "Optional") {
-                    try {
-                        currentEnv->get(n);
-                    } catch (const std::runtime_error&) {
-                        isStaticType = true;
-                    }
-                }
+                if (n == "Result" || n == "Optional") isStaticType = currentEnv->find(n) == nullptr;
             }
             if (!isStaticType) {
+                auto* receiver = dynamic_cast<VariableExpr*>(binExpr->left.get());
+                auto* called = dynamic_cast<VariableExpr*>(binExpr->right.get());
+                if (receiver && called && callOnArrayInPlace(*receiver, called->name.lexeme, expr)) return;
                 binExpr->left->accept(*this);
                 leftValue = lastValue;
             }
@@ -2496,6 +2527,12 @@ void Interpreter::visit(CallExpr& expr) {
             return;
         }
 
+        // The program's own function comes before a std native that happens to have its name
+        if (currentExecutingModule.empty() && currentModuleName.empty() && programFunctions.count(functionName)) {
+            lastValue = callFunction(functionName, args);
+            return;
+        }
+
         // Check if this is a native function in any loaded module
         // (handles __gui_* calls from init.st native declarations)
         for (const auto& [modName, modFuncs] : moduleFunctions) {
@@ -2916,7 +2953,97 @@ bool Interpreter::valueIsType(const RuntimeValue& subject, const std::string& ty
     return false;
 }
 
+// True for an expression whose evaluation only reads: literals, variables, fields,
+// elements, arithmetic and comparisons, and strings interpolating such. It calls nothing
+// and assigns nothing, so it cannot change a variable while it is evaluated.
+static bool onlyReads(Expr* expr) {
+    if (!expr) return false;
+    if (dynamic_cast<LiteralExpr*>(expr) || dynamic_cast<VariableExpr*>(expr)) return true;
+    if (auto* group = dynamic_cast<GroupingExpr*>(expr)) return onlyReads(group->expression.get());
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) return onlyReads(index->object.get()) && onlyReads(index->index.get());
+    if (auto* text = dynamic_cast<InterpolatedStringExpr*>(expr)) {
+        for (const auto& part : text->parts) {
+            if (part.isExpression && !onlyReads(part.expression.get())) return false;
+        }
+        return true;
+    }
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        switch (binary->op.type) {
+            case TokenType::PLUS: case TokenType::MINUS: case TokenType::STAR: case TokenType::SLASH:
+            case TokenType::PERCENT: case TokenType::EQUAL_EQUAL: case TokenType::BANG_EQUAL:
+            case TokenType::LESS: case TokenType::LESS_EQUAL: case TokenType::GREATER: case TokenType::GREATER_EQUAL:
+            case TokenType::AND: case TokenType::OR:
+                return onlyReads(binary->left.get()) && onlyReads(binary->right.get());
+            case TokenType::DOT:
+                return dynamic_cast<VariableExpr*>(binary->right.get()) && onlyReads(binary->left.get());
+            default:
+                return false;
+        }
+    }
+    return false;
+}
+
+// The array or map a plain variable holds, where it is stored; nullptr for anything else
+static RuntimeValue* containerSlot(Interpreter::Environment& env, Expr* object) {
+    auto* variable = dynamic_cast<VariableExpr*>(object);
+    if (!variable || variable->narrowed) return nullptr;
+    RuntimeValue* slot = env.find(variable->name.lexeme);
+    if (!slot || !std::holds_alternative<std::any>(slot->value)) return nullptr;
+    if (!slot->type.starts_with("array") && !slot->type.starts_with("map")) return nullptr;
+    return slot;
+}
+
+// xs.length(), xs.isEmpty() and xs.push(value) on an array held by a variable, done where
+// the array is stored. The general path copies the array out of the variable and, for
+// push, back into it: the same result, at the cost of the whole array every time.
+// Returns false, having done nothing, for anything it does not handle.
+bool Interpreter::callOnArrayInPlace(VariableExpr& receiver, const std::string& method, CallExpr& expr) {
+    bool measures = (method == "length" || method == "isEmpty") && expr.arguments.empty();
+    bool appends = (method == "push" || method == "add") && expr.arguments.size() == 1 &&
+                   onlyReads(expr.arguments[0].get());
+    bool named = false; // a named argument is left to the general path, which reports it
+    for (const auto& name : expr.argNames) named = named || !name.empty();
+    if (named || (!measures && !appends)) return false;
+    RuntimeValue* slot = containerSlot(*currentEnv, &receiver);
+    if (!slot || !slot->type.starts_with("array")) return false;
+    auto* held = std::get_if<std::any>(&slot->value);
+    if (measures) {
+        int size = arraySize(*slot);
+        if (size < 0) return false;
+        lastValue = method == "length" ? RuntimeValue(size) : RuntimeValue(size == 0);
+        return true;
+    }
+    expr.arguments[0]->accept(*this);
+    const RuntimeValue& value = lastValue;
+    // Only when the value is of the array's own element type: anything else (a conversion,
+    // an error, an array that changes its element type) is the general path's business
+    if (auto* ints = std::any_cast<std::vector<int>>(held)) {
+        if (value.type != "int" || !std::holds_alternative<int>(value.value)) return false;
+        ints->push_back(std::get<int>(value.value));
+    } else if (auto* strings = std::any_cast<std::vector<std::string>>(held)) {
+        if (value.type != "string" || !std::holds_alternative<std::string>(value.value)) return false;
+        strings->push_back(std::get<std::string>(value.value));
+    } else if (auto* doubles = std::any_cast<std::vector<double>>(held)) {
+        if (value.type != "double" || !std::holds_alternative<double>(value.value)) return false;
+        doubles->push_back(std::get<double>(value.value));
+    } else {
+        return false;
+    }
+    lastValue = RuntimeValue(std::any(), "void");
+    return true;
+}
+
 void Interpreter::visit(IndexExpr& expr) {
+    // xs[i] and m[key] on a variable, with an index that only reads: the element is read
+    // from where the array or map is stored, without copying the whole of it first
+    if (onlyReads(expr.index.get())) {
+        if (RuntimeValue* slot = containerSlot(*currentEnv, expr.object.get())) {
+            expr.index->accept(*this);
+            RuntimeValue indexValue = lastValue;
+            indexInto(*slot, indexValue);
+            return;
+        }
+    }
     // Evaluate the object being indexed
     expr.object->accept(*this);
     RuntimeValue arrayValue = lastValue;
@@ -2929,7 +3056,7 @@ void Interpreter::visit(IndexExpr& expr) {
 }
 
 // Reads container[index] into lastValue.
-void Interpreter::indexInto(RuntimeValue arrayValue, RuntimeValue indexValue) {
+void Interpreter::indexInto(RuntimeValue& arrayValue, const RuntimeValue& indexValue) {
     // s[i] on a string is its i-th character (code point). ASCII characters are chars;
     // a character outside ASCII does not fit a char and comes back as a one-character string.
     if (arrayValue.type == "string" && std::holds_alternative<std::string>(arrayValue.value)) {
@@ -3816,12 +3943,13 @@ RuntimeValue Interpreter::callMethod(const std::shared_ptr<ClassInstance>& insta
             }
         }
         try {
+            bool returned = false;
             if (method->body) {
                 for (const auto& stmt : *method->body) {
-                    if (stmt) stmt->accept(*this);
+                    if (stmt && runReturning(stmt.get(), result)) { returned = true; break; }
                 }
             }
-            result = RuntimeValue(std::any(), "void");
+            if (!returned) result = RuntimeValue(std::any(), "void");
         } catch (ReturnException& ret) {
             result = ret.value;
         }
@@ -3936,11 +4064,7 @@ bool Interpreter::matchPattern(Expr* pattern, const RuntimeValue& subject, bool 
     if (auto* name = dynamic_cast<VariableExpr*>(pattern)) {
         if (!allowBareName) return false;
         if (name->name.lexeme != "_") {
-            try {
-                currentEnv->get(name->name.lexeme);
-                return false; // an existing variable: compare by value as usual
-            } catch (const std::runtime_error&) {
-            }
+            if (currentEnv->find(name->name.lexeme)) return false; // an existing variable: compare by value as usual
             bindings.emplace_back(name->name.lexeme, subject);
         }
         matched = true;
@@ -4284,6 +4408,7 @@ void Interpreter::visit(FunctionDecl& stmt) {
         func.file = &stmt.name.file;
 
         functions[stmt.name.lexeme] = func;
+        programFunctions.insert(stmt.name.lexeme);
     }
 }
 
@@ -4517,18 +4642,55 @@ void Interpreter::visit(UseStmt& stmt) {
     // This is okay for native modules (math, log, etc.)
 }
 
+// Puts the scope back when a block is left, however it is left (catching and rethrowing
+// to do so would start the unwinding again at every block a `return` passes through)
+namespace {
+struct ScopeRestore {
+    std::shared_ptr<Interpreter::Environment>& current;
+    std::shared_ptr<Interpreter::Environment> saved;
+    ~ScopeRestore() { current = std::move(saved); }
+};
+}
+
 void Interpreter::visit(BlockStmt& stmt) {
-    auto savedEnv = currentEnv;
+    ScopeRestore restore{currentEnv, currentEnv};
     enterScope();
-    try {
-        for (const auto& s : stmt.statements) {
-            if (s) s->accept(*this);
-        }
-    } catch (...) {
-        currentEnv = savedEnv;
-        throw;
+    for (const auto& s : stmt.statements) {
+        if (s) s->accept(*this);
     }
-    currentEnv = savedEnv;
+}
+
+// Runs one statement of a function body. A `return` that is reached through blocks and
+// if/else only, which is how most functions return, gives its value back here (true)
+// instead of being thrown through every frame in between. Any other statement runs as
+// usual, and a `return` inside it (in a loop, a `when`, a `try`) is thrown as before.
+bool Interpreter::runReturning(Stmt* stmt, RuntimeValue& result) {
+    if (auto* returns = dynamic_cast<ReturnStmt*>(stmt)) {
+        if (returns->keyword.line > 0) currentLine = returns->keyword.line;
+        checkDebugBreak(returns->keyword.file, returns->keyword.line);
+        if (returns->value) {
+            returns->value->accept(*this);
+            result = lastValue;
+        } else {
+            result = RuntimeValue(std::any(), "void");
+        }
+        return true;
+    }
+    if (auto* branch = dynamic_cast<IfStmt*>(stmt)) {
+        branch->condition->accept(*this);
+        Stmt* chosen = isTruthy(lastValue) ? branch->thenBranch.get() : branch->elseBranch.get();
+        return chosen && runReturning(chosen, result);
+    }
+    if (auto* block = dynamic_cast<BlockStmt*>(stmt)) {
+        ScopeRestore restore{currentEnv, currentEnv};
+        enterScope();
+        for (const auto& inner : block->statements) {
+            if (inner && runReturning(inner.get(), result)) return true;
+        }
+        return false;
+    }
+    stmt->accept(*this);
+    return false;
 }
 
 void Interpreter::visit(ExpressionStmt& stmt) {
@@ -4600,21 +4762,16 @@ void Interpreter::visit(ForStmt& stmt) {
     auto savedEnv = currentEnv;
     auto runBody = [&](const RuntimeValue& element) -> bool {
         yieldInterpreter();
+        ScopeRestore restore{currentEnv, savedEnv};
         enterScope();
         currentEnv->define(stmt.variable.lexeme, element);
         try {
             stmt.body->accept(*this);
         } catch (BreakException&) {
-            currentEnv = savedEnv;
             return false;
         } catch (ContinueException&) {
-            currentEnv = savedEnv;
             return true;
-        } catch (...) {
-            currentEnv = savedEnv;
-            throw;
         }
-        currentEnv = savedEnv;
         return true;
     };
 
@@ -5427,10 +5584,11 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
     auto frameEnv = currentEnv;
     try {
         if (func.body && func.body->get()) {
+            bool returned = false;
             for (const auto& stmt : *func.body->get()) {
-                if (stmt) stmt->accept(*this);
+                if (stmt && runReturning(stmt.get(), result)) { returned = true; break; }
             }
-            result = RuntimeValue(std::any(), "void");
+            if (!returned) result = RuntimeValue(std::any(), "void");
         } else {
             // Native function fallback
             // Try to find the function in NativeRegistry across all loaded modules
@@ -5535,12 +5693,11 @@ RuntimeValue Interpreter::callModuleFunction(const std::string& moduleName,
     auto frameEnv = currentEnv;
     try {
         if (funcDecl->body && !funcDecl->body->empty()) {
+            bool returned = false;
             for (const auto& stmt : *funcDecl->body) {
-                if (stmt) {
-                    stmt->accept(*this);
-                }
+                if (stmt && runReturning(stmt.get(), result)) { returned = true; break; }
             }
-            result = RuntimeValue(std::any(), "void");
+            if (!returned) result = RuntimeValue(std::any(), "void");
         } else {
             // Function has no body - it's a stub/declaration that should be native
             exitScope();
@@ -5572,6 +5729,20 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
                                            const std::vector<RuntimeValue>& args) {
     if (classes.find(className) == classes.end()) {
         error("Undefined class: " + className);
+    }
+
+    // A std type that is declared without a constructor is made by its module's factory:
+    // AtomicInt(5) is concurrent.newAtomicInt(5), Semaphore(2) is concurrent.newSemaphore(2).
+    // Without this the value would be an empty object that none of its methods recognise.
+    {
+        const std::string module = classes[className].moduleName;
+        if (!module.empty() && !findMethod(className, "constructor")) {
+            const std::string factory = "new" + className;
+            if (callStdModule(module, factory, args)) return lastValue;
+            if (NativeRegistry::getInstance().isRegistered(module, factory)) {
+                return evaluateNativeCall(module, factory, args);
+            }
+        }
     }
 
     std::vector<std::pair<std::string, RuntimeValue>> named;
@@ -5781,7 +5952,8 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     auto frameEnv = currentEnv;
     try {
         if (closure->body) {
-            closure->body->accept(*this);
+            RuntimeValue returned;
+            if (runReturning(&*closure->body, returned)) result = returned;
         }
     } catch (ReturnException& ret) {
         result = ret.value;

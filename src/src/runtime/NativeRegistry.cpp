@@ -124,8 +124,10 @@ void NativeRegistry::registerFunction(const std::string& moduleName, const std::
 
 bool NativeRegistry::isNative(const std::string& moduleName, const std::string& functionName) const {
 #ifdef STRATOS_NO_GUI
-    // Built without SDL2: every gui native exists, and fails when it is called
-    if (moduleName == "gui") return true;
+    // Built without SDL2: every gui native (they are all named __gui_...) exists, and the
+    // ones that need a window fail when they are called. Functions written in Stratos,
+    // such as createEffect, are not natives.
+    if (moduleName == "gui" && functionName.starts_with("__gui_")) return true;
 #endif
     std::string qualifiedName = getQualifiedName(moduleName, functionName);
     return functions_.find(qualifiedName) != functions_.end();
@@ -148,10 +150,12 @@ NativeFunction NativeRegistry::getFunction(const std::string& moduleName, const 
         return it->second;
     }
 #ifdef STRATOS_NO_GUI
-    if (moduleName == "gui") {
-        return [](const std::vector<std::any>&) -> std::any {
+    if (moduleName == "gui" && functionName.starts_with("__gui_")) {
+        // Signals, effects, stores and contexts are registered in every build; what is
+        // left needs a window
+        return [functionName](const std::vector<std::any>&) -> std::any {
             throw std::runtime_error(
-                "GUI is not available: this stratos was built without GUI support "
+                "GUI is not available (gui." + functionName + "): this stratos was built without GUI support "
                 "(the SDL2, SDL2_ttf and SDL2_image development files were not found when it was built)");
         };
     }

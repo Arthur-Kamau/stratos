@@ -39,33 +39,48 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
-      - name: Set up build tools
+      # src/build.sh builds with the GUI when the SDL2 development files are found
+      - name: Install build dependencies
         run: |
           if [ "${{ matrix.platform }}" = "linux" ]; then
             sudo apt-get update
-            sudo apt-get install -y build-essential g++ cmake
+            sudo apt-get install -y build-essential g++ pkg-config libssl-dev libpq-dev \
+              default-libmysqlclient-dev libhiredis-dev \
+              libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
           elif [ "${{ matrix.platform }}" = "macos" ]; then
-            # macOS already has clang/g++
-            echo "Build tools already available"
+            brew install pkg-config openssl libpq mysql-client hiredis sdl2 sdl2_ttf sdl2_image
           fi
 
       - name: Build Stratos
-        run: |
-          cd interpreter/C++
-          bash build.sh
+        run: cd src && bash build.sh
 
       - name: Verify build
         run: |
-          ls -lh interpreter/C++/build/stratos
-          ./interpreter/C++/build/stratos --version || echo "Version: $(git describe --tags)"
+          ls -lh src/build/stratos
+          ./src/build/stratos --version
+          ./src/build/stratos --features
+          STRATOS_STD="$PWD/std" ./src/build/stratos run examples/hello-world
 
+      # Two assets per platform:
+      #   stratos-<platform>-<arch>          the binary alone (what scripts/install.sh downloads;
+      #                                      it takes std from the tag's source archive)
+      #   stratos-<platform>-<arch>.tar.gz   an install prefix: bin/stratos and lib/stratos/std,
+      #                                      the layout scripts/install.sh creates and the
+      #                                      binary looks for std in
       - name: Prepare artifact
         run: |
-          cp interpreter/C++/build/${{ matrix.artifact_name }} ${{ matrix.asset_name }}
+          cp src/build/${{ matrix.artifact_name }} ${{ matrix.asset_name }}
           chmod +x ${{ matrix.asset_name }}
-          tar -czf ${{ matrix.asset_name }}.tar.gz ${{ matrix.asset_name }}
+          prefix="package/${{ matrix.asset_name }}"
+          mkdir -p "$prefix/bin" "$prefix/lib/stratos"
+          cp src/build/${{ matrix.artifact_name }} "$prefix/bin/stratos"
+          chmod +x "$prefix/bin/stratos"
+          cp -R std "$prefix/lib/stratos/std"
+          tar -czf ${{ matrix.asset_name }}.tar.gz -C package ${{ matrix.asset_name }}
+          # The packaged binary finds its own std, with nothing else to help it
+          (cd "$prefix" && env -u STRATOS_STD ./bin/stratos run "$GITHUB_WORKSPACE/examples/hello-world/src/main.st")
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v1
@@ -86,7 +101,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

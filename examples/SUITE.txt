@@ -2,6 +2,8 @@
 #   pass    must exit 0
 #   fail    known failure; the note says why. Change to `pass` when it is fixed.
 #   gui     opens a window (not run: needs a display; it must still pass `stratos check`)
+#   needsgui  runs without a display but creates widgets: must exit 0 on a build with GUI
+#           support, skipped on one without (`stratos --features` says "gui no")
 #   server  runs until stopped (skipped)
 #   manual  needs setup the suite does not do (skipped)
 # Names are paths under examples/. A name may contain spaces; the status is the last
@@ -87,7 +89,7 @@ string-utils-no-gc              pass
 struct-type                     pass
 stui-counter                    gui
 stui-dashboard                  gui
-stui-demo                       pass
+stui-demo                       needsgui
 stui-hello                      gui
 stui-todo                       gui
 terminal-demo                   pass

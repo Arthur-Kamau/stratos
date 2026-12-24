@@ -8,14 +8,21 @@ path (`stratos compile`) is treated separately in Phase 11.
 Sections 1 to 17 are the plan as written on 2026-12-14 and are kept as the record of what was
 intended and why. This section says what is true now; the dated entries in 4.7 have the detail.
 
-State of the working tree: `scripts/test-lang.sh --fmt` passes 395 of 395 conformance cases
+State of the working tree: `scripts/test-lang.sh --fmt` passes 424 of 424 conformance cases
 with no formatter round-trip failures and `tests/lang/KNOWN_FAILING` is empty;
 `scripts/test-all.sh` passes 72 examples, 0 known failing, 30 skipped (GUI, servers, manual
 setup; the 25 GUI ones must still pass `stratos check`). `scripts/std-natives.py` reports no
-standard-library declaration without an implementation.
+standard-library declaration without an implementation and no native without a declaration.
+`scripts/test-cli.sh` covers the command line (option order, `--features`, `stratos doc`,
+project checks, std lookup). `scripts/check-doc-snippets.py` finds every documentation block
+parsing; its known-bad list is empty.
 
 Build: `src/build.sh` and CMake build without the GUI when the SDL2 development files are
-missing (`STRATOS_NO_GUI`), so 4.1's build option exists as an automatic fallback.
+missing (`STRATOS_NO_GUI`), so 4.1's build option exists as an automatic fallback. In such a
+build signals, effects, computed values, stores and contexts still work (they need no
+display); only what draws fails, with an error naming the function. `stratos --features`
+says which kind of build it is, and the examples suite skips what the build or the checkout
+cannot run (no GUI, an empty `external/` package) with the reason printed.
 
 ### Done
 
@@ -27,17 +34,20 @@ missing (`STRATOS_NO_GUI`), so 4.1's build option exists as an automatic fallbac
 | 3 Optional, Result, errors | `Optional<T>`, `T?`, `Some`/`None`/`Ok`/`Err`, `?.`, `?:`, `expect e else { }` and `expect e else (name) { }`, several `catch` clauses by type, built-in `Error`, `finally` on every exit, runtime errors catchable. An uncaught error prints the Stratos call stack. The `else` block of `expect` must leave (compile error otherwise). | The failure is named with `else (e)`, as recommended; there is no `it`. |
 | 4 Functions | Typed arrow-lambda parameters, function types, `Function<...>`, named arguments, varargs and spread, closures returning closures. | |
 | 5 Classes, enums | `super(...)` and `super.m()`, implicit call of a parent constructor that needs no arguments, `private`, `override` (checked), interface conformance including parameter and return types, enum payloads, generic enums, printing of every value. Something that is not a member in a class body is a parse error (it used to be skipped silently, which also dropped `async` and `pub override` from methods). | See Left for the missing-`super` error. |
-| 6 Modules | Dotted `use`, alias (also inside string interpolation), selective import (an unknown name is an error), dotted packages, every std module loads. `private fn` at top level is private to its package. | |
+| 6 Modules | Dotted `use`, alias (also inside string interpolation), selective import (an unknown name is an error), dotted packages, every std module loads. `private fn` at top level is private to its package, for `run` as for `check`. Every native of a std module is declared in the module's source. | |
 | 7 Collections, strings | Map indexing and methods, the documented array methods, string indexing, Unicode-aware lengths and indices. | |
 | 8 Concurrency, `defer` | `defer` on every exit, `select` readiness (channels, tickers, timers), `go`, async/await, `async.race`/`timeout` that do not wait for the losers. Goroutines still running when `main` returns are allowed to finish. | |
-| 9 Static semantics | `val` reassignment, initialiser/assignment/return type mismatch, missing return, callee is callable, argument count, names and types for the program's own functions, operand types, `await` outside `async`, typed array and map literals, Optional discipline (below), interface conformance, `when` coverage. | Errors from the start rather than warning-first; every check only fires on types that are known for certain. |
-| 10 Std and CLI | No declared-but-missing function (checked at compile time from `std/NATIVE_IN_INTERPRETER`, and by `scripts/std-natives.py`). The `bad_any_cast` aborts the plan names (`math.abs(-3)`, `math.max(1, 2)`, `m.has`) are gone. `stratos run file.st`, `os.args()` after `--`. `stratos test [path]` runs every `*_test.st` file. `stratos build`/`compile` make an executable by bundling the interpreter with the program and std. | `stratos test` runs `*_test.st` files (a file fails on a non-zero exit or a `[FAIL]` line from `std/testing`); it no longer looks for `cases/`. |
+| 9 Static semantics | `val` reassignment, initialiser/assignment/return type mismatch, missing return, callee is callable, argument count, names and types for the program's own functions, operand types, `await` outside `async`, typed array and map literals, Optional discipline (below), interface conformance, `when` coverage (a `when` used as a value over ints, strings or other types that cannot be listed in full needs an `else`). Argument count, names and types are also checked for constructors, for methods when the receiver's class is known (inherited ones included) and for module functions written in Stratos. `Some(...)`, `Ok(...)` and `Err(...)` returned from a function or given to a variable declared `T?`, `Optional<T>` or `Result<T, E>` must be the right wrapper and hold a payload of the declared primitive type. | Errors from the start rather than warning-first; every check only fires on types that are known for certain. |
+| 10 Std and CLI | `///` lines and `/** */` are doc comments wherever a comment may stand; `stratos doc` reads them with `@param` and `@returns`. Options work before or after the path. `AtomicInt(0)`, `Semaphore(2)` and the other native std types are constructed like `WaitGroup()`. No declared-but-missing function (checked at compile time from `std/NATIVE_IN_INTERPRETER`, and by `scripts/std-natives.py`). The `bad_any_cast` aborts the plan names (`math.abs(-3)`, `math.max(1, 2)`, `m.has`) are gone. `stratos run file.st`, `os.args()` after `--`. `stratos test [path]` runs every `*_test.st` file. `stratos build`/`compile` make an executable by bundling the interpreter with the program and std. | `stratos test` runs `*_test.st` files (a file fails on a non-zero exit or a `[FAIL]` line from `std/testing`); it no longer looks for `cases/`. |
 
 Optional discipline, as implemented: reading a member of `T` with `.` on a value of type
 `T?` is a compile error unless the value was checked first. The checker follows
 `if x != None`, `if x.isSome()`, `if x == None { return; }`, `&&`, `||`, `!`, `while x != None`
 and if-expressions, for variables and field paths (`this.next`), and forgets what it knew when
-the path is assigned. At run time a member read on `Some(object)` goes to the object.
+the path is assigned. A loop body is analysed twice: what it assigns anywhere is not known to
+hold a value at its start, even if it was before the loop. At run time a variable or path that
+the checker has narrowed stands for the value inside it, for every type (`x + 1` on an `int?`,
+`s.length()` on a `string?`); `x.unwrap()`, `x.isSome()` and the like still see the Optional.
 `None` assigned, initialised or returned where the declared type is a primitive, class, struct
 or enum is a compile error. `?.` on a value that can never be None is a warning (the only
 warning the checker has).
@@ -62,39 +72,46 @@ private by default with `pub` (D9, per class), `..` exclusive and `..=` inclusiv
    patterns (`CallExpr` for `Some(v)`, a `UnaryExpr` with a word operator for `in`/`is`).
    Everything 2.3 asks of behaviour is implemented and tested; replacing the representation
    changes nothing a user can see and touches the parser, checker and interpreter at once.
-2. **Types for `Some`/`Ok`/`Err` and generic inference (3.2).** `Some(v)` is `any` to the
-   checker. The checker has no type inference for generics; adding it is the larger half of
-   Phase 9 and should be designed, not grown check by check.
+2. **Generic inference (3.2).** `Some`/`Ok`/`Err` are checked against a declared return or
+   variable type, for the wrapper and for payloads of a primitive type that is certain.
+   Elsewhere `Some(v)` is still `any` to the checker: there is no inference for generics,
+   and adding it is the larger half of Phase 9 and should be designed, not grown check by
+   check.
 3. **Missing `super(...)` as an error when the parent constructor needs arguments (5.1).**
    Not enforced: `CLAUDE.md` and several examples assign the parent's fields by hand in such
    classes (`class Dog : Animal`), and section 5.1 says that stays legal. The parent
    constructor then simply does not run. Needs the owner's call.
-4. **Argument checks for method calls and module functions (9.4).** Count, names and types are
-   checked for calls of the program's own top-level functions only. Methods need the
-   receiver's static type, which is known only in simple cases.
-5. **Limits of the Optional checks (9.6).** Narrowing does not look at loop back edges (a
-   variable narrowed before a loop and set to None at the end of its body is still treated as
-   present at the top of the next pass), and members named `value` or `hasValue` are always
-   those of the Optional itself.
-6. **Editor grammars and the grammar file (definition of done 8 and 9).** The VS Code grammar
-   has the new tokens and keywords. The IntelliJ ANTLR grammar, the Monaco definition in
-   `stratos-tutorial/` and `docs/design/grammar.ebnf` do not have what was added on 2026-12-24
-   (`override`, `else (e)`, `when` arms without `;`): the last two live in directories other
-   work was changing at the time, and the IntelliJ plugin could not be built to check a change.
-7. **Doc-snippet list.** `scripts/check-doc-snippets.py --update` writes
-   `scripts/doc-snippets-known-bad.txt`; on 2026-12-24, 37 of 439 blocks did not parse, most of
-   them signature listings (`math.sqrt(x: float) float`) fenced as code. They should be fenced
-   differently or fixed, then the list shrinks to nothing.
-8. **CI.** `ci.yml` has never run. `release.yml` still builds in `interpreter/C++`, which does
-   not exist.
-9. **Phase 11, the IR backend.** Unchanged and still a separate project. `stratos build` and
+4. **Limits of the argument checks (9.4).** A method call is checked when the receiver is a
+   variable whose class is known; a call on `this`, on a call result or on a field is not.
+   Std functions and methods that are implemented natively are not checked against their
+   declarations, because some natives take more than the declaration says (`io.printf`); the
+   natives registered with a signature have their own check.
+5. **Limits of the Optional checks (9.6).** Members named `value` or `hasValue` are always
+   those of the Optional itself. Narrowing follows variables and field paths, not elements
+   (`xs[0] != None`) or call results.
+6. **Editor grammars (definition of done 8 and 9).** `docs/design/grammar.ebnf` and the
+   IntelliJ ANTLR grammar were rewritten from the parser on 2026-12-24. The ANTLR grammar
+   has not been run through ANTLR (the plugin cannot be built here), and
+   `StratosSyntaxHighlighter.java` does not list the new keyword tokens yet. The Monaco
+   definition lives in `stratos-tutorial/`.
+7. **CI.** `ci.yml` failed on its first run (examples needing submodules or a GUI, and a
+   project whose files loaded in file-system order); the causes are fixed and the steps pass
+   in a clean clone built without the GUI, but the workflow has not run on GitHub since.
+   `release.yml` builds with `src/build.sh` and packages `bin/stratos` with
+   `lib/stratos/std`; it has never run.
+8. **Phase 11, the IR backend.** Unchanged and still a separate project. `stratos build` and
    `stratos compile` no longer depend on it (they bundle the interpreter); it is reached only
    through the WebAssembly/web targets, where unsupported constructs are emitted as
    `; unsupported: ...` comments in the IR rather than reported as errors.
-10. **`///` doc comments.** Only `/** */` is read by `stratos doc`; `///` is an ordinary comment.
-    A doc token is accepted only before a declaration, so lexing `///` as one would make it an
-    error everywhere else a `///` line is written today. Needs a decision on where doc comments
-    may appear.
+9. **One name space for functions.** A function of the program now wins over a std function
+   of the same name, and a std module calls its own functions whatever the program declares;
+   but all loaded modules still share one table of names in the checker, so two modules that
+   declare the same function name are told apart only by the module prefix.
+10. **Speed.** Returns that pass only through blocks and `if`/`else` no longer unwind the C++
+    stack, number literals are read once, and arrays and maps held by a variable are indexed,
+    measured, appended to and assigned into in place. Still slow: every value carries its
+    type as a string, every block makes a scope with a hash map, a `return` inside a loop or
+    `when` is still a C++ exception, and arrays of objects are copied by `push`.
 11. **`http.Client` is `http://` only** (no TLS), `net` is IPv4 only, zip archives have no
     zip64 or encryption. Enum values lose their names when stored in a map.
 
@@ -364,6 +381,21 @@ Open design points raised by the landed work, for the language owner:
 - Doc comments: only `/** */` is lexed as one; `CLAUDE.md` documents `///`.
 - Goroutines run on real threads over shared interpreter state (a data race when a goroutine
   spawns another while `main` waits in `receive()`).
+
+**2026-12-24, later (round 4).** 424 conformance cases. The first CI run failed in the
+examples step; causes and fixes: two examples need packages that are submodules and are not
+checked out there (the suite now skips them and says so); signals and stores were compiled
+out with the GUI although they need no display (now always built; `stratos --features`
+reports the build, `needsgui` marks the one example that still needs it); a project's files
+were loaded in the order the file system listed them, so `test-prelude-functions` ran the
+`main` of whichever file came last (now name order, entry point last). Also: argument checks
+for constructors, methods and module functions; `///` doc comments; payload types of
+`Some`/`Ok`/`Err`; narrowing across loops and at run time for every type; a `when` value over
+an open type needs `else`; native std types constructed by name; options before or after the
+path; `run` applies the private-function check; `build`/`compile` find std like `run`; every
+native declared. Timings before and after on this machine (best of 3, ms): fib(27) 3602 to
+1538; loops 5765 to 4248; array push/index/iterate 38802 to 1202; strings 870 to 825; map
+writes and reads 64151 to 210; method calls 3540 to 1473.
 
 ## 5. Phase 1: operators and literals (small, independent)
 

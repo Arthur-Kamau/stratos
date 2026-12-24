@@ -334,3 +334,22 @@ fn sprintf(format: string, args: Array<string>) string {
 
     return result;
 }
+
+// More functions implemented natively
+fn join(parts: Array<string>, separator: string) string;
+fn count(s: string, substr: string) int;                 // occurrences of substr
+fn lastIndexOf(s: string, substr: string) int;
+fn get(s: string, index: int) string;                    // the character at index, as charAt
+fn compare(a: string, b: string) int;                    // negative, 0 or positive
+fn equals(a: string, b: string) bool;
+fn equalsIgnoreCase(a: string, b: string) bool;
+fn isBlank(s: string) bool;                              // empty or only whitespace
+fn reverse(s: string) string;
+fn toTitle(s: string) string;
+fn toString(s: string) string;
+fn padLeft(s: string, length: int, pad: string) string;
+fn padRight(s: string, length: int, pad: string) string;
+fn trimLeft(s: string) string;
+fn trimRight(s: string) string;
+fn trimPrefix(s: string, prefix: string) string;
+fn trimSuffix(s: string, suffix: string) string;

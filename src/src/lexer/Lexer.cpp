@@ -185,8 +185,33 @@ void Lexer::scanToken() {
              break;
         case '/':
             if (match('/')) {
-                // Single-line comment
-                while (peek() != '\n' && !isAtEnd()) advance();
+                // `///` (exactly three slashes) is a line of a doc comment: consecutive
+                // such lines make one DOC_COMMENT token. Anything else is a comment.
+                bool isDocLine = peek() == '/' && peekNext() != '/';
+                if (isDocLine) advance();
+                int startColumn = column;
+                std::string text;
+                while (peek() != '\n' && !isAtEnd()) text += advance();
+                if (isDocLine) {
+                    if (!text.empty() && text.back() == '\r') text.pop_back();
+                    if (!text.empty() && text.front() == ' ') text.erase(0, 1);
+                    bool continues = !tokens.empty() && tokens.back().type == TokenType::DOC_COMMENT &&
+                                     lineDocEndLine == line - 1;
+                    if (continues) {
+                        tokens.back().docText += "\n" + text;
+                        tokens.back().lexeme += "\n///" + text;
+                    } else {
+                        Token docToken;
+                        docToken.type = TokenType::DOC_COMMENT;
+                        docToken.lexeme = "///" + text;
+                        docToken.docText = text;
+                        docToken.line = line;
+                        docToken.column = startColumn;
+                        docToken.file = source_file;
+                        tokens.push_back(docToken);
+                    }
+                    lineDocEndLine = line;
+                }
             } else if (match('*')) {
                 // Block comment or doc comment
                 blockComment();

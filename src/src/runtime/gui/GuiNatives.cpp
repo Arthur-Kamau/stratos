@@ -1,18 +1,258 @@
-// Compiled out when Stratos is built without SDL2 (STRATOS_NO_GUI, see src/build.sh).
-#ifndef STRATOS_NO_GUI
+// The natives of std/gui. Signals, effects, computed values, stores and contexts need no
+// display and are always built; everything that draws is compiled out when Stratos is
+// built without SDL2 (STRATOS_NO_GUI, see src/build.sh).
 
 #include "stratos/NativeRegistry.h"
 #include "stratos/Interpreter.h"
-#include "stratos/gui/App.h"
-#include "stratos/gui/Widget.h"
-#include "stratos/gui/Renderer.h"
 #include "stratos/gui/Signals.h"
-#include "stratos/gui/Router.h"
 #include "stratos/gui/Store.h"
 #include <iostream>
 #include <unordered_map>
 #include <memory>
 #include <functional>
+
+namespace stratos {
+
+// Interpreter bridge for callback dispatch
+static Interpreter* guiInterpreter_ = nullptr;
+
+// Free function to set interpreter reference from outside
+void setGuiInterpreter(void* interp) {
+    guiInterpreter_ = static_cast<Interpreter*>(interp);
+}
+
+// Signals, effects, computed values, batch, stores and contexts: no display involved
+void NativeRegistry::initReactive() {
+    // ========================================
+    // Signal system (Phase 5 — advanced reactivity)
+    // ========================================
+
+    registerFunction("gui", "__gui_signal_create",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto& reg = gui::SignalRegistry::instance();
+            return reg.createSignal(args[0]);
+        });
+
+    registerFunction("gui", "__gui_signal_get",
+        [](const std::vector<std::any>& args) -> std::any {
+            int id = std::any_cast<int>(args[0]);
+            auto& reg = gui::SignalRegistry::instance();
+            return reg.getSignal(id);
+        });
+
+    registerFunction("gui", "__gui_signal_set",
+        [](const std::vector<std::any>& args) -> std::any {
+            int id = std::any_cast<int>(args[0]);
+            auto& reg = gui::SignalRegistry::instance();
+            reg.setSignal(id, args[1]);
+            return true;
+        });
+
+    registerFunction("gui", "__gui_signal_peek",
+        [](const std::vector<std::any>& args) -> std::any {
+            int id = std::any_cast<int>(args[0]);
+            auto& reg = gui::SignalRegistry::instance();
+            return reg.peekSignal(id);
+        });
+
+    registerFunction("gui", "__gui_effect_create",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto closure = args[0];
+            if (!guiInterpreter_) return -1;
+            auto interpPtr = guiInterpreter_;
+            auto& reg = gui::SignalRegistry::instance();
+            int id = reg.createEffect([closure, interpPtr]() {
+                RuntimeValue rv(closure, "function");
+                std::vector<RuntimeValue> noArgs;
+                interpPtr->executeCallback(rv, noArgs);
+            });
+            return id;
+        });
+
+    registerFunction("gui", "__gui_effect_dispose",
+        [](const std::vector<std::any>& args) -> std::any {
+            int id = std::any_cast<int>(args[0]);
+            auto& reg = gui::SignalRegistry::instance();
+            reg.disposeEffect(id);
+            return true;
+        });
+
+    registerFunction("gui", "__gui_computed_create",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto closure = args[0];
+            if (!guiInterpreter_) return -1;
+            auto interpPtr = guiInterpreter_;
+            auto& reg = gui::SignalRegistry::instance();
+            int id = reg.createComputed([closure, interpPtr]() -> std::any {
+                RuntimeValue rv(closure, "function");
+                std::vector<RuntimeValue> noArgs;
+                RuntimeValue result = interpPtr->executeCallback(rv, noArgs);
+                // Convert RuntimeValue back to std::any for signal storage
+                if (result.type == "int") return std::any(std::get<int>(result.value));
+                if (result.type == "double") return std::any(std::get<double>(result.value));
+                if (result.type == "string") return std::any(std::get<std::string>(result.value));
+                if (result.type == "bool") return std::any(std::get<bool>(result.value));
+                return std::any{};
+            });
+            return id;
+        });
+
+    registerFunction("gui", "__gui_computed_get",
+        [](const std::vector<std::any>& args) -> std::any {
+            int id = std::any_cast<int>(args[0]);
+            auto& reg = gui::SignalRegistry::instance();
+            return reg.getComputed(id);
+        });
+
+    registerFunction("gui", "__gui_batch",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto closure = args[0];
+            if (!guiInterpreter_) return false;
+            auto interpPtr = guiInterpreter_;
+            auto& ctx = gui::TrackingContext::instance();
+            ctx.beginBatch();
+            RuntimeValue rv(closure, "function");
+            std::vector<RuntimeValue> noArgs;
+            interpPtr->executeCallback(rv, noArgs);
+            ctx.endBatch();
+            return true;
+        });
+
+    registerFunction("gui", "__gui_untrack",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto closure = args[0];
+            if (!guiInterpreter_) return std::any{};
+            auto interpPtr = guiInterpreter_;
+            auto& ctx = gui::TrackingContext::instance();
+            ctx.pushUntrack();
+            RuntimeValue rv(closure, "function");
+            std::vector<RuntimeValue> noArgs;
+            RuntimeValue result = interpPtr->executeCallback(rv, noArgs);
+            ctx.popUntrack();
+            // Convert result
+            if (result.type == "int") return std::any(std::get<int>(result.value));
+            if (result.type == "double") return std::any(std::get<double>(result.value));
+            if (result.type == "string") return std::any(std::get<std::string>(result.value));
+            if (result.type == "bool") return std::any(std::get<bool>(result.value));
+            return std::any{};
+        });
+
+    registerFunction("gui", "__gui_on_cleanup",
+        [](const std::vector<std::any>& args) -> std::any {
+            auto closure = args[0];
+            if (!guiInterpreter_) return false;
+            auto interpPtr = guiInterpreter_;
+            auto& ctx = gui::TrackingContext::instance();
+            gui::Effect* current = ctx.getCurrentEffect();
+            if (current) {
+                current->addCleanup([closure, interpPtr]() {
+                    RuntimeValue rv(closure, "function");
+                    std::vector<RuntimeValue> noArgs;
+                    interpPtr->executeCallback(rv, noArgs);
+                });
+            }
+            return true;
+        });
+
+
+    // ========================================
+    // Store & Context
+    // ========================================
+
+    registerFunction("gui", "__gui_store_create",
+        [](const std::vector<std::any>& args) -> std::any {
+            return gui::StoreRegistry::instance().createStore();
+        });
+
+    registerFunction("gui", "__gui_store_get",
+        [](const std::vector<std::any>& args) -> std::any {
+            int storeId = std::any_cast<int>(args[0]);
+            std::string key = std::any_cast<std::string>(args[1]);
+            auto* store = gui::StoreRegistry::instance().getStore(storeId);
+            if (!store) return std::any{};
+            return store->get(key);
+        });
+
+    registerFunction("gui", "__gui_store_set",
+        [](const std::vector<std::any>& args) -> std::any {
+            int storeId = std::any_cast<int>(args[0]);
+            std::string key = std::any_cast<std::string>(args[1]);
+            std::any value = args[2];
+            auto* store = gui::StoreRegistry::instance().getStore(storeId);
+            if (!store) return false;
+            store->set(key, std::move(value));
+            return true;
+        });
+
+    registerFunction("gui", "__gui_store_subscribe",
+        [](const std::vector<std::any>& args) -> std::any {
+            int storeId = std::any_cast<int>(args[0]);
+            std::string key = std::any_cast<std::string>(args[1]);
+            std::any closure = args[2];
+            auto* store = gui::StoreRegistry::instance().getStore(storeId);
+            if (!store) return -1;
+
+            auto* interp = guiInterpreter_;
+            int subId = store->subscribe(key, [closure, interp](std::any newValue) {
+                if (interp) {
+                    RuntimeValue rv(closure, "function");
+                    RuntimeValue argVal(newValue, "any");
+                    std::vector<RuntimeValue> cbArgs = {argVal};
+                    interp->executeCallback(rv, cbArgs);
+                }
+            });
+            return subId;
+        });
+
+    registerFunction("gui", "__gui_store_unsubscribe",
+        [](const std::vector<std::any>& args) -> std::any {
+            int subscriptionId = std::any_cast<int>(args[0]);
+            // Search all stores for this subscription
+            // Since subscription IDs are globally unique per store, iterate stores
+            // For simplicity, we store a global mapping
+            // Actually, subscription IDs are per-store, so we need to search
+            // We'll iterate all stores
+            auto& registry = gui::StoreRegistry::instance();
+            // Try to unsubscribe from each store until found
+            // This is O(n) but fine for typical usage
+            for (int i = 0; ; i++) {
+                auto* store = registry.getStore(i);
+                if (!store) break;
+                if (store->unsubscribe(subscriptionId)) return true;
+            }
+            return false;
+        });
+
+    registerFunction("gui", "__gui_context_create",
+        [](const std::vector<std::any>& args) -> std::any {
+            std::string name = std::any_cast<std::string>(args[0]);
+            std::any defaultValue = args[1];
+            return gui::ContextRegistry::instance().createContext(name, std::move(defaultValue));
+        });
+
+    registerFunction("gui", "__gui_context_provide",
+        [](const std::vector<std::any>& args) -> std::any {
+            int contextId = std::any_cast<int>(args[0]);
+            std::any value = args[1];
+            return gui::ContextRegistry::instance().provide(contextId, std::move(value));
+        });
+
+    registerFunction("gui", "__gui_context_consume",
+        [](const std::vector<std::any>& args) -> std::any {
+            int contextId = std::any_cast<int>(args[0]);
+            return gui::ContextRegistry::instance().consume(contextId);
+        });
+
+}
+
+} // namespace stratos
+
+#ifndef STRATOS_NO_GUI
+
+#include "stratos/gui/App.h"
+#include "stratos/gui/Widget.h"
+#include "stratos/gui/Renderer.h"
+#include "stratos/gui/Router.h"
 
 namespace stratos {
 
@@ -35,16 +275,8 @@ static int nextStateId = 1;
 static std::unordered_map<int, std::any> stateValues;
 static std::unordered_map<int, std::vector<std::function<void()>>> stateListeners;
 
-// Interpreter bridge for callback dispatch
-static Interpreter* guiInterpreter_ = nullptr;
-
 // Signal effects: signalId -> list of {widgetId, closure} pairs
 static std::unordered_map<int, std::vector<std::pair<int, RuntimeValue>>> signalEffects;
-
-// Free function to set interpreter reference from outside
-void setGuiInterpreter(void* interp) {
-    guiInterpreter_ = static_cast<Interpreter*>(interp);
-}
 
 static int storeWidget(gui::WidgetPtr widget) {
     int id = nextWidgetId++;
@@ -58,6 +290,7 @@ static gui::WidgetPtr getWidget(int id) {
 }
 
 void NativeRegistry::initGui() {
+    initReactive();
     // ========================================
     // App lifecycle
     // ========================================
@@ -1201,137 +1434,6 @@ void NativeRegistry::initGui() {
         });
 
     // ========================================
-    // Signal system (Phase 5 — advanced reactivity)
-    // ========================================
-
-    registerFunction("gui", "__gui_signal_create",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto& reg = gui::SignalRegistry::instance();
-            return reg.createSignal(args[0]);
-        });
-
-    registerFunction("gui", "__gui_signal_get",
-        [](const std::vector<std::any>& args) -> std::any {
-            int id = std::any_cast<int>(args[0]);
-            auto& reg = gui::SignalRegistry::instance();
-            return reg.getSignal(id);
-        });
-
-    registerFunction("gui", "__gui_signal_set",
-        [](const std::vector<std::any>& args) -> std::any {
-            int id = std::any_cast<int>(args[0]);
-            auto& reg = gui::SignalRegistry::instance();
-            reg.setSignal(id, args[1]);
-            return true;
-        });
-
-    registerFunction("gui", "__gui_signal_peek",
-        [](const std::vector<std::any>& args) -> std::any {
-            int id = std::any_cast<int>(args[0]);
-            auto& reg = gui::SignalRegistry::instance();
-            return reg.peekSignal(id);
-        });
-
-    registerFunction("gui", "__gui_effect_create",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto closure = args[0];
-            if (!guiInterpreter_) return -1;
-            auto interpPtr = guiInterpreter_;
-            auto& reg = gui::SignalRegistry::instance();
-            int id = reg.createEffect([closure, interpPtr]() {
-                RuntimeValue rv(closure, "function");
-                std::vector<RuntimeValue> noArgs;
-                interpPtr->executeCallback(rv, noArgs);
-            });
-            return id;
-        });
-
-    registerFunction("gui", "__gui_effect_dispose",
-        [](const std::vector<std::any>& args) -> std::any {
-            int id = std::any_cast<int>(args[0]);
-            auto& reg = gui::SignalRegistry::instance();
-            reg.disposeEffect(id);
-            return true;
-        });
-
-    registerFunction("gui", "__gui_computed_create",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto closure = args[0];
-            if (!guiInterpreter_) return -1;
-            auto interpPtr = guiInterpreter_;
-            auto& reg = gui::SignalRegistry::instance();
-            int id = reg.createComputed([closure, interpPtr]() -> std::any {
-                RuntimeValue rv(closure, "function");
-                std::vector<RuntimeValue> noArgs;
-                RuntimeValue result = interpPtr->executeCallback(rv, noArgs);
-                // Convert RuntimeValue back to std::any for signal storage
-                if (result.type == "int") return std::any(std::get<int>(result.value));
-                if (result.type == "double") return std::any(std::get<double>(result.value));
-                if (result.type == "string") return std::any(std::get<std::string>(result.value));
-                if (result.type == "bool") return std::any(std::get<bool>(result.value));
-                return std::any{};
-            });
-            return id;
-        });
-
-    registerFunction("gui", "__gui_computed_get",
-        [](const std::vector<std::any>& args) -> std::any {
-            int id = std::any_cast<int>(args[0]);
-            auto& reg = gui::SignalRegistry::instance();
-            return reg.getComputed(id);
-        });
-
-    registerFunction("gui", "__gui_batch",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto closure = args[0];
-            if (!guiInterpreter_) return false;
-            auto interpPtr = guiInterpreter_;
-            auto& ctx = gui::TrackingContext::instance();
-            ctx.beginBatch();
-            RuntimeValue rv(closure, "function");
-            std::vector<RuntimeValue> noArgs;
-            interpPtr->executeCallback(rv, noArgs);
-            ctx.endBatch();
-            return true;
-        });
-
-    registerFunction("gui", "__gui_untrack",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto closure = args[0];
-            if (!guiInterpreter_) return std::any{};
-            auto interpPtr = guiInterpreter_;
-            auto& ctx = gui::TrackingContext::instance();
-            ctx.pushUntrack();
-            RuntimeValue rv(closure, "function");
-            std::vector<RuntimeValue> noArgs;
-            RuntimeValue result = interpPtr->executeCallback(rv, noArgs);
-            ctx.popUntrack();
-            // Convert result
-            if (result.type == "int") return std::any(std::get<int>(result.value));
-            if (result.type == "double") return std::any(std::get<double>(result.value));
-            if (result.type == "string") return std::any(std::get<std::string>(result.value));
-            if (result.type == "bool") return std::any(std::get<bool>(result.value));
-            return std::any{};
-        });
-
-    registerFunction("gui", "__gui_on_cleanup",
-        [](const std::vector<std::any>& args) -> std::any {
-            auto closure = args[0];
-            if (!guiInterpreter_) return false;
-            auto interpPtr = guiInterpreter_;
-            auto& ctx = gui::TrackingContext::instance();
-            gui::Effect* current = ctx.getCurrentEffect();
-            if (current) {
-                current->addCleanup([closure, interpPtr]() {
-                    RuntimeValue rv(closure, "function");
-                    std::vector<RuntimeValue> noArgs;
-                    interpPtr->executeCallback(rv, noArgs);
-                });
-            }
-            return true;
-        });
-
-    // ========================================
     // Router
     // ========================================
 
@@ -1524,94 +1626,6 @@ void NativeRegistry::initGui() {
         });
 
     // ========================================
-    // ========================================
-    // Store & Context
-    // ========================================
-
-    registerFunction("gui", "__gui_store_create",
-        [](const std::vector<std::any>& args) -> std::any {
-            return gui::StoreRegistry::instance().createStore();
-        });
-
-    registerFunction("gui", "__gui_store_get",
-        [](const std::vector<std::any>& args) -> std::any {
-            int storeId = std::any_cast<int>(args[0]);
-            std::string key = std::any_cast<std::string>(args[1]);
-            auto* store = gui::StoreRegistry::instance().getStore(storeId);
-            if (!store) return std::any{};
-            return store->get(key);
-        });
-
-    registerFunction("gui", "__gui_store_set",
-        [](const std::vector<std::any>& args) -> std::any {
-            int storeId = std::any_cast<int>(args[0]);
-            std::string key = std::any_cast<std::string>(args[1]);
-            std::any value = args[2];
-            auto* store = gui::StoreRegistry::instance().getStore(storeId);
-            if (!store) return false;
-            store->set(key, std::move(value));
-            return true;
-        });
-
-    registerFunction("gui", "__gui_store_subscribe",
-        [](const std::vector<std::any>& args) -> std::any {
-            int storeId = std::any_cast<int>(args[0]);
-            std::string key = std::any_cast<std::string>(args[1]);
-            std::any closure = args[2];
-            auto* store = gui::StoreRegistry::instance().getStore(storeId);
-            if (!store) return -1;
-
-            auto* interp = guiInterpreter_;
-            int subId = store->subscribe(key, [closure, interp](std::any newValue) {
-                if (interp) {
-                    RuntimeValue rv(closure, "function");
-                    RuntimeValue argVal(newValue, "any");
-                    std::vector<RuntimeValue> cbArgs = {argVal};
-                    interp->executeCallback(rv, cbArgs);
-                }
-            });
-            return subId;
-        });
-
-    registerFunction("gui", "__gui_store_unsubscribe",
-        [](const std::vector<std::any>& args) -> std::any {
-            int subscriptionId = std::any_cast<int>(args[0]);
-            // Search all stores for this subscription
-            // Since subscription IDs are globally unique per store, iterate stores
-            // For simplicity, we store a global mapping
-            // Actually, subscription IDs are per-store, so we need to search
-            // We'll iterate all stores
-            auto& registry = gui::StoreRegistry::instance();
-            // Try to unsubscribe from each store until found
-            // This is O(n) but fine for typical usage
-            for (int i = 0; ; i++) {
-                auto* store = registry.getStore(i);
-                if (!store) break;
-                if (store->unsubscribe(subscriptionId)) return true;
-            }
-            return false;
-        });
-
-    registerFunction("gui", "__gui_context_create",
-        [](const std::vector<std::any>& args) -> std::any {
-            std::string name = std::any_cast<std::string>(args[0]);
-            std::any defaultValue = args[1];
-            return gui::ContextRegistry::instance().createContext(name, std::move(defaultValue));
-        });
-
-    registerFunction("gui", "__gui_context_provide",
-        [](const std::vector<std::any>& args) -> std::any {
-            int contextId = std::any_cast<int>(args[0]);
-            std::any value = args[1];
-            return gui::ContextRegistry::instance().provide(contextId, std::move(value));
-        });
-
-    registerFunction("gui", "__gui_context_consume",
-        [](const std::vector<std::any>& args) -> std::any {
-            int contextId = std::any_cast<int>(args[0]);
-            return gui::ContextRegistry::instance().consume(contextId);
-        });
-
     // ========================================
     // Phase 8 — Lifecycle Hooks
     // ========================================
@@ -2619,17 +2633,13 @@ void NativeRegistry::initGui() {
 
 #else // STRATOS_NO_GUI
 
-#include "stratos/NativeRegistry.h"
-
 namespace stratos {
 
-// Without SDL2 there are no gui natives to register: NativeRegistry answers every
-// `gui` function itself, with an error that says the build has no GUI support.
-void NativeRegistry::initGui() {}
+// Without SDL2 only the natives that need no display are registered. NativeRegistry
+// answers every other `gui` function itself, with an error that says the build has no
+// GUI support.
+void NativeRegistry::initGui() { initReactive(); }
 void NativeRegistry::initAnimation() {}
-
-// The interpreter hands itself to the GUI for callbacks; there is nothing to hand it to
-void setGuiInterpreter(void*) {}
 
 } // namespace stratos
 

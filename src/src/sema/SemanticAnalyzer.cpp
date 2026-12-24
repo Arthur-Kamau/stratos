@@ -301,6 +301,10 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                     Symbol funcSymbol = Symbol::Function(funcDecl->name.lexeme, paramTypes, funcDecl->returnType, funcDecl->isPublic, funcDecl->isAsync, funcDecl->name.line, funcDecl->name.column, funcDecl->name.file);
                     funcSymbol.checkArguments = true;
                     noteParameters(funcSymbol, *funcDecl);
+                    // A package of the project, analysed together with the program (`stratos
+                    // run .`): what `use` would record about it, so that its private
+                    // functions stay private here too
+                    if (pkgDecl->name.lexeme != "main") noteModuleFunction(pkgDecl->name.lexeme, *funcDecl);
                     if (!noteFunctionBody(*funcDecl)) {
                         error(funcDecl->name, "Function '" + funcDecl->name.lexeme + "' is already defined in this file.");
                     }
@@ -526,11 +530,13 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
 }
 
 void SemanticAnalyzer::error(const std::string& message) {
+    if (quietDepth > 0) return;
     std::cerr << "[Error] 0:0: " << message << std::endl; // Fallback
     hadError = true;
 }
 
 void SemanticAnalyzer::error(Token token, const std::string& message) {
+    if (quietDepth > 0) return;
     std::string location = "[Error] ";
     if (!token.file.empty()) {
         // Extract just the filename from the path for brevity
@@ -543,6 +549,7 @@ void SemanticAnalyzer::error(Token token, const std::string& message) {
 }
 
 void SemanticAnalyzer::warning(Token token, const std::string& message) {
+    if (quietDepth > 0) return;
     std::string location = "[Warning] ";
     if (!token.file.empty()) {
         std::filesystem::path p(token.file);
@@ -646,6 +653,29 @@ void SemanticAnalyzer::collectPresence(Expr* condition, bool whenTrue, std::vect
     }
 }
 
+// Records on the expression whether it stands for the value inside its Optional: its path
+// is known to hold a value here, and it is not the receiver of one of Optional's own
+// members (x.unwrap() needs the Optional).
+void SemanticAnalyzer::noteNarrowed(Expr& expr, const std::string& path) {
+    expr.narrowed = !path.empty() && presentOptionals.count(path) > 0 && !optionalReceivers.count(&expr);
+}
+
+// A loop body runs again after itself: what it assigns anywhere is not known to hold a
+// value at its start, even if it was before the loop. A first, silent pass finds what
+// the iteration assigns; the real pass then starts without that knowledge.
+void SemanticAnalyzer::visitLoop(const std::function<void()>& visitIteration) {
+    auto before = presentOptionals;
+    size_t mark = assignedPaths.size();
+    quietDepth++;
+    visitIteration();
+    quietDepth--;
+    std::vector<std::string> assigned(assignedPaths.begin() + static_cast<std::ptrdiff_t>(mark), assignedPaths.end());
+    assignedPaths.resize(mark);
+    presentOptionals = before;
+    for (const auto& path : assigned) forgetPresence(path);
+    visitIteration();
+}
+
 // `path` was assigned: nothing is known about it or about what is reached through it
 void SemanticAnalyzer::forgetPresence(const std::string& path) {
     if (path.empty()) return;
@@ -681,6 +711,7 @@ bool SemanticAnalyzer::isNonOptionalType(const std::string& type) {
 }
 
 void SemanticAnalyzer::errorWithSuggestion(Token token, const std::string& message, const std::string& suggestion) {
+    if (quietDepth > 0) return;
     std::string location = "[Error] ";
     if (!token.file.empty()) {
         std::filesystem::path p(token.file);
@@ -713,7 +744,13 @@ void SemanticAnalyzer::checkGCSyntax(Token token, const std::string& className) 
 
 void SemanticAnalyzer::visit(BinaryExpr& expr) {
     if (expr.op.type == TokenType::DOT) {
+        static const std::unordered_set<std::string> ownMembers = {
+            "isSome", "isNone", "unwrap", "unwrapOr", "hasValue", "value"};
+        if (auto* member = dynamic_cast<VariableExpr*>(expr.right.get()); member && ownMembers.count(member->name.lexeme)) {
+            optionalReceivers.insert(expr.left.get());
+        }
         expr.left->accept(*this);
+        noteNarrowed(expr, pathOf(&expr));
         std::string leftType = inferType(expr.left.get());
 
         // A member of T read through `.` on an Optional<T> that may be None
@@ -996,8 +1033,98 @@ bool SemanticAnalyzer::isUnimplementedMethod(const std::string& className, const
 }
 
 // Remembers a module function that is declared without a body: C++ has to provide it.
+SemanticAnalyzer::CallShape SemanticAnalyzer::callShapeOf(const FunctionDecl& decl) {
+    CallShape shape;
+    for (const auto& param : decl.parameters) {
+        shape.paramNames.push_back(param.name.lexeme);
+        shape.paramTypes.push_back(param.type);
+        if (param.isVariadic) shape.isVariadic = true;
+        else if (!param.defaultValue) shape.requiredParams = shape.paramNames.size();
+    }
+    return shape;
+}
+
+// The parameters of a method, looked up through the parent classes; nullptr when the
+// class is not known for certain or has no such method
+const SemanticAnalyzer::CallShape* SemanticAnalyzer::methodCallShape(const std::string& className,
+                                                                    const std::string& method) {
+    std::string current = className;
+    for (int depth = 0; depth < 32 && !current.empty(); ++depth) {
+        auto shape = classShapes.find(current);
+        if (shape == classShapes.end() || shape->second.ambiguous) return nullptr;
+        auto found = shape->second.calls.find(method);
+        if (found != shape->second.calls.end()) return found->second.certain ? &found->second : nullptr;
+        current = shape->second.superclass;
+    }
+    return nullptr;
+}
+
+// A call must supply every parameter that has no default and nothing more, name only
+// parameters that exist, and pass values whose primitive type is certain to parameters
+// of a fitting primitive type (int, double and float interchange).
+void SemanticAnalyzer::checkCall(const Token& at, const std::string& kind, const std::string& name,
+                                 const CallShape& shape, CallExpr& expr, size_t piped) {
+    if (!shape.certain) return;
+    for (const auto& argument : expr.arguments) {
+        auto* spread = dynamic_cast<UnaryExpr*>(argument.get());
+        if (spread && spread->op.type == TokenType::DOT_DOT_DOT) return; // `...values`: counted at run time
+    }
+    size_t positional = piped;
+    std::unordered_set<std::string> named;
+    for (size_t i = 0; i < expr.arguments.size(); ++i) {
+        const std::string argName = i < expr.argNames.size() ? expr.argNames[i] : "";
+        if (argName.empty()) {
+            positional++;
+        } else if (std::find(shape.paramNames.begin(), shape.paramNames.end(), argName) == shape.paramNames.end()) {
+            error(at, "'" + name + "' has no parameter named '" + argName + "'.");
+        } else {
+            named.insert(argName);
+        }
+    }
+    size_t limit = shape.paramNames.size();
+    if (!shape.isVariadic && positional > limit) {
+        error(at, "'" + name + "' takes " + (shape.requiredParams < limit ? "at most " : "") +
+                  (limit == 0 ? "no" : std::to_string(limit)) + (limit == 1 ? " argument" : " arguments") +
+                  ", found " + std::to_string(positional) + ".");
+    }
+    for (size_t i = positional; i < shape.requiredParams; ++i) {
+        if (!named.count(shape.paramNames[i])) {
+            error(at, "Missing argument for parameter '" + shape.paramNames[i] + "' of " + kind + " " + name + ".");
+            break;
+        }
+    }
+    if (!expr.argNames.empty() || piped > 0) return;
+    auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+    for (size_t i = 0; i < expr.arguments.size() && i < shape.paramTypes.size(); ++i) {
+        if (shape.isVariadic && i + 1 >= shape.paramTypes.size()) break;
+        const std::string& expected = shape.paramTypes[i];
+        std::string actual = certainType(expr.arguments[i].get());
+        if (actual.empty() || !(expected == "string" || expected == "bool" || isNumeric(expected))) continue;
+        if (expected != actual && !(isNumeric(expected) && isNumeric(actual))) {
+            error(at, "Argument " + std::to_string(i + 1) + " of '" + name + "' must be of type '" + expected +
+                      "', found '" + actual + "'.");
+        }
+    }
+}
+
 void SemanticAnalyzer::noteModuleFunction(const std::string& modulePath, FunctionDecl& decl) {
     std::string module = modulePath.substr(modulePath.rfind('/') + 1);
+    {
+        // Two declarations of one name in a module (a declaration and its implementation,
+        // or overloads by arity): only what they agree on is certain
+        // A declaration without a body is implemented natively, and the native decides what
+        // it takes (io.printf takes any number of values): only written functions are checked
+        CallShape shape = callShapeOf(decl);
+        if (!decl.body) shape.certain = false;
+        auto& known = moduleCallShapes[module];
+        auto existing = known.find(decl.name.lexeme);
+        if (existing == known.end()) {
+            known[decl.name.lexeme] = shape;
+        } else if (existing->second.paramNames != shape.paramNames ||
+                   existing->second.requiredParams != shape.requiredParams) {
+            existing->second.certain = false;
+        }
+    }
     if (!decl.isPublic) privateModuleFunctions[module].insert(decl.name.lexeme);
     if (decl.body) declaredWithBody[module].insert(decl.name.lexeme);
     else declaredWithoutBody[module].insert(decl.name.lexeme);
@@ -1086,6 +1213,11 @@ void SemanticAnalyzer::noteClassShape(ClassDecl& decl) {
             }
             std::string returns = method->returnType.empty() ? "void" : method->returnType;
             shape.signatures[method->name.lexeme] = {types + "->" + returns, shown + ") " + returns};
+            CallShape call = callShapeOf(*method);
+            auto earlier = shape.calls.find(method->name.lexeme);
+            if (earlier != shape.calls.end()) call.certain = false; // declared twice in the class
+            if (!method->body && !decl.isInterface) call.certain = false; // a native decides what it takes
+            shape.calls[method->name.lexeme] = call;
         }
     }
     auto existing = classShapes.find(decl.name.lexeme);
@@ -1213,7 +1345,16 @@ void SemanticAnalyzer::checkWhenCoverage(WhenExpr& when) {
         if (!heads.count("Ok")) missing.push_back("Ok(...)");
         if (!heads.count("Err")) missing.push_back("Err(...)");
     }
-    if (missing.empty() || !located) return;
+    if (missing.empty()) {
+        // Numbers, strings, ranges, types: no list of cases covers every value, so only an
+        // `else` gives the `when` a value for what is left
+        if (enumName.empty() && when.keyword.type == TokenType::WHEN) {
+            error(when.keyword, "This 'when' is used as a value but has no 'else': its cases cannot cover "
+                                "every value of the subject. Add an 'else' case.");
+        }
+        return;
+    }
+    if (!located) return;
     std::string list;
     for (const auto& name : missing) list += (list.empty() ? "" : ", ") + name;
     error(at, "This 'when' is used as a value but does not cover every case: " + list +
@@ -1354,6 +1495,78 @@ std::string SemanticAnalyzer::certainType(Expr* expr) {
     return "";
 }
 
+// A value given where an Optional or a Result is declared (`int?`, `Optional<int>`,
+// `Result<int, string>`): Some(...), Ok(...) and Err(...) must be the right wrapper, and a
+// payload whose primitive type is certain must be the declared one. `where` finishes the
+// sentence: "the function is declared to return", "'x' is declared as".
+void SemanticAnalyzer::checkWrappedValue(const Token& at, const std::string& declared, Expr* value,
+                                         const std::string& where) {
+    if (!value || declared.empty()) return;
+    auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+    auto primitive = [&](const std::string& t) { return t == "string" || t == "bool" || isNumeric(t); };
+    auto trimmed = [](std::string text) {
+        while (!text.empty() && text.front() == ' ') text.erase(0, 1);
+        while (!text.empty() && text.back() == ' ') text.pop_back();
+        return text;
+    };
+    bool isOptional = false, isResult = false;
+    std::string okType, errType;
+    if (declared.back() == '?') {
+        isOptional = true;
+        okType = declared.substr(0, declared.size() - 1);
+    } else if ((declared.rfind("Optional<", 0) == 0 || declared.rfind("Option<", 0) == 0) && declared.back() == '>') {
+        isOptional = true;
+        size_t open = declared.find('<');
+        okType = trimmed(declared.substr(open + 1, declared.size() - open - 2));
+    } else if (declared.rfind("Result<", 0) == 0 && declared.back() == '>') {
+        isResult = true;
+        std::string inside = declared.substr(7, declared.size() - 8);
+        int depth = 0;
+        size_t comma = std::string::npos;
+        for (size_t i = 0; i < inside.size(); ++i) {
+            if (inside[i] == '<') depth++;
+            else if (inside[i] == '>') depth--;
+            else if (inside[i] == ',' && depth == 0) { comma = i; break; }
+        }
+        okType = trimmed(comma == std::string::npos ? inside : inside.substr(0, comma));
+        if (comma != std::string::npos) errType = trimmed(inside.substr(comma + 1));
+    } else {
+        return;
+    }
+    auto mismatch = [&](const std::string& expected, const std::string& actual) {
+        return primitive(expected) && !actual.empty() && expected != actual && !(isNumeric(expected) && isNumeric(actual));
+    };
+
+    auto* call = dynamic_cast<CallExpr*>(value);
+    auto* wrapper = call ? dynamic_cast<VariableExpr*>(call->callee.get()) : nullptr;
+    const std::string name = wrapper ? wrapper->name.lexeme : "";
+    if (name == "Some" || name == "Ok" || name == "Err") {
+        if (isOptional && name != "Some") {
+            error(at, name + "(...) is a Result, but " + where + " '" + declared + "': use Some(...) or None.");
+            return;
+        }
+        if (isResult && name == "Some") {
+            error(at, "Some(...) is an Optional, but " + where + " '" + declared + "': use Ok(...) or Err(...).");
+            return;
+        }
+        if (call->arguments.size() != 1) return;
+        const std::string& expected = name == "Err" ? errType : okType;
+        std::string actual = certainType(call->arguments[0].get());
+        if (mismatch(expected, actual)) {
+            error(at, name + "(...) holds a value of type '" + actual + "', but " + where + " '" + declared +
+                      "': " + name + " must hold a value of type '" + expected + "'.");
+        }
+        return;
+    }
+    // A plain value where an Optional is declared stands for Some(value)
+    if (isOptional) {
+        std::string actual = certainType(value);
+        if (mismatch(okType, actual)) {
+            error(at, "A value of type '" + actual + "' is given, but " + where + " '" + declared + "'.");
+        }
+    }
+}
+
 void SemanticAnalyzer::visit(UnaryExpr& expr) {
     expr.right->accept(*this);
 }
@@ -1372,11 +1585,20 @@ void SemanticAnalyzer::visit(VariableExpr& expr) {
     if (!symbolTable.resolve(expr.name.lexeme)) {
         error(expr.name, "Undefined variable '" + expr.name.lexeme + "'.");
     }
+    noteNarrowed(expr, expr.name.lexeme);
 }
 
 void SemanticAnalyzer::visit(CallExpr& expr) {
     size_t piped = pipedArguments;
     pipedArguments = 0;
+    // The receiver of a method call: the value inside a narrowed Optional, unless the
+    // method is one of Optional's own. Decided here because not every path below visits it.
+    if (auto* access = dynamic_cast<BinaryExpr*>(expr.callee.get()); access && access->op.type == TokenType::DOT) {
+        static const std::unordered_set<std::string> ownMethods = {"isSome", "isNone", "unwrap", "unwrapOr"};
+        auto* method = dynamic_cast<VariableExpr*>(access->right.get());
+        if (method && ownMethods.count(method->name.lexeme)) optionalReceivers.insert(access->left.get());
+        noteNarrowed(*access->left, pathOf(access->left.get()));
+    }
     // Inside a std function: remember the functions of its module it calls by bare name
     if (!loadingModule.empty() && !currentFunctionName.empty()) {
         if (auto* callee = dynamic_cast<VariableExpr*>(expr.callee.get())) {
@@ -1517,6 +1739,12 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                         auto funcSymbol = symbolTable.resolve(functionName);
                         if (funcSymbol && funcSymbol->kind == SymbolKind::FUNCTION) {
                             // Valid user-defined module function call
+                            if (auto known = moduleCallShapes.find(moduleName); known != moduleCallShapes.end()) {
+                                auto shape = known->second.find(functionName);
+                                if (shape != known->second.end()) {
+                                    checkCall(rightVar->name, "function", moduleName + "." + functionName, shape->second, expr, piped);
+                                }
+                            }
                             for (const auto& arg : expr.arguments) {
                                 arg->accept(*this);
                             }
@@ -1540,6 +1768,12 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                                 if (!incompleteModules.count(moduleName) && !symbolTable.resolve(functionName) &&
                                     !classMembers.count(functionName)) {
                                     error(rightVar->name, "Module '" + moduleName + "' has no function '" + functionName + "'.");
+                                }
+                                if (auto known = moduleCallShapes.find(moduleName); known != moduleCallShapes.end()) {
+                                    auto shape = known->second.find(functionName);
+                                    if (shape != known->second.end()) {
+                                        checkCall(rightVar->name, "function", moduleName + "." + functionName, shape->second, expr, piped);
+                                    }
                                 }
                                 for (const auto& arg : expr.arguments) {
                                     arg->accept(*this);
@@ -1575,6 +1809,9 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                                     error(rightVar->name, "'" + baseType + "." + functionName +
                                           "' is not implemented: the standard library declares it, but this build of Stratos has no implementation for it.");
                                 }
+                                if (const CallShape* shape = methodCallShape(baseType, functionName)) {
+                                    checkCall(rightVar->name, "method", baseType + "." + functionName, *shape, expr, 0);
+                                }
                                 // Valid method call - analyze arguments
                                 for (const auto& arg : expr.arguments) {
                                     arg->accept(*this);
@@ -1587,6 +1824,10 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                         // (might be a native method or defined elsewhere)
                         auto classSymbol = symbolTable.resolve(baseType);
                         if (classSymbol && classSymbol->kind == SymbolKind::CLASS) {
+                            // An inherited method
+                            if (const CallShape* shape = methodCallShape(baseType, functionName)) {
+                                checkCall(rightVar->name, "method", baseType + "." + functionName, *shape, expr, 0);
+                            }
                             for (const auto& arg : expr.arguments) {
                                 arg->accept(*this);
                             }
@@ -1636,58 +1877,33 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
     // Not a module call or prelude call, process as regular function call
     expr.callee->accept(*this); // Verify function exists (if it's a variable access)
 
-    // Arguments of a call to one of the program's functions: a value whose primitive type
-    // is certain must fit the parameter's primitive type (int, double, float interchange).
-    // ...and the call must supply every parameter that has no default, and nothing more
+    // A call to one of the program's functions, or the construction of one of its classes:
+    // the arguments must fit the parameters (count, names, certain primitive types)
     if (auto* calleeVar = dynamic_cast<VariableExpr*>(expr.callee.get())) {
-        auto symbol = symbolTable.resolve(calleeVar->name.lexeme);
-        bool spreads = false;
-        for (const auto& argument : expr.arguments) {
-            auto* spread = dynamic_cast<UnaryExpr*>(argument.get());
-            spreads = spreads || (spread && spread->op.type == TokenType::DOT_DOT_DOT);
-        }
-        if (symbol && symbol->kind == SymbolKind::FUNCTION && symbol->checkArguments && !spreads) {
-            const std::string& function = calleeVar->name.lexeme;
-            size_t positional = piped;
-            std::unordered_set<std::string> named;
-            for (size_t i = 0; i < expr.arguments.size(); ++i) {
-                const std::string name = i < expr.argNames.size() ? expr.argNames[i] : "";
-                if (name.empty()) {
-                    positional++;
-                } else if (std::find(symbol->paramNames.begin(), symbol->paramNames.end(), name) == symbol->paramNames.end()) {
-                    error(calleeVar->name, "'" + function + "' has no parameter named '" + name + "'.");
-                } else {
-                    named.insert(name);
-                }
-            }
-            size_t limit = symbol->paramNames.size();
-            if (!symbol->isVariadic && positional > limit) {
-                error(calleeVar->name, "'" + function + "' takes " +
-                      (symbol->requiredParams < limit ? "at most " : "") + std::to_string(limit) +
-                      (limit == 1 ? " argument" : " arguments") + ", found " + std::to_string(positional) + ".");
-            }
-            for (size_t i = positional; i < symbol->requiredParams; ++i) {
-                if (!named.count(symbol->paramNames[i])) {
-                    error(calleeVar->name, "Missing argument for parameter '" + symbol->paramNames[i] + "' of function " + function + ".");
-                    break;
-                }
+        const std::string& function = calleeVar->name.lexeme;
+        auto symbol = symbolTable.resolve(function);
+        // Inside a std module a bare name is the module's own function, also when the
+        // program has a function of that name
+        const CallShape* ownShape = nullptr;
+        if (!loadingModule.empty()) {
+            auto own = moduleCallShapes.find(loadingModule);
+            if (own != moduleCallShapes.end()) {
+                auto found = own->second.find(function);
+                if (found != own->second.end()) ownShape = &found->second;
             }
         }
-    }
-    if (auto* calleeVar = dynamic_cast<VariableExpr*>(expr.callee.get()); calleeVar && expr.argNames.empty()) {
-        auto symbol = symbolTable.resolve(calleeVar->name.lexeme);
-        if (symbol && symbol->kind == SymbolKind::FUNCTION && symbol->checkArguments) {
-            auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
-            for (size_t i = 0; i < expr.arguments.size() && i < symbol->paramTypes.size(); ++i) {
-                if (auto* spread = dynamic_cast<UnaryExpr*>(expr.arguments[i].get());
-                    spread && spread->op.type == TokenType::DOT_DOT_DOT) break;
-                const std::string& expected = symbol->paramTypes[i];
-                std::string actual = certainType(expr.arguments[i].get());
-                if (actual.empty() || !(expected == "string" || expected == "bool" || isNumeric(expected))) continue;
-                if (expected != actual && !(isNumeric(expected) && isNumeric(actual))) {
-                    error(calleeVar->name, "Argument " + std::to_string(i + 1) + " of '" + calleeVar->name.lexeme +
-                          "' must be of type '" + expected + "', found '" + actual + "'.");
-                }
+        if (ownShape) {
+            checkCall(calleeVar->name, "function", function, *ownShape, expr, piped);
+        } else if (symbol && symbol->kind == SymbolKind::FUNCTION && symbol->checkArguments) {
+            CallShape shape;
+            shape.paramNames = symbol->paramNames;
+            shape.paramTypes = symbol->paramTypes;
+            shape.requiredParams = symbol->requiredParams;
+            shape.isVariadic = symbol->isVariadic;
+            checkCall(calleeVar->name, "function", function, shape, expr, piped);
+        } else if (symbol && symbol->kind == SymbolKind::CLASS) {
+            if (const CallShape* constructor = methodCallShape(function, "constructor")) {
+                checkCall(calleeVar->name, "the constructor of", function, *constructor, expr, piped);
             }
         }
     }
@@ -2094,6 +2310,9 @@ void SemanticAnalyzer::visit(VarDecl& stmt) {
                   "' but its initialiser is of type '" + actual + "'.");
         }
         if (stmt.initializer) checkLiteralElements(stmt.name, declared, stmt.initializer.get(), declared);
+        if (stmt.initializer) {
+            checkWrappedValue(stmt.name, declared, stmt.initializer.get(), "'" + stmt.name.lexeme + "' is declared as");
+        }
         auto* none = dynamic_cast<LiteralExpr*>(stmt.initializer.get());
         if (none && none->type == TokenType::NONE && isNonOptionalType(declared)) {
             error(stmt.name, "None cannot be assigned to '" + stmt.name.lexeme + "': its type is '" + declared +
@@ -2328,6 +2547,15 @@ void SemanticAnalyzer::visit(PackageDecl& stmt) {
         loadedModules.push_back(stmt.name.lexeme);
     }
 
+    // Inside a package other than main its own names come first, and it may call its
+    // private functions
+    std::string outerModule = loadingModule;
+    if (stmt.name.lexeme != "main" && loadingModule.empty()) loadingModule = stmt.name.lexeme;
+    struct Restore {
+        std::string& target; std::string value;
+        ~Restore() { target = value; }
+    } restore{loadingModule, outerModule};
+
     // Process declarations within the package without creating a new scope
     for (size_t i = 0; i < stmt.declarations.size(); ++i) {
         if (stmt.declarations[i]) {
@@ -2430,11 +2658,13 @@ void SemanticAnalyzer::visit(IfStmt& stmt) {
 }
 
 void SemanticAnalyzer::visit(WhileStmt& stmt) {
-    stmt.condition->accept(*this);
-    std::vector<std::string> present;
-    collectPresence(stmt.condition.get(), true, present);
     loopDepth++;
-    visitNarrowed(present, [&] { stmt.body->accept(*this); });
+    visitLoop([&] {
+        stmt.condition->accept(*this);
+        std::vector<std::string> present;
+        collectPresence(stmt.condition.get(), true, present);
+        visitNarrowed(present, [&] { stmt.body->accept(*this); });
+    });
     loopDepth--;
 }
 
@@ -2467,7 +2697,7 @@ void SemanticAnalyzer::visit(ForStmt& stmt) {
     }
 
     // Analyze loop body
-    stmt.body->accept(*this);
+    visitLoop([&] { stmt.body->accept(*this); });
 
     // Exit loop scope
     symbolTable.exitScope();
@@ -2491,6 +2721,7 @@ void SemanticAnalyzer::visit(ReturnStmt& stmt) {
     const std::string& declared = currentFunctionReturnType;
     auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
     if (stmt.value) {
+        checkWrappedValue(stmt.keyword, declared, stmt.value.get(), "the function is declared to return");
         std::string actual = certainType(stmt.value.get());
         if (!actual.empty()) {
             if (declared == "void") {

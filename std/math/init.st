@@ -31,6 +31,7 @@ fn exp(x: double) double;
 fn ln(x: double) double;
 fn log10(x: double) double;
 fn log2(x: double) double;
+fn log(x: double) double;
 fn pow(x: double, y: double) double;
 fn sqrt(x: double) double;
 fn cbrt(x: double) double;

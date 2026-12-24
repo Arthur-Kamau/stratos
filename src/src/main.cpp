@@ -131,6 +131,7 @@ void printHelp() {
     std::cout << "  stratos get --update           Update all dependencies and regenerate lock file\n";
     std::cout << "  stratos get --verify           Verify lock file matches installed dependencies\n";
     std::cout << "  stratos check <path> --syntax  Check the syntax only (no semantic analysis)\n";
+    std::cout << "  stratos --features             What this build supports (gui, net), one per line\n";
     std::cout << "  stratos test [path]            Run every *_test.st file under the path (default: .)\n";
     std::cout << "  stratos test --verbose         ...and show the output of passing files too\n";
     std::cout << "  stratos doc generate           Generate documentation (uses stratos.conf)\n";
@@ -870,10 +871,14 @@ static std::optional<fs::path> findStdDirectory(const fs::path& projectRoot) {
     std::error_code ignored;
     fs::path here = fs::current_path(ignored);
     if (!projectRoot.empty()) candidates.push_back(projectRoot / "std");
-    candidates.push_back(here / "std");
-    candidates.push_back(here / "build" / "std");
-    candidates.push_back(here.parent_path() / "std");
-    candidates.push_back(here.parent_path() / "build" / "std");
+    // As `run` looks for a module: the working directory and up to three levels above it
+    fs::path level = here;
+    for (int up = 0; up <= 3 && !level.empty(); ++up) {
+        candidates.push_back(level / "std");
+        if (up <= 1) candidates.push_back(level / "build" / "std");
+        if (level == level.parent_path()) break;
+        level = level.parent_path();
+    }
     for (const auto& candidate : candidates) {
         if (fs::is_regular_file(candidate / "math" / "init.st") || fs::is_regular_file(candidate / "io" / "init.st")) {
             return candidate;
@@ -1580,6 +1585,16 @@ int handleRun(int argc, char* argv[]) {
                     sourceFiles.push_back(entry.path().string());
                 }
             }
+            // The order a directory is listed in differs between file systems. Files are
+            // loaded in name order, the entry point last: when two files define the same
+            // function (several have a `main`), the entry point's is the one that counts.
+            std::error_code samePath;
+            fs::path entryFile = fs::weakly_canonical(resolvedPath, samePath);
+            std::sort(sourceFiles.begin(), sourceFiles.end());
+            std::stable_partition(sourceFiles.begin(), sourceFiles.end(), [&](const std::string& file) {
+                std::error_code ec;
+                return fs::weakly_canonical(file, ec) != entryFile;
+            });
         } else {
             // If no src/ directory, just use the resolved entry point
             sourceFiles.push_back(resolvedPath);
@@ -2866,6 +2881,48 @@ int handleCheck(int argc, char* argv[]) {
 // MAIN
 // ============================================================================
 
+// Options may stand before or after the path: `stratos check --syntax file.st` and
+// `stratos check file.st --syntax` are the same. The handlers expect the path first, so the
+// arguments of a subcommand are put in that order: what is not an option, then the options
+// (each with its value, if it takes one). Everything from `--` on belongs to the program
+// that is run and stays where it is.
+static std::vector<std::string> orderArguments(int argc, char* argv[]) {
+    std::vector<std::string> all(argv, argv + argc);
+    if (argc < 3) return all;
+    const std::string command = all[1];
+    static const std::unordered_map<std::string, std::unordered_set<std::string>> takesValue = {
+        {"generate-ir", {"-o", "--output"}},
+        {"compile", {"-o", "--output", "-t", "--target", "--opt"}},
+        {"doc", {"-s", "--source", "-o", "--output", "-f", "--format", "-t", "--title"}},
+    };
+    static const std::unordered_set<std::string> commands = {
+        "run", "build", "check", "fmt", "test", "get", "new", "doc", "compile", "generate-ir"};
+    if (!commands.count(command)) return all;
+    const std::unordered_set<std::string> none;
+    auto known = takesValue.find(command);
+    const auto& withValue = known == takesValue.end() ? none : known->second;
+
+    std::vector<std::string> paths, options, rest;
+    for (size_t i = 2; i < all.size(); ++i) {
+        const std::string& arg = all[i];
+        if (arg == "--") {
+            rest.assign(all.begin() + static_cast<std::ptrdiff_t>(i), all.end());
+            break;
+        }
+        if (arg.size() > 1 && arg[0] == '-') {
+            options.push_back(arg);
+            if (withValue.count(arg) && i + 1 < all.size()) options.push_back(all[++i]);
+        } else {
+            paths.push_back(arg);
+        }
+    }
+    std::vector<std::string> ordered = {all[0], all[1]};
+    ordered.insert(ordered.end(), paths.begin(), paths.end());
+    ordered.insert(ordered.end(), options.begin(), options.end());
+    ordered.insert(ordered.end(), rest.begin(), rest.end());
+    return ordered;
+}
+
 int main(int argc, char* argv[]) {
     // Enable UTF-8 support on Windows console
 #ifdef _WIN32
@@ -2883,6 +2940,14 @@ int main(int argc, char* argv[]) {
         if (!self.empty() && readBundle(self, &payload, nullptr)) return runBundle(payload, argc, argv);
     }
 
+    // From here on the arguments are stratos's own (a bundled program got its own as given)
+    static std::vector<std::string> orderedArguments = orderArguments(argc, argv);
+    static std::vector<char*> argumentPointers;
+    for (auto& argument : orderedArguments) argumentPointers.push_back(argument.data());
+    argumentPointers.push_back(nullptr);
+    argc = static_cast<int>(orderedArguments.size());
+    argv = argumentPointers.data();
+
     if (argc < 2) {
         std::cerr << "Error: No input file or command specified.\n\n";
         printHelp();
@@ -2899,6 +2964,18 @@ int main(int argc, char* argv[]) {
 
     if (command == "--version") {
         printVersion();
+        return 0;
+    }
+
+    // What this build can do, one "name yes|no" per line (for scripts: the examples suite
+    // skips what needs a GUI when the build has none)
+    if (command == "--features") {
+#ifdef STRATOS_NO_GUI
+        std::cout << "gui no\n";
+#else
+        std::cout << "gui yes\n";
+#endif
+        std::cout << "net " << (networkDisabled() ? "no" : "yes") << "\n";
         return 0;
     }
 

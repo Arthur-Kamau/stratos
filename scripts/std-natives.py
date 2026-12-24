@@ -13,6 +13,10 @@ and the exit status is 1.
 A std function with a body that calls a missing function of its own module without
 the module name (`fn wrapper() { return missing(); }`) is printed as well.
 
+The other direction is checked too: a native registered for a std module that the
+module's source does not declare is printed (it works as `module.name()`, but
+`use module.{name}` rejects it and `stratos doc` does not show it).
+
 Usage: scripts/std-natives.py [--all]     (--all also lists the ones that are fine)
 """
 import os
@@ -32,6 +36,14 @@ def strip_comments(text):
     text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     return re.sub(r"//[^\n]*", "", text)
 
+
+VALUE = re.compile(r"^(?:pub\s+)?(?:val|var|const)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
+
+# Natives kept under an old name for programs that still call it; the declared name is the
+# one to use, and declaring both would put two functions of one name in scope.
+OLD_NAMES = {
+    ("io", "join"),      # io.pathJoin (`join` is strings.join)
+}
 
 CLASS = re.compile(r"^\s*(?:pub\s+)?(class|interface|struct)\s+([A-Za-z_][A-Za-z0-9_]*)")
 CALL = re.compile(r"(?<![.A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>()]*>)?\s*\(")
@@ -131,7 +143,9 @@ def main():
             if package is None:
                 continue
             rel = os.path.relpath(path, ROOT)
-            info = per_package.setdefault(package, {"bodiless": set(), "bodied": set(), "bodies": []})
+            info = per_package.setdefault(package, {"bodiless": set(), "bodied": set(), "bodies": [], "values": set()})
+            # A top-level `val PI = ...` declares the name a native of the same name stands behind
+            info["values"].update(VALUE.findall(strip_comments(open(path, encoding="utf-8").read())))
             info["bodiless"].update(function for function, _ in found)
             info["bodied"].update(function for function, _, _ in bodies)
             info["bodies"].extend((function, "%s:%d" % (rel, line), text) for function, line, text in bodies)
@@ -156,10 +170,23 @@ def main():
             inner = text[text.find(")"):]
             for called in sorted(set(CALL.findall(inner)) & gone):
                 missing.append("%s.%s calls %s, which is missing  %s" % (package, function, called, where))
+    # A native registered for a std module that the module does not declare: it can be called
+    # as module.name(), but a selective import rejects it and the generated docs leave it out
+    undeclared = []
+    for module, function in sorted(registered):
+        info = per_package.get(module)
+        if (module, function) in OLD_NAMES:
+            continue
+        if info is not None and function not in info["bodiless"] and function not in info["bodied"] \
+                and function not in info["values"]:
+            undeclared.append("%s.%s is registered natively but not declared in std/%s" % (module, function, module))
     for entry in missing:
         print(("MISSING  " if show_all else "") + entry)
-    print("%d declared without a body, %d without an implementation" % (total, len(missing)), file=sys.stderr)
-    return 1 if missing else 0
+    for entry in undeclared:
+        print(("UNDECLARED  " if show_all else "") + entry)
+    print("%d declared without a body, %d without an implementation, %d natives without a declaration"
+          % (total, len(missing), len(undeclared)), file=sys.stderr)
+    return 1 if missing or undeclared else 0
 
 
 if __name__ == "__main__":

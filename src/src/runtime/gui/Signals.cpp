@@ -1,5 +1,4 @@
-// Compiled out when Stratos is built without SDL2 (STRATOS_NO_GUI, see src/build.sh).
-#ifndef STRATOS_NO_GUI
+// Needs no display: built with and without the GUI.
 
 #include "stratos/gui/Signals.h"
 #include <algorithm>
@@ -250,5 +249,3 @@ void SignalRegistry::clear() {
 
 } // namespace gui
 } // namespace stratos
-
-#endif // STRATOS_NO_GUI

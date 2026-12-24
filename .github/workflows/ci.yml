@@ -17,7 +17,7 @@ jobs:
       STRATOS_BIN: ${{ github.workspace }}/src/build/stratos
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # No SDL2 development packages: src/build.sh then builds without the GUI
       - name: Install build dependencies
@@ -29,12 +29,20 @@ jobs:
       - name: Build
         run: cd src && bash build.sh
 
-      - name: Standard library declarations have implementations
+      - name: What the build supports
+        run: src/build/stratos --features
+
+      - name: Standard library declarations and natives match
         run: python3 scripts/std-natives.py
 
       - name: Language conformance suite and formatter round-trip
         run: scripts/test-lang.sh --fmt
 
+      - name: Command-line suite
+        run: scripts/test-cli.sh
+
+      # Examples that need what this checkout or build lacks are skipped with the reason
+      # printed: a package under external/ (submodules are not checked out), GUI support
       - name: Examples suite
         run: scripts/test-all.sh --no-rebuild
 

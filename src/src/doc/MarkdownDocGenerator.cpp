@@ -234,6 +234,15 @@ void MarkdownDocGenerator::writeClass(const DocClass& cls) {
             if (!method->doc.summary.empty()) {
                 md_ << method->doc.summary << "\n\n";
             }
+            for (const auto& param : method->doc.params) {
+                md_ << "- `" << param.name << "`";
+                if (!param.description.empty()) md_ << " - " << param.description;
+                md_ << "\n";
+            }
+            if (!method->doc.params.empty()) md_ << "\n";
+            if (!method->doc.returnDoc.empty()) {
+                md_ << "**Returns:** `" << method->returnType << "` - " << method->doc.returnDoc << "\n\n";
+            }
         }
     }
 

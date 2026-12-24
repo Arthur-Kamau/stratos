@@ -113,7 +113,13 @@ public:
 
 // --- Expressions ---
 
-class Expr : public ASTNode {};
+class Expr : public ASTNode {
+public:
+    // Set by the semantic analysis on a variable or `a.b` path of Optional type where a
+    // test has shown it to hold a value (`if x != None { ... x ... }`): there the
+    // expression stands for the value inside, and the interpreter takes it out.
+    bool narrowed = false;
+};
 
 class BinaryExpr : public Expr {
 public:
@@ -142,6 +148,11 @@ class LiteralExpr : public Expr {
 public:
     std::string value; 
     TokenType type;
+    // The number a NUMBER literal stands for, kept by the interpreter after it has read
+    // the text once (0 = not read yet, 1 = an int, 2 = a double; larger integers are not kept)
+    int numberKind = 0;
+    int intNumber = 0;
+    double doubleNumber = 0.0;
 
     LiteralExpr(std::string value, TokenType type) : value(value), type(type) {}
 
@@ -276,6 +287,7 @@ class WhenExpr : public Expr {
 public:
     std::unique_ptr<Expr> condition; // Optional, for 'when (x) { ... }' vs 'when { ... }'
     std::vector<WhenCase> cases;
+    Token keyword; // `when`, for messages (not set for a `when` the parser makes up)
 
     WhenExpr(std::unique_ptr<Expr> condition, std::vector<WhenCase> cases)
         : condition(std::move(condition)), cases(std::move(cases)) {}

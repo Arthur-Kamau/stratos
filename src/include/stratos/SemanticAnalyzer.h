@@ -98,6 +98,11 @@ private:
     // `if u != None`, `if u.isSome()`, `if u == None { return; }`, `u != None && ...`
     std::unordered_set<std::string> presentOptionals;
     std::vector<std::string> assignedPaths; // Paths assigned since some branch began
+    std::unordered_set<const Expr*> optionalReceivers; // `x` in x.unwrap(), x.isSome(): stays an Optional
+    int quietDepth = 0;                     // > 0: a trial pass over a loop body, nothing is reported
+    void noteNarrowed(Expr& expr, const std::string& path);
+    void checkWrappedValue(const Token& at, const std::string& declared, Expr* value, const std::string& where);
+    void visitLoop(const std::function<void()>& visitIteration);
     bool whenIsStatement = false;            // The `when` being visited is a statement
     size_t pipedArguments = 0;               // Arguments the next call receives from `|>`
     void collectPresence(Expr* condition, bool whenTrue, std::vector<std::string>& paths);
@@ -108,7 +113,21 @@ private:
     void defineNativeFunctions(); // define print, etc.
 
     // What the checks on classes, interfaces and struct literals need to know
+    // What a call has to supply: the parameters of a function, method or constructor
+    struct CallShape {
+        std::vector<std::string> paramNames;
+        std::vector<std::string> paramTypes;
+        size_t requiredParams = 0;   // Parameters without a default value (the variadic one aside)
+        bool isVariadic = false;
+        bool certain = true;         // False when two declarations share the name and differ
+    };
+    static CallShape callShapeOf(const FunctionDecl& decl);
+    void checkCall(const Token& at, const std::string& kind, const std::string& name,
+                   const CallShape& shape, CallExpr& expr, size_t piped);
+    const CallShape* methodCallShape(const std::string& className, const std::string& method);
+    std::unordered_map<std::string, std::unordered_map<std::string, CallShape>> moduleCallShapes; // module -> function
     struct ClassShape {
+        std::unordered_map<std::string, CallShape> calls; // Per method, and "constructor"
         bool isStruct = false;
         bool isInterface = false;
         bool ambiguous = false;                 // Two declarations share the name

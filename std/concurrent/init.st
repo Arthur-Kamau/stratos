@@ -354,3 +354,6 @@ fn retryParallel<T>(task: Function<Result<T, Error>>, attempts: int) Result<T, E
 
     return Result.err("All attempts failed");
 }
+
+// Blocks the calling goroutine for the given number of milliseconds
+fn sleep(ms: int) void;

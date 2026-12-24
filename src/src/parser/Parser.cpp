@@ -6,7 +6,19 @@
 
 namespace stratos {
 
-Parser::Parser(const std::vector<Token>& tokens) : tokens(tokens) {}
+// Doc comments (`/** ... */` and runs of `///` lines) may stand anywhere a comment may.
+// They are taken out of the token stream and remembered by the token they precede, so a
+// declaration can pick its own up and everything else never sees them.
+Parser::Parser(const std::vector<Token>& allTokens) {
+    tokens.reserve(allTokens.size());
+    for (const Token& token : allTokens) {
+        if (token.type == TokenType::DOC_COMMENT) {
+            docComments[static_cast<int>(tokens.size())] = token;
+        } else {
+            tokens.push_back(token);
+        }
+    }
+}
 
 std::vector<std::unique_ptr<Stmt>> Parser::parse() {
     std::vector<std::unique_ptr<Stmt>> statements;
@@ -178,6 +190,8 @@ std::unique_ptr<Stmt> Parser::declaration() {
 }
 
 std::unique_ptr<Stmt> Parser::varDeclaration(bool isPublic) {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     bool isMutable = (previous().type == TokenType::VAR);
 
     // Check for destructuring declaration: val (a, b, c) = expr
@@ -239,11 +253,13 @@ std::unique_ptr<Stmt> Parser::varDeclaration(bool isPublic) {
 
     consume(TokenType::SEMICOLON, "Expect ';' after variable declaration.");
     auto var = std::make_unique<VarDecl>(name, typeName, std::move(initializer), isMutable, isPublic);
-    var->documentation = takePendingDoc();
+    var->documentation = std::move(ownDoc);
     return var;
 }
 
 std::unique_ptr<Stmt> Parser::fnDeclaration(const std::string& kind, bool isPublic, bool isAsync) {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     // For methods, allow keywords like 'get', 'set', 'use', 'delete' as method names
     Token name;
     if (kind == "method") {
@@ -307,7 +323,7 @@ std::unique_ptr<Stmt> Parser::fnDeclaration(const std::string& kind, bool isPubl
         auto exprBodyPtr = std::make_unique<std::vector<std::unique_ptr<Stmt>>>(std::move(exprBody));
         auto func = std::make_unique<FunctionDecl>(name, std::move(parameters), returnType, std::move(exprBodyPtr), isPublic, isAsync);
         func->isExpressionBody = true;
-        func->documentation = takePendingDoc();
+        func->documentation = std::move(ownDoc);
         return func;
     }
 
@@ -316,7 +332,7 @@ std::unique_ptr<Stmt> Parser::fnDeclaration(const std::string& kind, bool isPubl
         consume(TokenType::SEMICOLON, "Expect ';' after interface method signature.");
         // Return function declaration with null body (interface method)
         auto func = std::make_unique<FunctionDecl>(name, std::move(parameters), returnType, nullptr, isPublic, isAsync);
-        func->documentation = takePendingDoc();
+        func->documentation = std::move(ownDoc);
         return func;
     }
 
@@ -329,11 +345,13 @@ std::unique_ptr<Stmt> Parser::fnDeclaration(const std::string& kind, bool isPubl
 
     auto bodyPtr = std::make_unique<std::vector<std::unique_ptr<Stmt>>>(std::move(body));
     auto func = std::make_unique<FunctionDecl>(name, std::move(parameters), returnType, std::move(bodyPtr), isPublic, isAsync);
-    func->documentation = takePendingDoc();
+    func->documentation = std::move(ownDoc);
     return func;
 }
 
 std::unique_ptr<Stmt> Parser::classDeclaration() {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     bool isInterface = previous().type == TokenType::INTERFACE;
     Token name = consume(TokenType::IDENTIFIER, "Expect class name.");
 
@@ -368,24 +386,37 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
 
     std::vector<std::unique_ptr<Stmt>> methods;
     while (!check(TokenType::RIGHT_BRACE) && !isAtEnd()) {
+        consumeDocComment();
+        // Modifiers, in any order: `pub` or `private` (private is the default, stated
+        // explicitly), `override` (a parent class or interface must have the method;
+        // checked later) and `async`. `private` and `override` are ordinary words
+        // elsewhere, so they count only when a member follows.
         bool isPublic = false;
-        if (match({TokenType::PUB})) {
-            isPublic = true;
-        } else if (checkWord("private") &&
-                   (peekTypeAt(1) == TokenType::FN || peekTypeAt(1) == TokenType::VAR ||
-                    peekTypeAt(1) == TokenType::VAL || peekTypeAt(1) == TokenType::CONSTRUCTOR)) {
-            advance(); // `private` states the default explicitly
-        }
-        // `override fn`: a parent class or interface must have the method (checked later)
         bool isOverride = false;
-        if (checkWord("override") && (peekTypeAt(1) == TokenType::FN || peekTypeAt(1) == TokenType::ASYNC)) {
-            advance();
-            isOverride = true;
-        }
         bool isAsync = false;
-        if (check(TokenType::ASYNC) && peekTypeAt(1) == TokenType::FN) {
-            advance();
-            isAsync = true;
+        bool hasVisibility = false;
+        for (;;) {
+            TokenType next = peekTypeAt(1);
+            bool memberFollows = next == TokenType::FN || next == TokenType::VAR || next == TokenType::VAL ||
+                                 next == TokenType::CONSTRUCTOR || next == TokenType::PUB || next == TokenType::ASYNC ||
+                                 (next == TokenType::IDENTIFIER && current + 1 < static_cast<int>(tokens.size()) &&
+                                  (tokens[current + 1].lexeme == "override" || tokens[current + 1].lexeme == "private"));
+            if (check(TokenType::PUB) && !hasVisibility) {
+                advance();
+                isPublic = true;
+                hasVisibility = true;
+            } else if (checkWord("private") && !hasVisibility && memberFollows) {
+                advance();
+                hasVisibility = true;
+            } else if (checkWord("override") && !isOverride && memberFollows) {
+                advance();
+                isOverride = true;
+            } else if (check(TokenType::ASYNC) && !isAsync && next == TokenType::FN) {
+                advance();
+                isAsync = true;
+            } else {
+                break;
+            }
         }
 
         if (match({TokenType::VAR, TokenType::VAL})) {
@@ -397,6 +428,7 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
         } else if (match({TokenType::CONSTRUCTOR})) {
             // Parse constructor as a special function named "constructor"
             Token ctorName = previous(); // "constructor" keyword
+            std::unique_ptr<DocComment> ctorDoc = takePendingDoc();
             consume(TokenType::LEFT_PAREN, "Expect '(' after constructor.");
 
             std::vector<Parameter> parameters;
@@ -433,7 +465,9 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
             consume(TokenType::RIGHT_BRACE, "Expect '}' after constructor body.");
 
             // Create a FunctionDecl with name "constructor"
-            methods.push_back(std::make_unique<FunctionDecl>(ctorName, std::move(parameters), returnType, std::move(body), true));
+            auto ctor = std::make_unique<FunctionDecl>(ctorName, std::move(parameters), returnType, std::move(body), true);
+            ctor->documentation = std::move(ctorDoc);
+            methods.push_back(std::move(ctor));
         } else if (match({TokenType::SEMICOLON})) {
             // A stray ';' between members
         } else {
@@ -447,7 +481,7 @@ std::unique_ptr<Stmt> Parser::classDeclaration() {
     auto cls = std::make_unique<ClassDecl>(name, std::move(superclass), std::move(methods));
     cls->interfaces = std::move(interfaces);
     cls->isInterface = isInterface;
-    cls->documentation = takePendingDoc();
+    cls->documentation = std::move(ownDoc);
     return cls;
 }
 
@@ -487,6 +521,8 @@ std::unique_ptr<Stmt> Parser::structDeclaration() {
 }
 
 std::unique_ptr<Stmt> Parser::enumDeclaration() {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     Token name = consume(TokenType::IDENTIFIER, "Expect enum name.");
     skipTypeParameters(); // enum Maybe<T> { ... }
 
@@ -530,11 +566,13 @@ std::unique_ptr<Stmt> Parser::enumDeclaration() {
     consume(TokenType::RIGHT_BRACE, "Expect '}' after enum body.");
 
     auto enumDecl = std::make_unique<EnumDecl>(name, std::move(values), std::move(payloads));
-    enumDecl->documentation = takePendingDoc();
+    enumDecl->documentation = std::move(ownDoc);
     return enumDecl;
 }
 
 std::unique_ptr<Stmt> Parser::typeAliasDeclaration() {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     // type Handler = Function<Request, Response, void>;
     Token name = consume(TokenType::IDENTIFIER, "Expect type alias name.");
     consume(TokenType::EQUAL, "Expect '=' after type alias name.");
@@ -542,11 +580,13 @@ std::unique_ptr<Stmt> Parser::typeAliasDeclaration() {
     consume(TokenType::SEMICOLON, "Expect ';' after type alias.");
 
     auto typeAlias = std::make_unique<TypeAliasDecl>(name, aliasedType);
-    typeAlias->documentation = takePendingDoc();
+    typeAlias->documentation = std::move(ownDoc);
     return typeAlias;
 }
 
 std::unique_ptr<Stmt> Parser::packageDeclaration() {
+    // Taken now: what is parsed inside the declaration has doc comments of its own
+    std::unique_ptr<DocComment> ownDoc = takePendingDoc();
     // Allow 'async' (a keyword) as a package name: std/async declares `package async;`
     Token name;
     if (check(TokenType::ASYNC)) {
@@ -570,7 +610,7 @@ std::unique_ptr<Stmt> Parser::packageDeclaration() {
         }
         consume(TokenType::RIGHT_BRACE, "Expect '}' after package body.");
         auto pkg = std::make_unique<PackageDecl>(name, std::move(body));
-        pkg->documentation = takePendingDoc();
+        pkg->documentation = std::move(ownDoc);
         return pkg;
     }
     // Go-style: package declaration at top, no braces
@@ -586,7 +626,7 @@ std::unique_ptr<Stmt> Parser::packageDeclaration() {
     }
 
     auto pkg = std::make_unique<PackageDecl>(name, std::move(body));
-    pkg->documentation = takePendingDoc();
+    pkg->documentation = std::move(ownDoc);
     return pkg;
 }
 
@@ -733,6 +773,7 @@ std::unique_ptr<Stmt> Parser::tryStatement() {
 }
 
 std::unique_ptr<Expr> Parser::whenExpression() {
+    Token keyword = previous();
     // when value { ... }     (documented form)
     // when (value) { ... }   (parenthesised subject; parses as a grouping expression)
     // when { cond -> ... }   (no subject: each case is a boolean condition)
@@ -811,7 +852,9 @@ std::unique_ptr<Expr> Parser::whenExpression() {
 
     consume(TokenType::RIGHT_BRACE, "Expect '}' after when body.");
 
-    return std::make_unique<WhenExpr>(std::move(condition), std::move(cases));
+    auto when = std::make_unique<WhenExpr>(std::move(condition), std::move(cases));
+    when->keyword = keyword;
+    return when;
 }
 
 // Parses the head expression of if/while/for/when, where a '{' always starts the
@@ -2211,9 +2254,12 @@ void Parser::synchronize() {
 // --- Documentation Parsing ---
 
 void Parser::consumeDocComment() {
-    // Check if current token is a doc comment
-    if (check(TokenType::DOC_COMMENT)) {
-        Token docToken = advance();
+    // The doc comment in front of the current token, if there is one. A comment that was
+    // in front of something else never carries over.
+    pendingDocComment.reset();
+    auto found = docComments.find(current);
+    if (found != docComments.end()) {
+        const Token& docToken = found->second;
         pendingDocComment = parseDocComment(docToken.docText);
         pendingDocComment->line = docToken.line;
         pendingDocComment->rawText = docToken.docText;
@@ -2325,7 +2371,7 @@ void Parser::saveTag(std::unique_ptr<DocComment>& doc, const std::string& tagNam
         }
 
         doc->params.push_back(param);
-    } else if (tagName == "return") {
+    } else if (tagName == "return" || tagName == "returns") {
         doc->returnDoc = tagContent;
     } else if (tagName == "throws") {
         doc->throws.push_back(tagContent);

@@ -242,6 +242,7 @@ public:
 
     // Visitor Implementation
     void visit(BinaryExpr& expr) override;
+    void evaluateBinary(BinaryExpr& expr);
     void visit(UnaryExpr& expr) override;
     void visit(LiteralExpr& expr) override;
     void visit(VariableExpr& expr) override;
@@ -322,6 +323,7 @@ public:
         // The variable's slot in this scope or an enclosing one, or nullptr
         RuntimeValue* find(const std::string& name) {
             for (Environment* env = this; env; env = env->parent.get()) {
+                if (env->variables.empty()) continue; // a block that declares nothing: no hashing
                 auto it = env->variables.find(name);
                 if (it != env->variables.end()) return &it->second;
             }
@@ -329,12 +331,8 @@ public:
         }
 
         void assign(const std::string& name, RuntimeValue value) {
-            if (variables.count(name)) {
-                variables[name] = value;
-                return;
-            }
-            if (parent) {
-                parent->assign(name, value);
+            if (RuntimeValue* slot = find(name)) {
+                *slot = std::move(value);
                 return;
             }
             throw std::runtime_error("Undefined variable: " + name);
@@ -397,6 +395,7 @@ private:
         std::optional<std::reference_wrapper<std::vector<std::unique_ptr<Stmt>>>> methods;
     };
     std::unordered_map<std::string, Class> classes;
+    std::unordered_set<std::string> programFunctions; // Functions the program itself declares (not a module)
 
     // Storage for parsed module statements to keep them alive
     std::vector<std::vector<std::unique_ptr<Stmt>>> moduleStatements;
@@ -448,7 +447,9 @@ private:
     RuntimeValue applyBinaryOperator(TokenType op, RuntimeValue left, RuntimeValue right);
     void assignTo(Expr* target, const RuntimeValue& value);
     void storeElement(RuntimeValue& container, const RuntimeValue& index, const RuntimeValue& value);
-    void indexInto(RuntimeValue arrayValue, RuntimeValue indexValue);
+    void indexInto(RuntimeValue& arrayValue, const RuntimeValue& indexValue);
+    bool runReturning(Stmt* stmt, RuntimeValue& result);
+    bool callOnArrayInPlace(VariableExpr& receiver, const std::string& method, CallExpr& expr);
     bool whenConditionMatches(Expr* condExpr, const RuntimeValue& subject, bool hasSubject);
     using PatternBindings = std::vector<std::pair<std::string, RuntimeValue>>;
     // Returns true if `pattern` is a destructuring pattern; `matched` says whether it fits.

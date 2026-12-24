@@ -145,6 +145,18 @@ fn __gui_signal_create(initial: any) int;
 fn __gui_signal_get(id: int) any;
 fn __gui_signal_set(id: int, value: any) bool;
 fn __gui_signal_peek(id: int) any;
+fn __gui_signal_bind_text(signalId: int, widgetId: int, closure: any) bool;
+fn __gui_set_click_closure(widgetId: int, closure: any) bool;
+fn __gui_set_change_closure(widgetId: int, closure: any) bool;
+
+// Animations: a value that moves from one number to another over a duration (seconds)
+fn __gui_anim_create(from: float, to: float, duration: float, easing: string) int;
+fn __gui_anim_start(id: int) bool;
+fn __gui_anim_stop(id: int) bool;
+fn __gui_anim_reset(id: int) bool;
+fn __gui_anim_get_value(id: int) float;
+fn __gui_anim_is_running(id: int) bool;
+fn __gui_anim_destroy(id: int) bool;
 fn __gui_effect_create(closure: any) int;
 fn __gui_effect_dispose(id: int) bool;
 fn __gui_computed_create(closure: any) int;

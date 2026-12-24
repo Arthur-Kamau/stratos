@@ -29,6 +29,20 @@ val MULTILINE = 2;         // ^ and $ match line boundaries
 val DOTALL = 4;            // . matches newlines
 val EXTENDED = 8;          // Ignore whitespace and allow comments
 
+// Implemented natively. The pattern comes first, then the text it is applied to.
+fn compile(pattern: string) int;                         // 1 if the pattern is valid, else 0
+fn compileWithFlags(pattern: string, flags: int) int;
+fn matches(pattern: string, text: string) bool;          // the whole text matches
+fn contains(pattern: string, text: string) bool;         // some part of the text matches
+fn find(pattern: string, text: string) int;              // position of the first match, -1 if none
+fn replace(pattern: string, text: string, replacement: string) string;     // the first match
+fn replaceAll(pattern: string, text: string, replacement: string) string;
+fn split(pattern: string, text: string) array<string>;
+fn escape(text: string) string;                          // text with the regex characters escaped
+fn groups(pattern: string, text: string) string;         // capture groups of the first match, ';' between them
+fn findAll(pattern: string, text: string) string;        // positions of all matches, ';' between them
+fn matchAll(pattern: string, text: string) string;       // all matches, '|' between them, groups by ';'
+
 // Pure Stratos implementations - Helper Functions
 
 // Extract all matches (without groups)

@@ -1,0 +1,1 @@
+Argument 1 of 'Counter.add' must be of type 'int', found 'string'

@@ -20,6 +20,7 @@ private:
     int start = 0;
     int current = 0;
     int line = 1;
+    int lineDocEndLine = -1;  // Line of the last `///` doc line, to join consecutive ones
     int column = 1;
 
     static std::unordered_map<std::string, TokenType> keywords;

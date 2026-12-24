@@ -75,6 +75,7 @@ fn parseFile(path: string) Result<JsonValue, Error>;
 fn jsonStringify(value: any) string;
 fn jsonStringifyPretty(value: any, indent: string) string;
 fn jsonUnmarshal(json: string, prototype: any) any;
+fn getStringPath(value: JsonValue, path: string) string;   // the string at a key or dotted path, "" if none
 fn writeToFile(value: JsonValue, path: string) Result<void, Error>;
 
 // Value constructors

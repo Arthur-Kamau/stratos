@@ -3,7 +3,9 @@
 
 Every ```stratos block in docs/src, docs/user, README.md and CLAUDE.md is given to
 `stratos check --syntax` (lexer and parser only: the blocks are fragments, not whole
-programs). A block that is meant to be invalid is fenced as ```stratos-invalid and skipped.
+programs). A block that is meant to be invalid is fenced as ```stratos-invalid, a listing
+of signatures as ```stratos-api and syntax that is only proposed as ```stratos-proposed:
+those are not Stratos programs and are skipped.
 
 Blocks known not to parse are listed in scripts/doc-snippets-known-bad.txt by a hash of their
 text. The check fails when a block that is not listed does not parse, and when a listed

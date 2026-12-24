@@ -1,152 +1,540 @@
 // Stratos EBNF Grammar
+//
+// This file describes what the hand-written parser accepts
+// (src/src/parser/Parser.cpp, with src/src/lexer/Lexer.cpp for the tokens).
+// When the two disagree, the parser is right and this file is out of date.
+//
+// Notation
+//   rule ::= ...      definition
+//   "text"            a terminal, spelled exactly so
+//   a | b             alternatives
+//   ( ... )           grouping
+//   x?  x*  x+        optional, zero or more, one or more
+//   // ...            comment
+//
+// The parser is more permissive than a tidy grammar in several places (optional
+// semicolons, modifiers that are accepted and ignored, type arguments that are skipped
+// rather than parsed). Those places are described as they are and marked "Permissive".
+// What is accepted here is not always meaningful: later stages (the semantic analyzer,
+// the interpreter) reject more.
 
-// Program Structure
+
+// ===========================================================================
+// 1. Words
+// ===========================================================================
+//
+// Reserved words (the lexer never gives these out as IDENTIFIER):
+//
+//   and as async await bool break case class constructor continue defer double else
+//   enum false fn for i8 i16 i32 i64 if int interface isize f32 f64 None not Optional
+//   or package pub return select struct super this true type u8 u16 u32 u64 unit use
+//   usize val var void when while
+//
+// Note what is NOT reserved: string, float, char, any, array, map, Array, Map, Result,
+// Option, Some, Ok, Err, print, println. They are ordinary identifiers that the later
+// stages know by name.
+//
+// Contextual words. These are plain IDENTIFIER tokens; the parser gives them a meaning
+// only in the positions shown, and they stay usable as names of variables, functions,
+// fields and modules everywhere else (`concurrent.go(...)`, `val step = 2;`):
+//
+//   private    before fn/val/var/class/struct/enum/async at declaration level;
+//              before a member in a class body
+//   override   before a member in a class body
+//   loop       when "{" follows:                    loop { ... }
+//   try        when "{" follows:                    try { ... } catch ...
+//   catch      after a try block, when "(", "{" or `IDENTIFIER {` follows
+//   finally    after a try block or catch clause, when "{" follows
+//   throw      at the start of a statement, unless ".", "=", ";" or "(" follows
+//              (so `throw(x);` is a call of a function named throw); and directly
+//              after "?:"
+//   go         at the start of a statement, when "fn", an IDENTIFIER or "this" follows
+//   expect     at the start of an operand, when an IDENTIFIER, "this", "await" or
+//              "async" follows
+//   in         in a for loop header; at the start of a when pattern
+//   is         at the start of a when pattern
+//   step       after the right operand of a range
+//   downTo     between the two operands of a range
+//
+// (At the start of a when pattern, `in` and `is` are read as ordinary names when the
+// next token is "->" / "=>" or ",".)
+//
+// Some reserved words are accepted as names in a few places:
+
+memberName     ::= IDENTIFIER
+                 | "use" | "for" | "if" | "while" | "return" | "var" | "val" | "true"
+                 | "false" | "select" | "type" | "when" | "case" | "defer" | "as"
+                 | "async" | "await" | "package" | "enum" | "struct" | "class"
+                 | "interface" | "break" | "continue" | "not" | "and" | "or" | "int"
+                 | "double" | "bool" | "void" | "unit"
+                 // after "." and "?.", as a method name, as an enum payload field, as a
+                 // struct-literal field, in an import list and in a dotted module path.
+                 // Only the word spellings: "&&", "||" and "!" are not names.
+
+moduleName     ::= IDENTIFIER | "async"          // std/async is `package async;`
+
+
+// ===========================================================================
+// 2. Program and declarations
+// ===========================================================================
+
 program        ::= declaration* EOF
 
-declaration    ::= varDecl
-                 | fnDecl
-                 | classDecl
-                 | structDecl
-                 | interfaceDecl
-                 | enumDecl
-                 | typeAliasDecl
-                 | packageDecl
-                 | useStatement
-                 | stmt
+declaration    ::= visibility? ( varDecl | fnDecl | classDecl | structDecl | enumDecl )
+                 | "pub"? ( interfaceDecl | typeAliasDecl | packageDecl | useDecl | statement )
+                 // Declarations and statements mix freely, at the top level and in every
+                 // block.
+                 // Permissive: "pub" is consumed before anything, including a statement;
+                 // it is recorded only for val/var. "private" is recognised only before
+                 // fn, val, var, class, struct, enum and async. On a top-level function
+                 // "private" keeps it inside its package; functions are public otherwise.
 
-// Declarations
-varDecl        ::= ("val" | "var") IDENTIFIER (":" type)? ("=" expression)? ";"
-fnDecl         ::= ("async")? "fn" IDENTIFIER ("<" typeList ">")? "(" paramList? ")" (type)? block
-classDecl      ::= "class" IDENTIFIER ("<" typeList ">")? (":" IDENTIFIER)? "{" classMember* "}"
-structDecl     ::= "struct" IDENTIFIER ("<" typeList ">")? "{" structMember* "}"
-interfaceDecl  ::= "interface" IDENTIFIER ("<" typeList ">")? "{" fnSignature* "}"
-enumDecl       ::= "enum" IDENTIFIER "{" enumList "}"
+visibility     ::= "pub" | "private"
+
+// --- Variables -------------------------------------------------------------
+
+varDecl        ::= ( "val" | "var" ) varBinding ";"
+varBinding     ::= varName ( ":" type )? ( "=" expression )?
+                 | "(" IDENTIFIER ( "," IDENTIFIER )* ")" "=" expression    // val (a, b) = pair;
+                 | "{" IDENTIFIER ( "," IDENTIFIER )* "}" "=" expression    // val {name, age} = person;
+varName        ::= IDENTIFIER | "type" | "select"
+
+// --- Functions -------------------------------------------------------------
+
+fnDecl         ::= "async"? "fn" fnName typeParams? "(" paramList? ")" returnType? fnBody
+                 // At declaration level `fn` followed by "(" is not a declaration but a
+                 // function value (see lambda), and `async` followed by "." is the module
+                 // (`async.delay(10);`).
+fnName         ::= IDENTIFIER
+                 | "select"                      // only when "(" follows (std/concurrent)
+returnType     ::= ":"? type                     // `fn f() int` and `fn f(): int`; void if absent
+fnBody         ::= block
+                 | ARROW expression ";"          // fn double(x: int) int => x * 2;
+                 | ";"                           // signature only: interface methods and
+                                                 // natively implemented std functions.
+                                                 // Permissive: accepted on any function.
+
+paramList      ::= param ( "," param )*          // no trailing comma
+param          ::= "..."? IDENTIFIER ( ":" type )? ( "=" expression )?
+                 // "..." makes the parameter variadic; a missing type means `any`
+
+typeParams     ::= "<" typeParam ( "," typeParam )* ">"
+typeParam      ::= IDENTIFIER
+                 // Permissive: the parser does not parse type parameters. It skips every
+                 // token from "<" to the matching ">" (">>" closes two levels).
+
+// --- Classes and interfaces ------------------------------------------------
+
+classDecl      ::= "class" IDENTIFIER typeParams? heritage? classBody
+interfaceDecl  ::= "interface" IDENTIFIER typeParams? heritage? classBody
+                 // Permissive: both share one rule, so an interface body may hold anything
+                 // a class body may. An interface method is normally a signature: `fn f() int;`
+
+heritage       ::= ":" IDENTIFIER ( "," IDENTIFIER )*
+                 // `class C : Base, P, Q` - at most one of the names is a class, the rest
+                 // are interfaces (checked later). Plain names only: no dots, no type
+                 // arguments.
+
+classBody      ::= "{" ( classMember | ";" )* "}"       // a stray ";" between members is skipped
+classMember    ::= memberModifier* ( varDecl | methodDecl | constructorDecl )
+memberModifier ::= "pub" | "private" | "override"
+                 // In any order, each at most once, "pub" and "private" not together.
+                 // Members are private unless marked "pub"; "private" states that default.
+                 // Permissive: the modifiers are accepted before fields and constructors
+                 // too; "override" is recorded only on methods.
+
+methodDecl     ::= "async"? "fn" memberName typeParams? "(" paramList? ")" returnType? fnBody
+                 // "async" has to stand directly before "fn": `pub override async fn f()`,
+                 // not `async pub fn f()`.
+
+constructorDecl ::= "constructor" "(" ( ctorParam ( "," ctorParam )* )? ")" block
+ctorParam      ::= IDENTIFIER ( ":" type )? ( "=" expression )?      // not variadic
+
+// A field is a varDecl and so may have an initialiser: `var count: int = 0;`
+
+// --- Structs ---------------------------------------------------------------
+
+structDecl     ::= "struct" IDENTIFIER typeParams? "{" structMember* "}"
+structMember   ::= "pub"? IDENTIFIER ":" type ( ";" | "," )?
+                 // Fields end with ";" (a "," is taken too). The terminator may be left
+                 // out only before the closing "}". Fields are public; "pub" is redundant.
+
+// --- Enums -----------------------------------------------------------------
+
+enumDecl       ::= "enum" IDENTIFIER typeParams? "{" ( enumVariant ( "," enumVariant )* ","? )? "}"
+enumVariant    ::= IDENTIFIER ( "(" ( payloadField ( "," payloadField )* )? ")" )?
+payloadField   ::= memberName ( ":" type )?      // Custom(r: int, g: int, b: int)
+
+// --- Type aliases ----------------------------------------------------------
+
 typeAliasDecl  ::= "type" IDENTIFIER "=" type ";"
 
-paramList      ::= param ("," param)*
-param          ::= ("..."?) IDENTIFIER (":" type)? ("=" expression)?
+// --- Packages and imports --------------------------------------------------
 
-classMember    ::= varDecl | fnDecl | constructor
-structMember   ::= IDENTIFIER ":" type ("," | ";")?
-fnSignature    ::= "fn" IDENTIFIER ("<" typeList ">")? "(" paramList? ")" (type)? ";"
-constructor    ::= "constructor" "(" paramList? ")" block
+packageDecl    ::= "package" moduleName ( "." memberName )* packageBody
+packageBody    ::= "{" declaration* "}"          // old block form
+                 | ";"? declaration*             // the rest of the file is the package
+                 // `package std.fs;` : the package is known by its last segment.
+                 // Permissive: the ";" may be left out.
 
-// Types
-type           ::= "int" | "double" | "string" | "bool" | "void" | "unit" | "char"
-                 | "Optional" "<" type ">"
-                 | "Array" "<" type ">"
-                 | "map" "<" type "," type ">"
-                 | "Function" ("<" typeList ">")?
-                 | IDENTIFIER // User defined types
-                 | "i8" | "i16" | "i32" | "i64"
-                 | "u8" | "u16" | "u32" | "u64"
-                 | "f32" | "f64"
-                 | "usize" | "isize"
+useDecl        ::= "use" moduleName ( "." memberName )* importList? ( "as" IDENTIFIER )? ";"?
+importList     ::= "." "{" ( memberName ( "," memberName )* )? "}"
+                 //   use math;              the module, used as math.sqrt(x)
+                 //   use net.http;          found as net/http, bound as http
+                 //   use math as m;         m.sqrt(x)
+                 //   use math.{sqrt, PI};   also makes sqrt and PI usable unprefixed
+                 // The import list needs at least one module segment before it.
+                 // Permissive: the ";" may be left out.
 
-typeList       ::= type ("," type)*
 
-// Statements
-stmt           ::= exprStmt
-                 | ifStmt
+// ===========================================================================
+// 3. Types
+// ===========================================================================
+
+type           ::= "Optional" "<" type ">"
+                 | fnType
+                 | namedType
+
+namedType      ::= typeName ( "." IDENTIFIER )* typeArgs? "*"* "?"?
+                 // json.JsonValue, Result<string, Error>, array<int>, map<string, int>,
+                 // u8* (pointer, for FFI), string? (optional; one "?" only)
+
+typeName       ::= IDENTIFIER
+                 | "int" | "double" | "bool" | "void" | "unit"
+                 | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
+                 | "f32" | "f64" | "usize" | "isize"
+                 | "async"                       // async.Promise<T>
+                 // string, float, char, any, array, Array, map, Map, Result, Option,
+                 // Future, Channel and user types are all IDENTIFIER here.
+                 // (An accident of the implementation: a string literal is also taken
+                 // as a type name. Nothing relies on it.)
+
+typeArgs       ::= "<" type ( "," type )* ">"
+                 // Permissive: after a typeName the parser does not parse the arguments;
+                 // it copies every token from "<" to the matching ">" (">>" closes two
+                 // levels), so anything balanced is accepted.
+
+fnType         ::= "fn" "(" ( fnTypeParam ( "," fnTypeParam )* )? ")" type?
+fnTypeParam    ::= ( IDENTIFIER ":" )? type      // fn(Context) void, fn(a: int, b: int) int
+                 // The result type is taken whenever a type can start at that point.
+                 // No "*" or "?" suffix on a function type.
+
+castType       ::= "Optional" "<" castType ">"
+                 | typeName ( "." IDENTIFIER )* typeArgs?
+                 // The type after "as": no "*" (it would be read as multiplication), no
+                 // "?" suffix (it would be read as a conditional), no function type, and
+                 // not "unit".
+
+
+// ===========================================================================
+// 4. Statements
+// ===========================================================================
+
+statement      ::= ifStmt
                  | whileStmt
                  | forStmt
+                 | loopStmt
                  | returnStmt
                  | breakStmt
                  | continueStmt
+                 | deferStmt
+                 | selectStmt
+                 | tryStmt
+                 | throwStmt
+                 | goStmt
                  | block
-                 | printStmt
+                 | exprStmt
 
-exprStmt       ::= expression ("++" | "--")? ";"   // i++ and i-- are statements, not expressions
 block          ::= "{" declaration* "}"
-ifStmt         ::= "if" expression stmt ("else" stmt)?
-whileStmt      ::= "while" expression stmt
-forStmt        ::= "for" ("val" | "var") IDENTIFIER (":" type)? "in" expression stmt
+                 // At the start of a statement "{" always opens a block, never a map
+                 // literal.
+
+ifStmt         ::= "if" headExpr statement ( "else" statement )?
+                 // if x > 0 { ... } else if x < 0 { ... } else { ... }
+                 // Parentheses round the condition are just a grouping expression.
+                 // An "if" at the start of a statement is always this form; the
+                 // expression form (ifExpr) is used inside expressions.
+whileStmt      ::= "while" headExpr statement
+forStmt        ::= "for" ( "val" | "var" )? IDENTIFIER ( ":" type )? "in" headExpr statement
+                 // for i in 0..10 { }      for i in 10 downTo 0 step 2 { }
+                 // for item in items { }   No parentheses round the header.
+loopStmt       ::= "loop" block                  // loop { ... } is while true { ... }
 returnStmt     ::= "return" expression? ";"
 breakStmt      ::= "break" ";"
 continueStmt   ::= "continue" ";"
-printStmt      ::= "print" "(" expression ")" ";"
+deferStmt      ::= "defer" statement             // defer f.close();   defer { ... }
+throwStmt      ::= "throw" expression ";"
+goStmt         ::= "go" expression ";"
+                 // go worker(ch);          the call runs in a new goroutine
+                 // go fn() { ... };        the function value is started
 
-// Expressions (Precedence: lowest to highest)
+tryStmt        ::= "try" block ( catchClause+ finallyClause? | finallyClause )
+catchClause    ::= "catch" ( "(" ( IDENTIFIER ( ":" type )? )? ")" | IDENTIFIER )? block
+                 // catch (e: Error) { }   catch (e) { }   catch e { }   catch { }
+finallyClause  ::= "finally" block
+
+selectStmt     ::= "select" "{" selectCase* "}"
+                 // `select` followed by "(" is a call of a function named select instead.
+selectCase     ::= "case" selectOp ":" statement
+                 | "else" ":" statement
+selectOp       ::= logicOr ( "<-" logicOr )?
+                 // case v <- ch:      receive into v (the left side is a single name)
+                 // case ch <- v:      send (the left side is anything else)
+                 // case ch.receive(): a plain expression counts as a receive
+                 // The body is ONE statement, which may be a block. "<-" exists only here.
+
+exprStmt       ::= expression ( "++" | "--" )? ";"
+                 | whenExpr ";"?
+                 // `i++;` and `i--;` are statements, not expressions: `x = i++` does not
+                 // parse. The operand must be a variable, a field (a.b) or an element (a[i]).
+                 // A statement that is exactly a `when` ends at its closing brace; the ";"
+                 // is optional.
+
+// headExpr is `expression` in the head of if/while/for/when/expect, where a "{" always
+// starts the body: `if done { }` is not the struct literal `done { }`. Struct literals
+// are allowed again inside parentheses, call arguments and struct-literal fields.
+headExpr       ::= expression
+
+
+// ===========================================================================
+// 5. Expressions (lowest precedence first)
+// ===========================================================================
+
 expression     ::= assignment
 
-assignment     ::= range (("=" | "+=" | "-=" | "*=" | "/=" | "%=") assignment)?
+assignment     ::= range ( "?" assignment ":" assignment        // conditional: c ? a : b
+                         | assignOp assignment                   // right-associative
+                         )?
+assignOp       ::= "=" | "+=" | "-=" | "*=" | "/=" | "%="
                  // the left side must be a variable, a field (a.b) or an element (a[i])
 
-range          ::= pipe ((".." | "..=") pipe)?   // a..b excludes b, a..=b includes it
+range          ::= pipe ( rangeOp pipe ( "step" pipe )? )?
+rangeOp        ::= ".."                          // a..b     excludes b
+                 | "..="                         // a..=b    includes b
+                 | "downTo"                      // a downTo b   counts down, includes b
+                 // not associative: `a..b..c` does not parse
 
-pipe           ::= ternary ("|>" ternary)*      // x |> f  is f(x);  x |> f(a)  is f(x, a)
+pipe           ::= logicOr ( "|>" logicOr )*     // x |> f  is f(x);  x |> f(a)  is f(x, a)
+logicOr        ::= logicAnd ( ( "||" | "or" ) logicAnd )*
+logicAnd       ::= bitwiseOr ( ( "&&" | "and" ) bitwiseOr )*
+bitwiseOr      ::= bitwiseXor ( "|" bitwiseXor )*
+bitwiseXor     ::= bitwiseAnd ( "^" bitwiseAnd )*
+bitwiseAnd     ::= equality ( "&" equality )*
+equality       ::= comparison ( ( "==" | "!=" ) comparison )*
+comparison     ::= elvis ( ( "<" | "<=" | ">" | ">=" ) elvis )*
 
-ternary        ::= "if" "(" expression ")" expression "else" expression  // If-Expression
-                 | logicOr
+elvis          ::= bitwiseShift ( "?:" elvisFallback )?
+elvisFallback  ::= elvis                         // right-associative
+                 | "return" expression?          // a ?: return x   leaves the function
+                 | "break"
+                 | "continue"
+                 | "throw" expression
+                 // a ?: b is a when it has a value, otherwise b. Tighter than comparison,
+                 // looser than shift and arithmetic.
 
-logicOr        ::= logicAnd ("||" logicAnd)*
-logicAnd       ::= equality ("&&" equality)*
-bitwiseOr      ::= bitwiseXor ("|" bitwiseXor)*
-bitwiseXor     ::= bitwiseAnd ("^" bitwiseAnd)*
-bitwiseAnd     ::= equality ("&" equality)*
-equality       ::= comparison (("==" | "!=") comparison)*
-comparison     ::= bitwiseShift (("<" | "<=" | ">" | ">=") bitwiseShift)*
-bitwiseShift   ::= term (("<<" | ">>") term)*
-term           ::= factor (("+" | "-") factor)*
-factor         ::= unary (("*" | "/" | "%") unary)*
+bitwiseShift   ::= term ( ( "<<" | ">>" ) term )*
+term           ::= factor ( ( "+" | "-" ) factor )*
+factor         ::= cast ( ( "*" | "/" | "%" ) cast )*
 
-unary          ::= ("!" | "-" | "not" | "async") unary
-                 | primary
+cast           ::= unary ( "as" "?"? castType )?
+                 // x as float;  x as? int  is the safe cast (None instead of an error).
+                 // "as?" is the two tokens "as" "?". One cast per operand: write
+                 // `(x as float) as string` to chain.
+
+unary          ::= ( "!" | "not" | "-" | "~" ) unary
+                 | "await" unary
+                 | postfix
+
+postfix        ::= structLiteral
+                 | primary postfixOp*
+postfixOp      ::= "(" argList? ")"              // call
+                 | typeArgs "(" argList? ")"     // generic call: Array<int>(), parse<T>(s)
+                 | "[" expression "]"            // index; a range inside slices: xs[1..3]
+                 | "." memberName                // member access
+                 | "?." memberName ( "(" argList? ")" )?
+                                                 // safe navigation: None when the left
+                                                 // side has no value
+                 // "<" is read as the start of type arguments only when the matching ">"
+                 // is followed by "(" (or by a struct-literal "{"); otherwise it is the
+                 // comparison operator.
+
+argList        ::= arg ( "," arg )*              // no trailing comma
+arg            ::= IDENTIFIER ":" expression     // named argument: greet(name: "B")
+                 | "..." expression              // spread: sum(...xs)
+                 | expression
+
+structLiteral  ::= IDENTIFIER typeArgs? structFields            // Point { x: 1.0, y: 2.0 }
+                 | IDENTIFIER "." IDENTIFIER typeArgs structFields
+                                                 // io.Result<string, Error> { ... }
+structFields   ::= "{" ( fieldInit ( "," fieldInit )* ","? )? "}"
+fieldInit      ::= memberName ":" expression
+                 // Recognised by looking ahead for `{ IDENTIFIER :` or `{ }`, and not in a
+                 // headExpr. Nothing may follow a struct literal directly: write
+                 // `(Point { x: 1, y: 2 }).x`. A module-qualified name is accepted only
+                 // with type arguments.
 
 primary        ::= NUMBER
-                 | STRING
+                 | STRING                        // including interpolated strings
                  | CHAR
-                 | "true" | "false"
-                 | "None"
+                 | "true" | "false" | "None"
                  | IDENTIFIER
-                 | "(" expression ")"
-                 | callOrAccess
-                 | instantiation
+                 | "this"
+                 | "super"                       // only as super(...) or super.name
+                 | "Optional"                    // only as Optional.name: Optional.some(v)
+                 | "select"                      // only as select(...)
+                 | "async"                       // the module: async.delay(10)
                  | lambda
+                 | ifExpr
+                 | whenExpr
+                 | expectExpr
+                 | "(" expression ")"
                  | arrayLiteral
                  | mapLiteral
 
+arrayLiteral   ::= "[" ( expression ( "," expression )* )? "]"      // no trailing comma
+mapLiteral     ::= "{" ( mapEntry ( "," mapEntry )* )? "}"          // no trailing comma
+mapEntry       ::= mapKey ":" expression
+mapKey         ::= IDENTIFIER                    // {name: "x"} is the key "name"
+                 | STRING                        // not an interpolated string
+                 | NUMBER                        // an integer; {1: "one"} has the key "1"
 
-callOrAccess   ::= IDENTIFIER (
-                     "(" argList? ")" // Function call
-                   | "." IDENTIFIER   // Member access
-                   | "?." IDENTIFIER  // Safe access
-                   | "[" expression "]" // Index access
-                   )*
+// --- Function values -------------------------------------------------------
 
-instantiation  ::= IDENTIFIER "(" argList? ")" // Simplified, overlaps with call
+lambda         ::= "fn" "(" lambdaParams? ")" type? ( ARROW lambdaBody | block )
+                 //   fn(x: int) int => x * 2        fn(x) { return x * 2; }
+                 | "(" ")" ARROW lambdaBody
+                 //   () => 42
+                 | "(" IDENTIFIER ")" ARROW lambdaBody
+                 //   (x) => x * 2
+                 | "(" IDENTIFIER ( "," lambdaParam )+ ")" ARROW lambdaBody
+                 //   (a, b) => a + b                (a, b: int) => a + b
+                 | "(" IDENTIFIER ":" type ( "," lambdaParam )* ")" type? ARROW lambdaBody
+                 //   (x: int) => x * 2              (a: int, b: int) int => a + b
+                 | "async" "(" ( IDENTIFIER ( "," IDENTIFIER )* )? ")" ARROW lambdaBody
+                 //   async () => { ... }            async (a, b) => a + b
+lambdaParams   ::= lambdaParam ( "," lambdaParam )*
+lambdaParam    ::= IDENTIFIER ( ":" type )?
+lambdaBody     ::= block | expression            // "{" starts a block here, not a map literal
+                 // Parameter and result types of a function value are read and dropped.
+                 // No default values and no variadic parameter. There is no bare
+                 // `x => x * 2` form: the parameter list always has parentheses.
 
-lambda         ::= "(" paramList? ")" "=>" (expression | block)
+// --- if, when, expect as expressions ---------------------------------------
 
-arrayLiteral   ::= "[" argList? "]"
+ifExpr         ::= "if" "(" expression ")" expression "else" expression
+                 // val sign = if (x < 0) -1 else 1;   Parentheses and "else" are required.
+                 // The same thing as `x < 0 ? -1 : 1`.
 
-mapLiteral     ::= "map" "[" (mapEntry ("," mapEntry)*)? "]"
-mapEntry       ::= expression ":" expression
+whenExpr       ::= "when" whenSubject? "{" whenArm* "}"
+whenSubject    ::= headExpr                      // when x { ... }   when (x) { ... }
+                 | "(" ")"                       // explicit empty subject
+                 // Without a subject each pattern is a boolean condition.
+whenArm        ::= ( "else" | whenPattern ( "," whenPattern )* ( "if" expression )? ) ARROW whenBody
+whenPattern    ::= "in" range                    // in 4..10, in list
+                 | "is" type                     // runtime type test
+                 | expression                    // compared with the subject for equality
+                 // Patterns that take a value apart - None, Some(x), Ok(v), Err(e),
+                 // Color.Custom(r, g, b), with "_" to ignore a part - are ordinary
+                 // expressions to the parser; the interpreter reads them as patterns.
+                 // `pattern if condition ->` is a guard.
+whenBody       ::= block ( "," | ";" )?
+                 | statement
+                 // An arm that is an expression may end with ";" or ",", or with nothing
+                 // when the next token is on a later line or is the "}" that closes the
+                 // when: `1 -> "one"`. Any other statement keeps its own ending
+                 // (`else -> return 0;`). A declaration (val/var/fn) needs a block.
+                 // "++" / "--" are allowed as in exprStmt.
 
-argList        ::= expression ("," expression)*
+expectExpr     ::= "expect" headExpr "else" ( "(" IDENTIFIER ")" )? block
+                 // val v = expect parse(s) else { return; };
+                 // val v = expect parse(s) else (e) { println(e); return; };
+                 // (e) names the failure: the Err payload, the thrown value, or None.
 
-enumList       ::= IDENTIFIER ("," IDENTIFIER)*
+// `throw` is not a general expression. It is a statement (throwStmt), and it may stand
+// after "?:" (elvisFallback). `await` is a prefix operator (unary).
+// There are no binary `is` / `in` operators: both exist only in when patterns and
+// (`in`) in the for header.
 
-packageDecl    ::= "package" IDENTIFIER (";" | block)
-useStatement   ::= "use" IDENTIFIER ("as" IDENTIFIER)? ";"
 
-// Lexical: literals
-NUMBER         ::= DEC ("." DEC)? (("e" | "E") ("+" | "-")? DEC)?
-                 | "0x" HEX | "0b" BIN | "0o" OCT
-                 // "_" may separate digits (1_000). A leading zero is not octal: 010 is ten.
-STRING         ::= '"' char* '"'
-                 | '"""' char* '"""'             // may span lines and contain '"'
-                 // both forms support \ escapes and $name / ${expr} interpolation
+// ===========================================================================
+// 6. Lexical structure
+// ===========================================================================
 
-// when: patterns and guards
-whenExpr       ::= "when" expression? "{" whenCase* "}"
-whenCase       ::= (pattern ("," pattern)* ("if" expression)? | "else") "->" (block | stmt)
-pattern        ::= "in" range                         // membership in a range or collection
-                 | "is" type                          // runtime type test
-                 | "None"
-                 | ("Some" | "Ok" | "Err") "(" subpattern ")"
-                 | IDENTIFIER "." IDENTIFIER "(" (subpattern ("," subpattern)*)? ")"   // Enum.Variant(...)
-                 | expression                         // compared with the subject for equality
-subpattern     ::= IDENTIFIER                         // binds the payload value; "_" ignores it
-                 | pattern
-// In a guarded case, a bare IDENTIFIER that is not a variable in scope names the subject.
+IDENTIFIER     ::= ( LETTER | "_" ) ( LETTER | DIGIT | "_" )*      // ASCII letters only,
+                                                                  // and not a reserved word
+
+ARROW          ::= "->" | "=>"
+                 // One token with two spellings: either is accepted wherever ARROW
+                 // appears. By convention "->" is written in when arms and "=>" in
+                 // expression bodies and function values.
+
+// --- Numbers ---------------------------------------------------------------
+
+NUMBER         ::= DEC_DIGITS ( "." DEC_DIGITS )? ( ( "e" | "E" ) ( "+" | "-" )? DEC_DIGITS )?
+                 | "0" ( "x" | "X" ) HEX_DIGITS
+                 | "0" ( "b" | "B" ) BIN_DIGITS
+                 | "0" ( "o" | "O" ) OCT_DIGITS
+DEC_DIGITS     ::= DIGIT ( "_"? DIGIT )*
+HEX_DIGITS     ::= HEX_DIGIT ( "_"? HEX_DIGIT )*
+BIN_DIGITS     ::= BIN_DIGIT ( "_"? BIN_DIGIT )*
+OCT_DIGITS     ::= OCT_DIGIT ( "_"? OCT_DIGIT )*
+                 // "_" may separate digits (1_000), one at a time and only between two
+                 // digits. A leading zero is not octal: 010 is ten. A number with "." or
+                 // an exponent is a float, any other is an int. There are no type
+                 // suffixes (no 10u8, no 1.5f), no ".5" and no "1.": a digit stands on
+                 // both sides of the point, so `0..3` and `2.abs()` lex as expected.
+                 // A minus sign is the unary operator, not part of the literal.
+
+// --- Strings and characters ------------------------------------------------
+
+STRING         ::= '"' stringPart* '"'
+                 | '"""' stringPart* '"""'       // may contain unescaped '"'
+stringPart     ::= ESCAPE
+                 | "$" IDENTIFIER                // "Hello, $name!"
+                 | "${" expression "}"           // "Sum: ${a + b}"; may itself contain
+                                                 // string literals and nested braces
+                 | any other character           // including a line break, in both forms
+ESCAPE         ::= "\" ( "n" | "t" | "r" | "\" | '"' | "'" | "0" | "$" | "e" | "b" | "f" )
+                 | "\x" HEX_DIGIT HEX_DIGIT?                     // one byte
+                 | "\u" HEX_DIGIT HEX_DIGIT? HEX_DIGIT? HEX_DIGIT?   // a code point (1 to 4 digits)
+                 | "\u{" HEX_DIGIT+ "}"                          // a code point (1 to 6 digits)
+                 // `\$` is a literal dollar sign. A "$" that is not followed by a
+                 // letter, "_" or "{" is a literal dollar sign too.
+                 // A string with at least one interpolation is a separate token kind
+                 // (INTERPOLATED_STRING); it is a primary, but not a mapKey.
+
+CHAR           ::= "'" ( "\" ( "n" | "t" | "r" | "\" | "'" | "0" ) | any character except "'" ) "'"
+                 // exactly one character (one byte): 'a', '\n', '\''
+
+// --- Comments and white space ----------------------------------------------
+
+LINE_COMMENT   ::= "//" any characters up to the end of the line
+BLOCK_COMMENT  ::= "/*" any characters up to the first "*/"       // does not nest
+DOC_COMMENT    ::= ( "///" any characters up to the end of the line )+
+                 | "/**" any characters up to the first "*/"
+                 // "///" is exactly three slashes ("////" is an ordinary comment), and
+                 // "/**/" is an empty ordinary comment. Consecutive "///" lines make one
+                 // doc comment.
+                 //
+                 // Doc comments are comments: they may stand anywhere a comment may. They
+                 // are taken out of the token stream before parsing and no rule above
+                 // mentions them. One that stands directly before a declaration (fn,
+                 // val/var, class, interface, enum, type, package, a class member)
+                 // becomes its documentation; any other is dropped.
+
+// White space (space, tab, carriage return, line feed) separates tokens and is otherwise
+// ignored. The one place a line break matters is the end of a when arm (see whenBody).
+// There is no automatic semicolon insertion.
+
+// --- Operators and punctuation ---------------------------------------------
+//
+//   ( ) { } [ ] , . ; :
+//   + - * / %          ++ --          = += -= *= /= %=
+//   == != < <= > >=    ! && ||        & | ^ ~ << >>
+//   ? ?. ?:            .. ..= ...     |> -> => <-
+//
+// The lexer takes the longest operator. Two consequences worth knowing:
+//   - ">>" is one token; where it closes two levels of type arguments
+//     (Array<Map<string, int>>) the parser splits it.
+//   - "?." and "?:" are single tokens: `c ?: d` is never the start of a conditional,
+//     and `c ? .5 : d` is not possible anyway (a float needs a leading digit).
