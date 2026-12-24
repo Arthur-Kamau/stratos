@@ -19,7 +19,7 @@ export const tutorialSteps: TutorialStep[] = [
         initialCode: `package main;
 
 fn main() {
-    print("Hello from Stratos!");
+    println("Hello from Stratos!");
 }`
     },
     {
@@ -31,6 +31,7 @@ fn main() {
                 <li><strong>Semicolons:</strong> Every statement must end with a semicolon (<code>;</code>). This is mandatory!</li>
                 <li><strong>Comments:</strong> Use <code>//</code> for single-line and <code>/* */</code> for multi-line comments.</li>
                 <li><strong>Blocks:</strong> Braces <code>{ }</code> are required for all blocks (functions, loops, if-statements).</li>
+                <li><strong>Printing:</strong> <code>println</code> prints a line. <code>print</code> prints without moving to a new line.</li>
             </ul>
             <p class="mb-4">Try removing a semicolon and see what happens!</p>
         `,
@@ -46,7 +47,7 @@ fn main() {
     val x = 10;
     val y = 20;
 
-    print("Sum: " + (x + y));
+    println("Sum: " + (x + y));
 }`
     },
     {
@@ -56,11 +57,11 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Immutable Variables</h3>
             <p class="mb-4">Stratos encourages immutability. Use <code>val</code> for variables that won't change.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Once assigned, values cannot be changed</li>
+                <li>A <code>val</code> is given its value once, where it is declared</li>
                 <li>Safer and makes code more predictable</li>
                 <li>Types can be inferred or explicitly declared</li>
             </ul>
-            <p class="mb-4">Try uncommenting the line that changes <code>name</code> and see the error!</p>
+            <p class="mb-4">Note: the interpreter does not yet stop you from assigning to a <code>val</code> again, so for now this is a rule you keep yourself. Use <code>var</code> for anything that changes.</p>
         `,
         initialCode: `package main;
 
@@ -73,12 +74,10 @@ fn main() {
     // Immutable with explicit type
     val version: double = 1.0;
 
-    // name = "Other"; // This would be an error!
-
-    print("Name: " + name);
-    print("Age: " + age);
-    print("Version: " + version);
-    print("Active: " + isActive);
+    println("Name: " + name);
+    println("Age: " + age);
+    println("Version: " + version);
+    println("Active: " + isActive);
 }`
     },
     {
@@ -90,7 +89,8 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Can be reassigned after declaration</li>
                 <li>Use sparingly - prefer <code>val</code> whenever possible</li>
-                <li>Supports compound assignment operators</li>
+                <li>Compound assignment: <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code></li>
+                <li><code>count++;</code> and <code>count--;</code> add or subtract one. They are statements, not expressions.</li>
             </ul>
         `,
         initialCode: `package main;
@@ -99,18 +99,26 @@ fn main() {
     // Mutable variable
     var count = 0;
 
-    // Increment
+    // Reassign
     count = count + 1;
-    print("Count: " + count);
+    println("Count: " + count);
 
-    // Compound assignment
+    // Compound assignment: += -= *= /= %=
     count += 2;
-    print("Count after +=2: " + count);
+    println("Count after += 2: " + count);
+    count *= 10;
+    println("Count after *= 10: " + count);
+
+    // Increment and decrement (statements only)
+    count++;
+    count--;
+    count--;
+    println("Count after ++, --, --: " + count);
 
     // Another mutable variable
     var message = "Hello";
     message = message + " World!";
-    print(message);
+    println(message);
 }`
     },
     {
@@ -125,6 +133,7 @@ fn main() {
                 <li><code>i8, i16, i32, i64</code>: Fixed-size signed integers</li>
                 <li><code>u8, u16, u32, u64</code>: Fixed-size unsigned integers</li>
                 <li><code>f32, f64</code>: Fixed-size floating-point numbers</li>
+                <li>Integer literals can use <code>_</code> separators (<code>1_000_000</code>) and be written in hex (<code>0xFF</code>), binary (<code>0b1010</code>) or octal (<code>0o17</code>)</li>
             </ul>
         `,
         initialCode: `package main;
@@ -139,11 +148,22 @@ fn main() {
     val doubleVal: double = 3.14159;
     val f64Val: f64 = 2.718;
 
-    print("Integer: " + intVal);
-    print("i32: " + i32Val);
-    print("u64: " + u64Val);
-    print("Double: " + doubleVal);
-    print("f64: " + f64Val);
+    println("Integer: " + intVal);
+    println("i32: " + i32Val);
+    println("u64: " + u64Val);
+    println("Double: " + doubleVal);
+    println("f64: " + f64Val);
+
+    // Other ways to write integers
+    val million = 1_000_000;
+    val hex = 0xFF;
+    val binary = 0b1010;
+    val octal = 0o17;
+
+    println("1_000_000: " + million);
+    println("0xFF: " + hex);
+    println("0b1010: " + binary);
+    println("0o17: " + octal);
 }`
     },
     {
@@ -157,6 +177,8 @@ fn main() {
                 <li><code>char</code>: Single characters (single quotes)</li>
                 <li><strong>String Interpolation:</strong> Use <code>$variable</code> or <code>\${expression}</code> to embed values</li>
                 <li>Concatenation with <code>+</code> operator also works</li>
+                <li>Index a string with <code>name[0]</code> to get one character</li>
+                <li>Triple-quoted strings (<code>"""..."""</code>) can span several lines</li>
             </ul>
         `,
         initialCode: `package main;
@@ -168,19 +190,28 @@ fn main() {
     val y = 20;
 
     // String interpolation with $
-    print("Hello, $name!");
-    print("You are $age years old");
+    println("Hello, $name!");
+    println("You are $age years old");
 
     // Expression interpolation with \${}
-    print("Sum: \${x + y}");
-    print("Next year you'll be \${age + 1}");
+    println("Sum: \${x + y}");
+    println("Next year you'll be \${age + 1}");
 
     // Combining both
-    print("$name's calculation: \${x * y}");
+    println("$name's calculation: \${x * y}");
 
     // Character type
     val initial: char = 'A';
-    print("Initial: " + initial);
+    println("Initial: " + initial);
+
+    // Indexing a string gives one character (zero-based)
+    println("First letter of $name: \${name[0]}");
+    println("Length of $name: \${name.length()}");
+
+    // Triple-quoted strings can span several lines
+    val poem = """Roses are red,
+Violets are blue.""";
+    println(poem);
 }`
     },
     {
@@ -206,13 +237,13 @@ fn main() {
     val showMessage = isActive or hasPermission;
     val isInactive = not isActive;
 
-    print("Can Access: $canAccess");
-    print("Show Message: $showMessage");
-    print("Is Inactive: $isInactive");
+    println("Can Access: $canAccess");
+    println("Show Message: $showMessage");
+    println("Is Inactive: $isInactive");
 
     // Symbol syntax also works
     val result = isActive && !hasPermission;
-    print("Symbol syntax result: $result");
+    println("Symbol syntax result: $result");
 }`
     },
     {
@@ -233,20 +264,20 @@ fn main() {
 
     // Forced cast (truncates)
     val rounded = pi as int;
-    print("Rounded: $rounded");
+    println("Rounded: $rounded");
 
     // Safe cast (success)
     val num = "123" as? int;
-    print("Parsed: $num");
+    println("Parsed: $num");
 
     // Safe cast (failure returns void)
     val invalid = "abc" as? int;
-    print("Invalid result: '$invalid'");
+    println("Invalid result: '$invalid'");
 
     // Int to double promotion
     val intVal = 42;
     val doubleVal = intVal as double;
-    print("As double: $doubleVal");
+    println("As double: $doubleVal");
 }`
     },
     {
@@ -270,15 +301,15 @@ fn main() {
     val a = 10;
     val b = 3;
 
-    print("Addition: \${a + b}");
-    print("Subtraction: \${a - b}");
-    print("Multiplication: \${a * b}");
-    print("Division: \${a / b}");
-    print("Modulo: \${a % b}");
+    println("Addition: \${a + b}");
+    println("Subtraction: \${a - b}");
+    println("Multiplication: \${a * b}");
+    println("Division: \${a / b}");
+    println("Modulo: \${a % b}");
 
     val x = 10.0;
     val y = 3.0;
-    print("Float Division: \${x / y}");
+    println("Float Division: \${x / y}");
 }`
     },
     {
@@ -295,6 +326,7 @@ fn main() {
                 <li><code><=</code> Less than or equal to</li>
                 <li><code>>=</code> Greater than or equal to</li>
             </ul>
+            <p class="mb-4">Strings can be compared with <code>==</code>. Comparing strings with <code>!=</code>, <code>&lt;</code> or <code>&gt;</code> does not work yet.</p>
         `,
         initialCode: `package main;
 
@@ -302,17 +334,18 @@ fn main() {
     val x = 5;
     val y = 10;
 
-    print("$x == $y: \${x == y}");
-    print("$x != $y: \${x != y}");
-    print("$x < $y: \${x < y}");
-    print("$x > $y: \${x > y}");
-    print("$x <= $y: \${x <= y}");
-    print("$x >= $y: \${x >= y}");
+    println("$x == $y: \${x == y}");
+    println("$x != $y: \${x != y}");
+    println("$x < $y: \${x < y}");
+    println("$x > $y: \${x > y}");
+    println("$x <= $y: \${x <= y}");
+    println("$x >= $y: \${x >= y}");
 
-    // Compare strings
+    // Strings can be tested for equality
     val str1 = "apple";
     val str2 = "banana";
-    print("'$str1' < '$str2': \${str1 < str2}");
+    println("'$str1' == '$str2': \${str1 == str2}");
+    println("'$str1' == 'apple': \${str1 == "apple"}");
 }`
     },
     {
@@ -325,7 +358,7 @@ fn main() {
                 <li>Simple if statement</li>
                 <li>If-else statements</li>
                 <li>If-else if chains</li>
-                <li>Ternary if expressions (returns a value)</li>
+                <li>If expressions return a value: <code>if (cond) a else b</code> (the parentheses are required here)</li>
             </ul>
         `,
         initialCode: `package main;
@@ -334,22 +367,22 @@ fn main() {
     val score = 85;
 
     if (score >= 90) {
-        print("A Grade");
+        println("A Grade");
     } else if (score >= 80) {
-        print("B Grade");
+        println("B Grade");
     } else if (score >= 70) {
-        print("C Grade");
+        println("C Grade");
     } else {
-        print("Need Improvement");
+        println("Need Improvement");
     }
 
     // If as expression (returns value)
     val status = if (score >= 70) "Passed" else "Failed";
-    print("Status: $status");
+    println("Status: $status");
 
     // Using logical operators
     val hasBonus = score >= 80 and score < 90;
-    print("Has bonus: $hasBonus");
+    println("Has bonus: $hasBonus");
 }`
     },
     {
@@ -362,6 +395,7 @@ fn main() {
                 <li>Execute code repeatedly while condition is true</li>
                 <li>Can use <code>break</code> to exit early</li>
                 <li>Can use <code>continue</code> to skip to next iteration</li>
+                <li><code>loop { ... }</code> repeats until a <code>break</code></li>
             </ul>
         `,
         initialCode: `package main;
@@ -370,20 +404,30 @@ fn main() {
     var count = 1;
 
     while (count <= 5) {
-        print("Count: $count");
-        count += 1;
+        println("Count: $count");
+        count++;
     }
 
-    print("Loop finished!");
+    println("Loop finished!");
 
-    // With break
+    // continue skips the rest of this iteration
+    var n = 0;
+    while (n < 6) {
+        n++;
+        if (n % 2 == 0) {
+            continue;
+        }
+        println("Odd: $n");
+    }
+
+    // loop repeats until break
     var i = 0;
-    while (true) {
-        i += 1;
+    loop {
+        i++;
         if (i > 3) {
             break;
         }
-        print("i = $i");
+        println("i = $i");
     }
 }`
     },
@@ -394,30 +438,44 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">For Loop</h3>
             <p class="mb-4">Loop over ranges or collections.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Range loops: <code>for val i in 1..5</code> (inclusive)</li>
-                <li>Use <code>val</code> to declare the loop variable</li>
-                <li>Loop variables are immutable by default</li>
+                <li><code>for i in 1..5</code> counts 1 to 4: <code>..</code> leaves out the end</li>
+                <li><code>for i in 1..=5</code> counts 1 to 5: <code>..=</code> includes the end</li>
+                <li>No parentheses around <code>i in 1..5</code></li>
                 <li>Works with arrays and other collections</li>
             </ul>
+            <p class="mb-4">A range only counts upwards. To count down or in steps, use a <code>while</code> loop.</p>
         `,
         initialCode: `package main;
 
 fn main() {
-    print("Counting 1 to 5:");
-    for val i in 1..5 {
-        print("i: $i");
+    println("1..5 stops before 5:");
+    for i in 1..5 {
+        println("i: $i");
     }
 
-    print("\\nCounting by twos:");
+    println("\\n1..=5 includes 5:");
+    for i in 1..=5 {
+        println("i: $i");
+    }
+
+    println("\\nOver an array:");
+    val fruits = ["apple", "banana", "cherry"];
+    for fruit in fruits {
+        println("fruit: $fruit");
+    }
+
+    println("\\nCounting by twos:");
     var j = 0;
     while (j <= 10) {
-        print("j: $j");
+        println("j: $j");
         j += 2;
     }
 
-    print("\\nReverse counting:");
-    for val k in 5..1 {
-        print("k: $k");
+    println("\\nReverse counting:");
+    var k = 5;
+    while (k >= 1) {
+        println("k: $k");
+        k--;
     }
 }`
     },
@@ -428,10 +486,11 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Pattern Matching</h3>
             <p class="mb-4">The <code>when</code> expression is a powerful pattern matching construct.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Match against values</li>
-                <li>Handle multiple cases</li>
+                <li>Match against values; each arm ends with a semicolon</li>
+                <li>Several values in one arm: <code>2, 3 -&gt; ...</code></li>
                 <li>Default case with <code>else</code></li>
-                <li>Guards with <code>if</code> for complex conditions</li>
+                <li>Guards: name the value, then test it, as in <code>n if n &lt; 13 -&gt; ...</code></li>
+                <li>Ranges: <code>in 80..90</code> leaves out 90, <code>in 90..=100</code> includes 100</li>
             </ul>
         `,
         initialCode: `package main;
@@ -439,26 +498,43 @@ fn main() {
 fn main() {
     val x = 5;
 
+    // when as an expression: each arm ends with a semicolon
     val message = when (x) {
-        1 -> "One"
-        2 -> "Two"
-        5 -> "Five"
-        else -> "Other"
+        1 -> "One";
+        2, 3 -> "Two or three";
+        5 -> "Five";
+        else -> "Other";
     };
 
-    print("Number: $x");
-    print("Message: $message");
+    println("Number: $x");
+    println("Message: $message");
 
-    // When with guards (conditions)
+    // Guards: bind the value to a name, then test it with if
     val age = 25;
     val category = when (age) {
-        _ if age < 13 -> "Child"
-        _ if age < 20 -> "Teenager"
-        _ if age < 65 -> "Adult"
-        else -> "Senior"
+        n if n < 13 -> "Child";
+        n if n < 20 -> "Teenager";
+        n if n < 65 -> "Adult";
+        else -> "Senior";
     };
 
-    print("Age $age is: $category");
+    println("Age $age is: $category");
+
+    // Ranges: .. excludes the end, ..= includes it
+    val score = 90;
+    val grade = when (score) {
+        in 90..=100 -> "A";
+        in 80..90 -> "B";
+        else -> "C or below";
+    };
+
+    println("Score $score is grade: $grade");
+
+    // when as a statement
+    when (grade) {
+        "A" -> println("Excellent!");
+        else -> println("Keep going!");
+    }
 }`
     },
     {
@@ -471,7 +547,7 @@ fn main() {
                 <li>Function name with parameters</li>
                 <li>Return type after parameters</li>
                 <li>Function body with <code>return</code> statement</li>
-                <li>Single-expression functions with <code>=</code> syntax</li>
+                <li>Single-expression functions with <code>=&gt;</code> syntax</li>
             </ul>
         `,
         initialCode: `package main;
@@ -482,19 +558,19 @@ fn add(a: int, b: int) int {
 }
 
 // Single-expression function
-fn square(x: int) int = x * x;
+fn square(x: int) int => x * x;
 
 // Function without return value
 fn greet(name: string) {
-    print("Hello, $name!");
+    println("Hello, $name!");
 }
 
 fn main() {
     val sum = add(5, 3);
-    print("5 + 3 = $sum");
+    println("5 + 3 = $sum");
 
     val squared = square(4);
-    print("4 squared = $squared");
+    println("4 squared = $squared");
 
     greet("Stratos");
 }`
@@ -515,13 +591,13 @@ fn main() {
 
 // Default parameters
 fn greet(name: string, greeting: string = "Hello") {
-    print("$greeting, $name!");
+    println("$greeting, $name!");
 }
 
 // Variadic parameters
 fn sum(...numbers: int) int {
     var total = 0;
-    for val num in numbers {
+    for num in numbers {
         total += num;
     }
     return total;
@@ -532,7 +608,7 @@ fn main() {
     greet("Bob", "Hi");
 
     val result = sum(1, 2, 3, 4, 5);
-    print("Sum: $result");
+    println("Sum: $result");
 }`
     },
     {
@@ -545,30 +621,37 @@ fn main() {
                 <li>Improves readability of nested calls</li>
                 <li>Data flows from left to right</li>
                 <li>Alternative to deeply nested function calls</li>
+                <li>The piped value becomes the first argument: <code>5 |&gt; add(10)</code> calls <code>add(5, 10)</code></li>
             </ul>
         `,
         initialCode: `package main;
 
-fn increment(x: int) int = x + 1;
-fn double(x: int) int = x * 2;
-fn square(x: int) int = x * x;
+fn increment(x: int) int => x + 1;
+fn twice(x: int) int => x * 2;
+fn square(x: int) int => x * x;
+fn add(x: int, y: int) int => x + y;
 
 fn main() {
     val num = 5;
 
     // Traditional nested calls (hard to read)
-    val result1 = square(double(increment(num)));
+    val result1 = square(twice(increment(num)));
 
     // Pipe operator (much clearer!)
     val result2 = num
         |> increment()
-        |> double()
+        |> twice()
         |> square();
 
-    print("Input: $num");
-    print("After increment: \${num + 1}");
-    print("After double: \${(num + 1) * 2}");
-    print("After square: $result2");
+    println("Input: $num");
+    println("Nested calls: $result1");
+    println("Piped: $result2");
+
+    // The parentheses can be left out
+    println("Without parentheses: \${num |> increment |> twice}");
+
+    // The piped value becomes the first argument
+    println("5 |> add(10): \${num |> add(10)}");
 }`
     },
     {
@@ -581,6 +664,7 @@ fn main() {
                 <li>Simple lambdas: <code>(x) => x * 2</code></li>
                 <li>Multiple parameters: <code>(a, b) => a + b</code></li>
                 <li>Block body: <code>(x) => { ... return value; }</code></li>
+                <li>With types: <code>fn(x: int) int => x * x</code>. The short <code>(x) =></code> form does not take type annotations yet.</li>
                 <li>Closures capture variables from surrounding scope</li>
             </ul>
         `,
@@ -588,28 +672,37 @@ fn main() {
 
 fn main() {
     // Simple lambda
-    val double = (x: int) => x * 2;
-    print("Double 5: \${double(5)}");
+    val twice = (x) => x * 2;
+    println("Twice 5: \${twice(5)}");
 
     // Multiple parameters
-    val add = (a: int, b: int) => a + b;
-    print("5 + 3: \${add(5, 3)}");
+    val add = (a, b) => a + b;
+    println("5 + 3: \${add(5, 3)}");
+
+    // With parameter and return types, use fn
+    val square = fn(x: int) int => x * x;
+    println("4 squared: \${square(4)}");
 
     // Closure (captures outer variable)
     val factor = 10;
-    val multiply = (x: int) => x * factor;
-    print("7 * $factor = \${multiply(7)}");
+    val multiply = (x) => x * factor;
+    println("7 * $factor = \${multiply(7)}");
 
     // Block body with return
-    val factorial = (n: int) => {
+    val factorial = (n) => {
         var result = 1;
-        for val i in 1..n {
+        for i in 1..=n {
             result *= i;
         }
         return result;
     };
 
-    print("5! = \${factorial(5)}");
+    println("5! = \${factorial(5)}");
+
+    // Lambdas as arguments
+    val numbers = [1, 2, 3, 4, 5];
+    println("Doubled: \${numbers.map((x) => x * 2)}");
+    println("Even: \${numbers.filter((x) => x % 2 == 0)}");
 }`
     },
     {
@@ -634,20 +727,20 @@ fn main() {
     // Type inferred array
     val names = ["Alice", "Bob", "Charlie"];
 
-    print("First number: \${numbers[0]}");
-    print("Second name: \${names[1]}");
-    print("Array length: \${numbers.length()}");
+    println("First number: \${numbers[0]}");
+    println("Second name: \${names[1]}");
+    println("Array length: \${numbers.length()}");
 
     // Loop through array
-    print("\\nAll numbers:");
-    for val num in numbers {
-        print("  $num");
+    println("\\nAll numbers:");
+    for num in numbers {
+        println("  $num");
     }
 
     // Loop with index
-    print("\\nNames with index:");
-    for val i in 0..names.length() {
-        print("  $i: \${names[i]}");
+    println("\\nNames with index:");
+    for i in 0..names.length() {
+        println("  $i: \${names[i]}");
     }
 }`
     },
@@ -670,23 +763,23 @@ fn main() {
     val numbers = [10, 20, 30];
     val (a, b, c) = numbers;
 
-    print("a = $a");
-    print("b = $b");
-    print("c = $c");
+    println("a = $a");
+    println("b = $b");
+    println("c = $c");
 
     // Range destructuring
     val (first, second, third) = 1..4;
-    print("\\nFrom range: $first, $second, $third");
+    println("\\nFrom range: $first, $second, $third");
 
     // Partial destructuring (extra elements ignored)
     val coords = [100, 200, 300, 400];
     val (x, y) = coords;
-    print("\\nFirst two: x=$x, y=$y");
+    println("\\nFirst two: x=$x, y=$y");
 
     // Mutable destructuring
     var (m, n) = [5, 10];
     m = m * 2;
-    print("\\nMutable m = $m");
+    println("\\nMutable m = $m");
 }`
     },
     {
@@ -694,40 +787,45 @@ fn main() {
         title: "Maps",
         content: `
             <h3 class="text-lg font-semibold mb-2">Key-Value Pairs</h3>
-            <p class="mb-4">Maps store key-value pairs. Use the <code>maps</code> module for immutable maps.</p>
+            <p class="mb-4">Maps store key-value pairs. Write one with braces: <code>{"key": value}</code>.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Create with <code>maps.create()</code></li>
-                <li>Add entries with <code>.put(key, value)</code></li>
-                <li>Get values with <code>.get(key)</code></li>
-                <li>Check existence with <code>.has(key)</code></li>
+                <li>Type annotation: <code>Map&lt;string, int&gt;</code></li>
+                <li>Add or replace entries with <code>map[key] = value</code> or <code>.put(key, value)</code></li>
+                <li>Get values with <code>map[key]</code> or <code>.get(key)</code></li>
+                <li>Check existence with <code>.containsKey(key)</code></li>
+                <li><code>.size()</code> counts the entries; <code>.keys()</code> and <code>.values()</code> return arrays</li>
             </ul>
+            <p class="mb-4">The keys of a map are not kept in the order you added them.</p>
         `,
         initialCode: `package main;
 
-use maps;
-
 fn main() {
-    // Create an immutable map (returns new map on each operation)
-    val scores = maps.create()
-        .put("Alice", "90")
-        .put("Bob", "85")
-        .put("Charlie", "88");
+    // A map literal: keys on the left, values on the right
+    val scores: Map<string, int> = {"Alice": 90, "Bob": 85};
+
+    // Add or replace entries
+    scores["Charlie"] = 88;
+    scores.put("Dana", 72);
 
     // Get values
-    print("Alice's score: \${scores.get("Alice")}");
+    println("Alice's score: \${scores["Alice"]}");
+    println("Dana's score: \${scores.get("Dana")}");
 
     // Check if key exists
-    print("Bob exists: \${scores.has("Bob")}");
-    print("Dave exists: \${scores.has("Dave")}");
+    println("Bob exists: \${scores.containsKey("Bob")}");
+    println("Eve exists: \${scores.containsKey("Eve")}");
 
     // Map size
-    print("Number of entries: \${scores.size()}");
+    println("Number of entries: \${scores.size()}");
 
-    // Iterate over entries
-    print("\\nAll scores:");
-    for val entry in scores.entries() {
-        print("  \${entry.first}: \${entry.second}");
+    // Iterate over the keys
+    println("\\nAll scores:");
+    for name in scores.keys() {
+        println("  $name: \${scores[name]}");
     }
+
+    // Print the whole map
+    println("\\n$scores");
 }`
     },
     {
@@ -737,45 +835,45 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Handling Missing Values</h3>
             <p class="mb-4"><code>Optional&lt;T&gt;</code> represents a value that may or may not be present.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li><code>Optional.some(value)</code> - Create with a value</li>
-                <li><code>Optional.none()</code> - Create empty</li>
-                <li><code>.isSome()</code>, <code>.isNone()</code> - Check presence</li>
-                <li><code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Get value</li>
+                <li><code>Some(value)</code> - Create with a value</li>
+                <li><code>None</code> - No value</li>
+                <li>Pattern match with <code>when</code>: <code>Some(name) -&gt; ...</code> and <code>None -&gt; ...</code></li>
+                <li><code>.isSome()</code>, <code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
             </ul>
         `,
         initialCode: `package main;
 
 fn findUser(id: int) Optional<string> {
     if (id == 1) {
-        return Optional.some("Alice");
+        return Some("Alice");
     } else if (id == 2) {
-        return Optional.some("Bob");
+        return Some("Bob");
     }
-    return Optional.none();
+    return None;
+}
+
+fn describe(id: int) string {
+    // Pattern matching with when
+    return when (findUser(id)) {
+        Some(name) -> "User $id is $name";
+        None -> "User $id not found";
+    };
 }
 
 fn main() {
-    val user1 = findUser(1);
-    val user2 = findUser(99);
+    println(describe(1));
+    println(describe(2));
+    println(describe(99));
 
     // Check and unwrap
+    val user1 = findUser(1);
     if (user1.isSome()) {
-        print("Found: \${user1.unwrap()}");
+        println("Found: \${user1.unwrap()}");
     }
 
-    if (user2.isNone()) {
-        print("User 99 not found");
-    }
-
-    // Use default value
+    // Use a default value when there is none
     val name = findUser(99).unwrapOr("Guest");
-    print("Name: $name");
-
-    // Pattern matching with when
-    when (findUser(2)) {
-        Some(n) -> print("User 2 is: $n")
-        None -> print("Not found")
-    }
+    println("Name: $name");
 }`
     },
     {
@@ -785,9 +883,10 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Error Handling with Result</h3>
             <p class="mb-4"><code>Result&lt;T, E&gt;</code> represents success or failure.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li><code>Result.ok(value)</code> - Create success</li>
-                <li><code>Result.err(message)</code> - Create error</li>
+                <li><code>Ok(value)</code> - Create success</li>
+                <li><code>Err(message)</code> - Create error</li>
                 <li>Pattern match with <code>Ok(value)</code> and <code>Err(error)</code></li>
+                <li><code>expect result else { ... }</code> gives the value of an <code>Ok</code>, or runs the block on <code>Err</code></li>
                 <li>More explicit than exceptions</li>
             </ul>
         `,
@@ -795,32 +894,33 @@ fn main() {
 
 fn divide(a: int, b: int) Result<int, string> {
     if (b == 0) {
-        return Result.err("Division by zero");
+        return Err("Division by zero");
     }
-    return Result.ok(a / b);
+    return Ok(a / b);
+}
+
+fn show(a: int, b: int) {
+    // Pattern matching
+    when (divide(a, b)) {
+        Ok(value) -> println("$a / $b = $value");
+        Err(error) -> println("$a / $b failed: $error");
+    }
+}
+
+// expect unwraps an Ok value, or runs the else block on Err
+fn half(n: int) int {
+    val result = expect divide(n, 2) else {
+        return 0;
+    };
+    return result;
 }
 
 fn main() {
-    val result1 = divide(10, 2);
-    val result2 = divide(10, 0);
+    show(10, 2);
+    show(10, 0);
+    show(20, 4);
 
-    // Pattern matching
-    when (result1) {
-        Ok(value) -> print("10 / 2 = $value")
-        Err(error) -> print("Error: $error")
-    }
-
-    when (result2) {
-        Ok(value) -> print("Result: $value")
-        Err(error) -> print("Error: $error")
-    }
-
-    // Chain operations
-    val calc = divide(20, 4);
-    when (calc) {
-        Ok(v) -> print("20 / 4 = $v")
-        Err(e) -> print("Failed: $e")
-    }
+    println("Half of 8: \${half(8)}");
 }`
     },
     {
@@ -833,6 +933,7 @@ fn main() {
                 <li>Wrap risky code in <code>try { ... }</code></li>
                 <li>Catch errors with <code>catch (e) { ... }</code></li>
                 <li>Throw errors with <code>throw Error("message")</code></li>
+                <li><code>finally { ... }</code> runs whether or not an error was thrown</li>
             </ul>
         `,
         initialCode: `package main;
@@ -849,13 +950,16 @@ fn riskyOperation(value: int) int {
 
 fn main() {
     try {
-        print("Result: \${riskyOperation(10)}");
-        print("Result: \${riskyOperation(-5)}");
+        println("Result: \${riskyOperation(10)}");
+        println("Result: \${riskyOperation(-5)}");
+        println("This line is skipped");
     } catch (e) {
-        print("Caught error: \${e.message}");
+        println("Caught error: \${e.message}");
+    } finally {
+        println("finally always runs");
     }
 
-    print("Program continues...");
+    println("Program continues...");
 }`
     },
     {
@@ -875,22 +979,19 @@ fn main() {
 
 use math;
 use strings;
-use log;
 
 fn main() {
     // Math module
     val root = math.sqrt(16.0);
-    print("sqrt(16) = $root");
+    println("sqrt(16) = $root");
+    println("max(3, 7) = \${math.max(3, 7)}");
 
     // Strings module
     val upper = strings.toUpper("hello");
-    print("Uppercase: $upper");
+    println("Uppercase: $upper");
+    println("Repeated: \${strings.repeat("ab", 3)}");
 
-    // Log module for structured logging
-    log.info("Application started");
-    log.warn("This is a warning");
-
-    print("\\nModules are powerful!");
+    println("\\nModules are powerful!");
 }`
     },
     {
@@ -911,23 +1012,23 @@ fn main() {
 use math;
 
 fn main() {
-    print("=== Basic Math ===");
-    print("sqrt(16): \${math.sqrt(16.0)}");
-    print("pow(2, 8): \${math.pow(2.0, 8.0)}");
-    print("abs(-42): \${math.abs(-42)}");
+    println("=== Basic Math ===");
+    println("sqrt(16): \${math.sqrt(16.0)}");
+    println("pow(2, 8): \${math.pow(2.0, 8.0)}");
+    println("abs(-42): \${math.abs(-42)}");
 
-    print("\\n=== Trigonometry ===");
-    print("sin(0): \${math.sin(0.0)}");
-    print("cos(0): \${math.cos(0.0)}");
+    println("\\n=== Trigonometry ===");
+    println("sin(0): \${math.sin(0.0)}");
+    println("cos(0): \${math.cos(0.0)}");
 
-    print("\\n=== Comparison ===");
-    print("max(5, 3): \${math.max(5, 3)}");
-    print("min(5, 3): \${math.min(5, 3)}");
+    println("\\n=== Comparison ===");
+    println("max(5, 3): \${math.max(5, 3)}");
+    println("min(5, 3): \${math.min(5, 3)}");
 
-    print("\\n=== Rounding ===");
-    print("floor(3.7): \${math.floor(3.7)}");
-    print("ceil(3.2): \${math.ceil(3.2)}");
-    print("round(3.5): \${math.round(3.5)}");
+    println("\\n=== Rounding ===");
+    println("floor(3.7): \${math.floor(3.7)}");
+    println("ceil(3.2): \${math.ceil(3.2)}");
+    println("round(3.5): \${math.round(3.5)}");
 }`
     },
     {
@@ -950,21 +1051,25 @@ use strings;
 fn main() {
     val text = "  Hello, Stratos!  ";
 
-    print("Original: '$text'");
-    print("Trimmed: '\${strings.trim(text)}'");
-    print("Upper: '\${strings.toUpper(text)}'");
-    print("Lower: '\${strings.toLower(text)}'");
-    print("Length: \${strings.length(text)}");
+    println("Original: '$text'");
+    println("Trimmed: '\${strings.trim(text)}'");
+    println("Upper: '\${strings.toUpper(text)}'");
+    println("Lower: '\${strings.toLower(text)}'");
+    println("Length: \${strings.length(text)}");
 
-    print("\\n=== Searching ===");
-    print("Contains 'Stratos': \${strings.contains(text, "Stratos")}");
-    print("Contains 'Python': \${strings.contains(text, "Python")}");
+    println("\\n=== Searching ===");
+    println("Contains 'Stratos': \${strings.contains(text, "Stratos")}");
+    println("Contains 'Python': \${strings.contains(text, "Python")}");
+    println("Index of 'Stratos': \${strings.indexOf(text, "Stratos")}");
 
-    print("\\n=== Split ===");
+    println("\\n=== Replace ===");
+    println(strings.replace("Hello, Stratos!", "Stratos", "World"));
+
+    println("\\n=== Split ===");
     val csv = "apple,banana,orange";
     val parts = strings.split(csv, ",");
-    for val part in parts {
-        print("  - $part");
+    for part in parts {
+        println("  - $part");
     }
 }`
     },
@@ -993,7 +1098,7 @@ class Person {
     }
 
     fn greet() {
-        print("Hello, I'm \${this.name}!");
+        println("Hello, I'm \${this.name}!");
     }
 
     fn isAdult() bool {
@@ -1002,14 +1107,14 @@ class Person {
 
     fn haveBirthday() {
         this.age += 1;
-        print("\${this.name} is now \${this.age}!");
+        println("\${this.name} is now \${this.age}!");
     }
 }
 
 fn main() {
     val person = Person("Alice", 25);
     person.greet();
-    print("Is adult: \${person.isAdult()}");
+    println("Is adult: \${person.isAdult()}");
     person.haveBirthday();
 }`
     },
@@ -1023,7 +1128,7 @@ fn main() {
                 <li>Define method signatures without implementation</li>
                 <li>Classes implement with <code>: InterfaceName</code></li>
                 <li>Enables polymorphism</li>
-                <li>Multiple interfaces can be implemented</li>
+                <li>A class can name one interface after the colon</li>
             </ul>
         `,
         initialCode: `package main;
@@ -1071,8 +1176,8 @@ fn main() {
     val circle = Circle(5.0);
     val rect = Rectangle(4.0, 6.0);
 
-    print("\${circle.describe()}: area = \${circle.area()}");
-    print("\${rect.describe()}: area = \${rect.area()}");
+    println("\${circle.describe()}: area = \${circle.area()}");
+    println("\${rect.describe()}: area = \${rect.area()}");
 }`
     },
     {
@@ -1083,10 +1188,11 @@ fn main() {
             <p class="mb-4">Classes can inherit from other classes.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Extend with <code>class Child : Parent</code></li>
-                <li>Call parent constructor with <code>super(...)</code></li>
+                <li>The child has the parent's fields and sets them in its own constructor</li>
                 <li>Override methods to customize behavior</li>
-                <li>Reuse parent methods and fields</li>
+                <li>A child object can be used wherever the parent type is expected</li>
             </ul>
+            <p class="mb-4">Not available yet: <code>super(...)</code>, and calling a parent method that the child has not overridden.</p>
         `,
         initialCode: `package main;
 
@@ -1098,7 +1204,7 @@ class Animal {
     }
 
     fn speak() {
-        print("\${this.name} makes a sound");
+        println("\${this.name} makes a sound");
     }
 }
 
@@ -1106,27 +1212,28 @@ class Dog : Animal {
     val breed: string;
 
     constructor(name: string, breed: string) {
-        super(name);
+        // name is a field inherited from Animal
+        this.name = name;
         this.breed = breed;
     }
 
     // Override parent method
     fn speak() {
-        print("\${this.name} barks: Woof!");
+        println("\${this.name} the \${this.breed} barks: Woof!");
     }
 
     fn fetch() {
-        print("\${this.name} fetches the ball!");
+        println("\${this.name} fetches the ball!");
     }
 }
 
 class Cat : Animal {
     constructor(name: string) {
-        super(name);
+        this.name = name;
     }
 
     fn speak() {
-        print("\${this.name} meows: Meow!");
+        println("\${this.name} meows: Meow!");
     }
 }
 
@@ -1137,6 +1244,13 @@ fn main() {
     dog.speak();
     dog.fetch();
     cat.speak();
+
+    // A Dog or a Cat can be used wherever an Animal is expected
+    val animals: Array<Animal> = [Animal("Generic"), dog, cat];
+    println("\\nEveryone speaks:");
+    for animal in animals {
+        animal.speak();
+    }
 }`
     },
     {
@@ -1175,8 +1289,8 @@ fn main() {
     val origin = Point { x: 0, y: 0 };
     val red = Color { r: 255, g: 0, b: 0 };
 
-    print("Origin: (\${origin.x}, \${origin.y})");
-    print("Red: rgb(\${red.r}, \${red.g}, \${red.b})");
+    println("Origin: (\${origin.x}, \${origin.y})");
+    println("Red: rgb(\${red.r}, \${red.g}, \${red.b})");
 
     // Nested structs
     val pixel = Pixel {
@@ -1184,7 +1298,7 @@ fn main() {
         color: Color { r: 0, g: 255, b: 0 }
     };
 
-    print("Pixel at (\${pixel.position.x}, \${pixel.position.y})");
+    println("Pixel at (\${pixel.position.x}, \${pixel.position.y})");
 }`
     },
     {
@@ -1195,8 +1309,8 @@ fn main() {
             <p class="mb-4">Enums define a type with a fixed set of values.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Define named constants</li>
-                <li>Can hold associated data</li>
-                <li>Pattern match with <code>when</code></li>
+                <li>Variants can hold data: <code>Circle(radius: int)</code></li>
+                <li>Pattern match with <code>when</code>, writing the full name: <code>Direction.NORTH -&gt; ...</code></li>
                 <li>Type-safe alternatives to magic strings/numbers</li>
             </ul>
         `,
@@ -1209,35 +1323,40 @@ enum Direction {
     WEST
 }
 
-enum Status {
-    Pending,
-    Active,
-    Completed,
-    Failed
+// Variants can hold data
+enum Shape {
+    Circle(radius: int),
+    Rect(width: int, height: int),
+    Empty
 }
 
 fn describeDirection(dir: Direction) string {
     return when (dir) {
-        NORTH -> "Going up"
-        SOUTH -> "Going down"
-        EAST -> "Going right"
-        WEST -> "Going left"
+        Direction.NORTH -> "Going up";
+        Direction.SOUTH -> "Going down";
+        Direction.EAST -> "Going right";
+        Direction.WEST -> "Going left";
+    };
+}
+
+fn area(shape: Shape) int {
+    // The pattern binds the variant's data to names
+    return when (shape) {
+        Shape.Circle(r) -> 3 * r * r;
+        Shape.Rect(w, h) -> w * h;
+        Shape.Empty -> 0;
     };
 }
 
 fn main() {
     val heading = Direction.NORTH;
-    print("Direction: \${describeDirection(heading)}");
+    println("Direction: \${describeDirection(heading)}");
+    println("Is north: \${heading == Direction.NORTH}");
+    println("Is south: \${heading == Direction.SOUTH}");
 
-    val status = Status.Active;
-    val message = when (status) {
-        Pending -> "Waiting..."
-        Active -> "In progress"
-        Completed -> "Done!"
-        Failed -> "Error occurred"
-    };
-
-    print("Status: $message");
+    println("Circle area: \${area(Shape.Circle(2))}");
+    println("Rect area: \${area(Shape.Rect(4, 5))}");
+    println("Empty area: \${area(Shape.Empty)}");
 }`
     },
     {
@@ -1256,32 +1375,32 @@ fn main() {
         initialCode: `package main;
 
 fn processData() {
-    print("1. Starting process");
+    println("1. Starting process");
 
-    defer print("5. Cleanup complete (defer 1)");
-    defer print("4. Releasing resources (defer 2)");
+    defer println("5. Cleanup complete (defer 1)");
+    defer println("4. Releasing resources (defer 2)");
 
-    print("2. Doing work...");
-    print("3. Work complete");
+    println("2. Doing work...");
+    println("3. Work complete");
 
     // Defers run in reverse order when function ends
 }
 
 fn earlyReturn(value: int) {
-    defer print("  Defer always runs!");
+    defer println("  Defer always runs!");
 
     if (value < 0) {
-        print("  Early return for negative");
+        println("  Early return for negative");
         return;
     }
 
-    print("  Normal path");
+    println("  Normal path");
 }
 
 fn main() {
     processData();
 
-    print("\\nTesting early return:");
+    println("\\nTesting early return:");
     earlyReturn(-1);
     earlyReturn(5);
 }`
@@ -1293,9 +1412,9 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Lightweight Threads</h3>
             <p class="mb-4">Goroutines are lightweight threads for concurrent execution.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Launch with <code>concurrent.go(|| { ... })</code></li>
-                <li>Extremely lightweight (small stack)</li>
-                <li>Multiplexed onto OS threads</li>
+                <li>Launch with <code>go worker(1);</code> or <code>go fn() { ... };</code></li>
+                <li><code>go</code> returns at once; the goroutine runs later</li>
+                <li>In the current interpreter goroutines take turns: one runs at a time</li>
                 <li>Use <code>concurrent.sleep()</code> for delays</li>
             </ul>
         `,
@@ -1304,25 +1423,30 @@ fn main() {
 use concurrent;
 
 fn worker(id: int) {
-    print("Worker $id starting");
-    concurrent.sleep(100);
-    print("Worker $id done");
+    println("Worker $id starting");
+    concurrent.sleep(50);
+    println("Worker $id done");
 }
 
 fn main() {
-    print("Launching workers...");
+    println("Launching workers...");
 
-    // Launch goroutines
-    concurrent.go(|| worker(1));
-    concurrent.go(|| worker(2));
-    concurrent.go(|| worker(3));
+    // Launch goroutines with go
+    go worker(1);
+    go worker(2);
 
-    print("Workers launched!");
+    // An anonymous function works too
+    go fn() {
+        println("Anonymous goroutine running");
+    };
 
-    // Wait for workers to complete
+    println("Workers launched!");
+
+    // Give the goroutines time to finish
+    // (the next steps show better ways to wait)
     concurrent.sleep(500);
 
-    print("All workers finished");
+    println("All workers finished");
 }`
     },
     {
@@ -1332,9 +1456,9 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Channel Communication</h3>
             <p class="mb-4">Channels are typed conduits for safe goroutine communication.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Create with <code>concurrent.newChannel&lt;T&gt;(size)</code></li>
+                <li>Create with <code>Channel&lt;T&gt;(size)</code></li>
                 <li>Send with <code>ch.send(value)</code></li>
-                <li>Receive with <code>ch.receive()</code></li>
+                <li>Receive with <code>ch.receive()</code>, which waits for a value</li>
                 <li>Close with <code>ch.close()</code></li>
             </ul>
         `,
@@ -1342,34 +1466,27 @@ fn main() {
 
 use concurrent;
 
-fn producer(ch: Channel<int>) {
-    for val i in 1..5 {
-        print("Sending: $i");
-        ch.send(i);
-        concurrent.sleep(50);
+fn producer(ch: Channel<int>, count: int) {
+    for i in 1..=count {
+        println("Sending: $i");
+        ch.send(i * 10);
     }
-    ch.close();
-}
-
-fn consumer(ch: Channel<int>) {
-    while (true) {
-        val value = ch.receive();
-        if (value == null) {
-            break;
-        }
-        print("Received: $value");
-    }
-    print("Consumer done");
 }
 
 fn main() {
-    val ch = concurrent.newChannel<int>(3);
+    val count = 5;
+    val ch = Channel<int>(count);
 
-    concurrent.go(|| producer(ch));
-    concurrent.go(|| consumer(ch));
+    go producer(ch, count);
 
-    concurrent.sleep(500);
-    print("\\nDone!");
+    // receive() waits until a value is available
+    for i in 1..=count {
+        val value = ch.receive();
+        println("Received: $value");
+    }
+
+    ch.close();
+    println("\\nDone!");
 }`
     },
     {
@@ -1379,6 +1496,7 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Synchronization</h3>
             <p class="mb-4">WaitGroup waits for a collection of goroutines to finish.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
+                <li>Create with <code>WaitGroup()</code></li>
                 <li><code>wg.add(n)</code> - Add to wait count</li>
                 <li><code>wg.done()</code> - Decrement count (call when done)</li>
                 <li><code>wg.wait()</code> - Block until count is zero</li>
@@ -1392,25 +1510,23 @@ use concurrent;
 fn task(id: int, wg: WaitGroup) {
     defer wg.done();
 
-    print("Task $id starting");
-    concurrent.sleep(100);
-    print("Task $id complete");
+    println("Task $id starting");
+    concurrent.sleep(50);
+    println("Task $id complete");
 }
 
 fn main() {
-    val wg = concurrent.newWaitGroup();
+    val wg = WaitGroup();
 
-    print("Starting tasks...");
+    println("Starting tasks and waiting for them...");
 
-    for val i in 1..4 {
-        wg.add(1);
-        concurrent.go(|| task(i, wg));
-    }
-
-    print("Waiting for tasks...");
+    wg.add(3);
+    go task(1, wg);
+    go task(2, wg);
+    go task(3, wg);
     wg.wait();
 
-    print("All tasks complete!");
+    println("All tasks complete!");
 }`
     },
     {
@@ -1421,39 +1537,37 @@ fn main() {
             <p class="mb-4">Write async code that looks synchronous with <code>async</code> and <code>await</code>.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><code>async fn</code> declares an async function</li>
-                <li><code>await</code> waits for a Future to complete</li>
-                <li>Returns <code>Future&lt;T&gt;</code></li>
-                <li>Non-blocking I/O operations</li>
+                <li><code>await</code> waits for an async call to finish; it can only be used inside an <code>async fn</code></li>
+                <li><code>await async.delay(ms)</code> pauses for a number of milliseconds</li>
+                <li>Calling an async function from <code>main</code> runs it to the end</li>
             </ul>
         `,
         initialCode: `package main;
 
 use async;
 
-async fn fetchData(id: int) Future<string> {
-    print("Fetching data for id $id...");
+async fn fetchData(id: int) string {
+    println("Fetching data for id $id...");
     await async.delay(100);
     return "Data-$id";
 }
 
 async fn processAll() {
-    print("Starting async operations...");
+    println("Starting async operations...");
 
     val data1 = await fetchData(1);
-    print("Got: $data1");
+    println("Got: $data1");
 
     val data2 = await fetchData(2);
-    print("Got: $data2");
+    println("Got: $data2");
 
-    print("All data fetched!");
+    println("All data fetched!");
 }
 
 fn main() {
-    print("=== Async/Await Demo ===");
+    println("=== Async/Await Demo ===");
     processAll();
-
-    // Keep main alive for async operations
-    async.delay(500);
+    println("=== Done ===");
 }`
     },
     {
@@ -1473,17 +1587,18 @@ fn main() {
         initialCode: `package main;
 
 fn main() {
-    print("=== FizzBuzz ===");
+    println("=== FizzBuzz ===");
 
-    for val i in 1..20 {
+    for i in 1..=20 {
+        // when without a subject picks the first true condition
         val output = when {
-            i % 15 == 0 -> "FizzBuzz"
-            i % 3 == 0 -> "Fizz"
-            i % 5 == 0 -> "Buzz"
-            else -> "$i"
+            i % 15 == 0 -> "FizzBuzz";
+            i % 3 == 0 -> "Fizz";
+            i % 5 == 0 -> "Buzz";
+            else -> "$i";
         };
 
-        print(output);
+        println(output);
     }
 }`
     },
@@ -1520,11 +1635,11 @@ fn isPrime(n: int) bool {
 }
 
 fn main() {
-    print("Prime numbers from 1 to 30:");
+    println("Prime numbers from 1 to 30:");
 
-    for val i in 1..30 {
+    for i in 1..=30 {
         if (isPrime(i)) {
-            print("$i is prime");
+            println("$i is prime");
         }
     }
 }`
@@ -1536,53 +1651,63 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Challenge: Worker Pool Pattern</h3>
             <p class="mb-4">Implement a concurrent worker pool that processes jobs.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Create a job channel</li>
+                <li>Create a job channel and a result channel</li>
                 <li>Launch multiple worker goroutines</li>
-                <li>Send jobs and collect results</li>
+                <li>Send jobs, then a stop signal for each worker, and collect results</li>
             </ul>
+            <p class="mb-4">Goroutines take turns in the current interpreter, so one worker may take every job.</p>
         `,
         initialCode: `package main;
 
 use concurrent;
 
-fn worker(id: int, jobs: Channel<int>, results: Channel<int>) {
-    while (true) {
+// A negative job number tells a worker to stop
+fn worker(id: int, jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
+    defer wg.done();
+
+    loop {
         val job = jobs.receive();
-        if (job == null) {
+        if (job < 0) {
             break;
         }
 
-        print("Worker $id processing job $job");
-        concurrent.sleep(50);
-
+        println("Worker $id processing job $job");
         results.send(job * 2);
     }
 }
 
 fn main() {
-    val numJobs = 5;
+    val numJobs = 6;
     val numWorkers = 3;
 
-    val jobs = concurrent.newChannel<int>(numJobs);
-    val results = concurrent.newChannel<int>(numJobs);
+    val jobs = Channel<int>(numJobs + numWorkers);
+    val results = Channel<int>(numJobs);
+    val wg = WaitGroup();
 
-    // Start workers
-    for val w in 1..numWorkers {
-        concurrent.go(|| worker(w, jobs, results));
-    }
-
-    // Send jobs
-    for val j in 1..numJobs {
+    // Queue the jobs, then one stop signal per worker
+    for j in 1..=numJobs {
         jobs.send(j);
     }
-    jobs.close();
+    for w in 0..numWorkers {
+        jobs.send(-1);
+    }
+
+    // Start the workers and wait for them to finish
+    wg.add(numWorkers);
+    go worker(1, jobs, results, wg);
+    go worker(2, jobs, results, wg);
+    go worker(3, jobs, results, wg);
+    wg.wait();
 
     // Collect results
-    print("\\nResults:");
-    for val _ in 1..numJobs {
+    println("\\nResults:");
+    var total = 0;
+    for r in 0..numJobs {
         val result = results.receive();
-        print("  Got: $result");
+        println("  Got: $result");
+        total += result;
     }
+    println("Total: $total");
 }`
     },
     {
@@ -1602,8 +1727,6 @@ fn main() {
         `,
         initialCode: `package main;
 
-use log;
-
 // Good: PascalCase for types
 struct UserProfile {
     name: string;
@@ -1614,26 +1737,31 @@ struct UserProfile {
 fn createUserProfile(name: string, email: string) Result<UserProfile, string> {
     // Good: Validate input, return Result
     if (name == "") {
-        return Result.err("Name is required");
+        return Err("Name is required");
     }
 
-    return Result.ok(UserProfile { name: name, email: email });
+    return Ok(UserProfile { name: name, email: email });
 }
 
-fn main() {
+fn register(name: string, email: string) {
     // Good: Use val for immutability
-    val result = createUserProfile("Alice", "alice@example.com");
+    val result = createUserProfile(name, email);
 
     // Good: Pattern match on Result
     when (result) {
         Ok(user) -> {
             // Good: Use string interpolation
-            log.info("Created user: \${user.name}");
+            println("Created user: \${user.name} <\${user.email}>");
         }
         Err(error) -> {
-            log.error("Failed: $error");
+            println("Failed: $error");
         }
     }
+}
+
+fn main() {
+    register("Alice", "alice@example.com");
+    register("", "nobody@example.com");
 }`
     },
     {
@@ -1650,6 +1778,7 @@ fn main() {
                 <li>Click any entry to see full details</li>
                 <li>Export logs to a text file</li>
             </ul>
+            <p class="mb-4">Log lines are written to the error stream, so here they appear in red below the normal output, with colour codes around the level.</p>
             <p class="mb-4">Try running this with: <code>stratos run --devtools program.st</code></p>
         `,
         initialCode: `package main;
@@ -1698,36 +1827,38 @@ fn main() {
         `,
         initialCode: `package main;
 
-use log;
-
 class Node {
     var value: int;
     var next: Optional<Node>;
 
-    fn init(v: int) {
-        val this.value = v;
-        val this.next = None;
+    constructor(v: int) {
+        this.value = v;
+        this.next = None;
     }
 }
 
 fn main() {
-    log.info("Memory profiling demo");
+    println("Memory profiling demo");
 
     // Create many objects to trigger GC
     var count = 0;
+    var cycles = 0;
     while count < 200 {
         val node = Node(count);
 
         if count % 10 == 0 {
+            // Two nodes that point at each other: a circular reference
             val node2 = Node(count + 1);
-            val node.next = node2;
-            log.debug("Created circular reference");
+            node.next = Some(node2);
+            node2.next = Some(node);
+            cycles++;
         }
 
-        count = count + 1;
+        count++;
     }
 
-    log.info("Check Memory tab for GC stats");
+    println("Created $count nodes and $cycles circular references");
+    println("Check Memory tab for GC stats");
 }`
     },
     {
@@ -1749,8 +1880,6 @@ fn main() {
         `,
         initialCode: `package main;
 
-use log;
-
 fn fibonacci(n: int) int {
     if n <= 1 {
         return n;
@@ -1762,22 +1891,20 @@ fn factorial(n: int) int {
     var result = 1;
     var i = 2;
     while i <= n {
-        result = result * i;
-        i = i + 1;
+        result *= i;
+        i++;
     }
     return result;
 }
 
 fn main() {
-    log.info("Debugger demo - set breakpoints!");
+    println("Debugger demo - set breakpoints!");
 
     // Try breakpointing here and stepping through
-    var i = 1;
-    while i <= 5 {
+    for i in 1..=5 {
         val fib = fibonacci(i);
         val fact = factorial(i);
         println("fib($i) = $fib, $i! = $fact");
-        i = i + 1;
     }
 }`
     },
@@ -1794,32 +1921,30 @@ fn main() {
                 <li><strong>Timing waterfall:</strong> Visual breakdown of DNS, connect, send, wait, and receive times</li>
                 <li>Status codes are color-coded: green (2xx), yellow (3xx), red (4xx/5xx)</li>
             </ul>
+            <p class="mb-4">Programs run in this tutorial have no network access, so the example below only simulates a server answering requests.</p>
         `,
         initialCode: `package main;
 
-use log;
-use http;
+// A stand-in for a server: it answers requests without using the network
+fn handle(method: string, path: string) string {
+    return when (path) {
+        "/api/status" -> "200 {\\"status\\": \\"ok\\", \\"uptime\\": 42}";
+        "/api/users" -> "200 [{\\"name\\": \\"Alice\\"}, {\\"name\\": \\"Bob\\"}]";
+        else -> "404 Not Found";
+    };
+}
+
+fn request(method: string, path: string) {
+    val response = handle(method, path);
+    println("$method $path -> $response");
+}
 
 fn main() {
-    log.info("Network demo - watch the Network tab");
+    println("Network demo - simulated requests");
 
-    val router = http.newRouter();
-
-    router.get("/api/status", (req, res) => {
-        log.debug("Status endpoint hit");
-        res.json({"status": "ok", "uptime": 42});
-    });
-
-    router.get("/api/users", (req, res) => {
-        res.json([
-            {"name": "Alice", "role": "admin"},
-            {"name": "Bob", "role": "user"}
-        ]);
-    });
-
-    log.info("Server on port 3000");
-    val server = http.newServer(router);
-    server.listen(3000);
+    request("GET", "/api/status");
+    request("GET", "/api/users");
+    request("GET", "/api/missing");
 }`
     },
     {
@@ -1838,16 +1963,14 @@ fn main() {
         `,
         initialCode: `package main;
 
-use log;
-
 fn bubbleSort(size: int) {
     var i = 0;
     while i < size {
         var j = 0;
         while j < size - i - 1 {
-            j = j + 1;
+            j++;
         }
-        i = i + 1;
+        i++;
     }
 }
 
@@ -1863,16 +1986,14 @@ fn heavyWork() {
 }
 
 fn main() {
-    log.info("Record a profile in the Performance tab");
+    println("Record a profile in the Performance tab");
 
-    var round = 1;
-    while round <= 3 {
+    for round in 1..=3 {
         println("--- Round $round ---");
         heavyWork();
-        round = round + 1;
     }
 
-    log.info("Check the flame graph!");
+    println("Check the flame graph!");
 }`
     },
     {
@@ -1897,10 +2018,8 @@ fn main() {
         `,
         initialCode: `package main;
 
-use log;
-
 fn main() {
-    log.info("Congratulations on completing the Stratos tutorial!");
+    println("Congratulations on completing the Stratos tutorial!");
 
     val skills = [
         "Variables & Types",
@@ -1914,12 +2033,12 @@ fn main() {
         "DevTools & Profiling"
     ];
 
-    print("\\nYou've learned:");
-    for val skill in skills {
-        print("  - $skill");
+    println("\\nYou've learned:");
+    for skill in skills {
+        println("  - $skill");
     }
 
-    print("\\nYou're ready to build amazing things with Stratos!");
+    println("\\nYou're ready to build amazing things with Stratos!");
 }`
     }
 ];
