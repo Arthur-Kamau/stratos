@@ -46,10 +46,6 @@ title: zip
 
 *Native function*
 
-::: warning Not implemented yet
-`zip.createArchive` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/zip/init.st:21](std/zip/init.st#L21)
 
 ---
@@ -57,10 +53,6 @@ title: zip
 ### `extractArchive(archivePath: string, destPath: string) Result<void,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`zip.extractArchive` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/zip/init.st:22](std/zip/init.st#L22)
 
@@ -70,10 +62,6 @@ title: zip
 
 *Native function*
 
-::: warning Not implemented yet
-`zip.listArchive` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/zip/init.st:23](std/zip/init.st#L23)
 
 ---
@@ -81,10 +69,6 @@ title: zip
 ### `addToArchive(archivePath: string, filePath: string) Result<void,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`zip.addToArchive` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/zip/init.st:26](std/zip/init.st#L26)
 
@@ -94,46 +78,50 @@ title: zip
 
 *Native function*
 
-::: warning Not implemented yet
-`zip.removeFromArchive` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/zip/init.st:27](std/zip/init.st#L27)
+
+---
+
+### `archiveDirectory(dirPath: string, archivePath: string) Result<void,Error>`
+
+*Native function*
+
+**Source:** [std/zip/init.st:30](std/zip/init.st#L30)
 
 ---
 
 ### `compressString(data: string, outputPath: string) Result<void,Error>`
 
-**Source:** [std/zip/init.st:34](std/zip/init.st#L34)
+**Source:** [std/zip/init.st:37](std/zip/init.st#L37)
 
 ---
 
 ### `decompressToString(inputPath: string) Result<string,Error>`
 
-**Source:** [std/zip/init.st:40](std/zip/init.st#L40)
+**Source:** [std/zip/init.st:43](std/zip/init.st#L43)
 
 ---
 
 ### `compressDirectory(dirPath: string, archivePath: string) Result<void,Error>`
 
-**Source:** [std/zip/init.st:61](std/zip/init.st#L61)
+**Source:** [std/zip/init.st:64](std/zip/init.st#L64)
 
 ---
 
 ### `extractToDirectory(archivePath: string, destPath: string) Result<void,Error>`
 
-**Source:** [std/zip/init.st:83](std/zip/init.st#L83)
+**Source:** [std/zip/init.st:69](std/zip/init.st#L69)
 
 ---
 
 ### `isCompressed(filePath: string) bool`
 
-**Source:** [std/zip/init.st:95](std/zip/init.st#L95)
+**Source:** [std/zip/init.st:81](std/zip/init.st#L81)
 
 ---
 
 ### `getCompressionRatio(originalSize: int, compressedSize: int) double`
 
-**Source:** [std/zip/init.st:101](std/zip/init.st#L101)
+**Source:** [std/zip/init.st:87](std/zip/init.st#L87)
 
 ---

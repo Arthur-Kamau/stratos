@@ -10,10 +10,6 @@ title: fs
 
 *Native function*
 
-::: warning Not implemented yet
-`fs.fopen` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/fs/init.st:5](std/fs/init.st#L5)
 
 ---
@@ -22,10 +18,6 @@ title: fs
 
 *Native function*
 
-::: warning Not implemented yet
-`fs.fclose` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/fs/init.st:6](std/fs/init.st#L6)
 
 ---
@@ -33,10 +25,6 @@ title: fs
 ### `fputs(str: string, stream: any) int`
 
 *Native function*
-
-::: warning Not implemented yet
-`fs.fputs` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/fs/init.st:7](std/fs/init.st#L7)
 

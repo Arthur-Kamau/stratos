@@ -71,7 +71,9 @@ Always put a space after control flow keywords:
 if (condition) { }
 while (condition) { }
 for item in list { }
+```
 
+```stratos-invalid
 // ✗ Incorrect
 if(condition) { }
 while(condition) { }
@@ -294,12 +296,12 @@ fn hello() void {
 ```stratos
 // Simple class
 class User {
-    val name: String;
+    val name: string;
     val age: int;
 }
 
 // Class with inheritance
-class Student extends User {
+class Student : User {
     val grade: int;
 }
 

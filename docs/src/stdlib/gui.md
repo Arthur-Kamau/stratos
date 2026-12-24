@@ -2120,711 +2120,729 @@ title: gui
 
 ---
 
-### `onSubmit(id: int, callback: any) void`
+### `bindClick(id: int, handler: any) void`
 
 **Source:** [std/gui/init.st:860](std/gui/init.st#L860)
 
 ---
 
-### `onMouseEnter(id: int, callback: any) void`
+### `bindChange(id: int, handler: any) void`
 
 **Source:** [std/gui/init.st:865](std/gui/init.st#L865)
 
 ---
 
-### `onMouseLeave(id: int, callback: any) void`
+### `bindText(id: int, format: any) int`
 
-**Source:** [std/gui/init.st:870](std/gui/init.st#L870)
-
----
-
-### `onKeyPress(id: int, callback: any) void`
-
-**Source:** [std/gui/init.st:875](std/gui/init.st#L875)
+**Source:** [std/gui/init.st:872](std/gui/init.st#L872)
 
 ---
 
-### `setFontSize(id: int, size: float) void`
+### `onSubmit(id: int, callback: any) void`
+
+**Source:** [std/gui/init.st:879](std/gui/init.st#L879)
+
+---
+
+### `onMouseEnter(id: int, callback: any) void`
 
 **Source:** [std/gui/init.st:884](std/gui/init.st#L884)
 
 ---
 
-### `setTextColor(id: int, r: int, g: int, b: int) void`
+### `onMouseLeave(id: int, callback: any) void`
 
 **Source:** [std/gui/init.st:889](std/gui/init.st#L889)
 
 ---
 
-### `setFontWeight(id: int, weight: string) void`
+### `onKeyPress(id: int, callback: any) void`
 
 **Source:** [std/gui/init.st:894](std/gui/init.st#L894)
 
 ---
 
+### `setFontSize(id: int, size: float) void`
+
+**Source:** [std/gui/init.st:903](std/gui/init.st#L903)
+
+---
+
+### `setTextColor(id: int, r: int, g: int, b: int) void`
+
+**Source:** [std/gui/init.st:908](std/gui/init.st#L908)
+
+---
+
+### `setFontWeight(id: int, weight: string) void`
+
+**Source:** [std/gui/init.st:913](std/gui/init.st#L913)
+
+---
+
 ### `setFontFamily(id: int, family: string) void`
 
-**Source:** [std/gui/init.st:899](std/gui/init.st#L899)
+**Source:** [std/gui/init.st:918](std/gui/init.st#L918)
 
 ---
 
 ### `setItalic(id: int, italic: bool) void`
 
-**Source:** [std/gui/init.st:904](std/gui/init.st#L904)
+**Source:** [std/gui/init.st:923](std/gui/init.st#L923)
 
 ---
 
 ### `setTextAlign(id: int, align: string) void`
 
-**Source:** [std/gui/init.st:909](std/gui/init.st#L909)
+**Source:** [std/gui/init.st:928](std/gui/init.st#L928)
 
 ---
 
 ### `StyledTextFull(text: string, fontSize: float, r: int, g: int, b: int, weight: string, family: string) int`
 
-**Source:** [std/gui/init.st:914](std/gui/init.st#L914)
+**Source:** [std/gui/init.st:933](std/gui/init.st#L933)
 
 ---
 
 ### `ItalicText(text: string, fontSize: float) int`
 
-**Source:** [std/gui/init.st:924](std/gui/init.st#L924)
+**Source:** [std/gui/init.st:943](std/gui/init.st#L943)
 
 ---
 
 ### `MonoText(text: string, fontSize: float) int`
 
-**Source:** [std/gui/init.st:932](std/gui/init.st#L932)
+**Source:** [std/gui/init.st:951](std/gui/init.st#L951)
 
 ---
 
 ### `registerFontFile(family: string, path: string) void`
 
-**Source:** [std/gui/init.st:949](std/gui/init.st#L949)
+**Source:** [std/gui/init.st:968](std/gui/init.st#L968)
 
 ---
 
 ### `registerFontVariant(family: string, path: string, variant: string) void`
 
-**Source:** [std/gui/init.st:954](std/gui/init.st#L954)
+**Source:** [std/gui/init.st:973](std/gui/init.st#L973)
 
 ---
 
 ### `registerFontFromURL(family: string, url: string) void`
 
-**Source:** [std/gui/init.st:963](std/gui/init.st#L963)
+**Source:** [std/gui/init.st:982](std/gui/init.st#L982)
 
 ---
 
 ### `registerFontVariantFromURL(family: string, url: string, variant: string) void`
 
-**Source:** [std/gui/init.st:968](std/gui/init.st#L968)
+**Source:** [std/gui/init.st:987](std/gui/init.st#L987)
 
 ---
 
 ### `setDefaultFont(family: string) void`
 
-**Source:** [std/gui/init.st:977](std/gui/init.st#L977)
+**Source:** [std/gui/init.st:996](std/gui/init.st#L996)
 
 ---
 
 ### `setSize(id: int, width: float, height: float) void`
 
-**Source:** [std/gui/init.st:986](std/gui/init.st#L986)
+**Source:** [std/gui/init.st:1005](std/gui/init.st#L1005)
 
 ---
 
 ### `setPadding(id: int, all: float) void`
 
-**Source:** [std/gui/init.st:991](std/gui/init.st#L991)
+**Source:** [std/gui/init.st:1010](std/gui/init.st#L1010)
 
 ---
 
 ### `setMargin(id: int, all: float) void`
 
-**Source:** [std/gui/init.st:996](std/gui/init.st#L996)
+**Source:** [std/gui/init.st:1015](std/gui/init.st#L1015)
 
 ---
 
 ### `setBackground(id: int, r: int, g: int, b: int) void`
 
-**Source:** [std/gui/init.st:1001](std/gui/init.st#L1001)
+**Source:** [std/gui/init.st:1020](std/gui/init.st#L1020)
 
 ---
 
 ### `setBorder(id: int, width: float, r: int, g: int, b: int) void`
 
-**Source:** [std/gui/init.st:1006](std/gui/init.st#L1006)
+**Source:** [std/gui/init.st:1025](std/gui/init.st#L1025)
 
 ---
 
 ### `setBorderRadius(id: int, radius: float) void`
 
-**Source:** [std/gui/init.st:1011](std/gui/init.st#L1011)
+**Source:** [std/gui/init.st:1030](std/gui/init.st#L1030)
 
 ---
 
 ### `setShadow(id: int) void`
 
-**Source:** [std/gui/init.st:1016](std/gui/init.st#L1016)
+**Source:** [std/gui/init.st:1035](std/gui/init.st#L1035)
 
 ---
 
 ### `setVisible(id: int, visible: bool) void`
 
-**Source:** [std/gui/init.st:1021](std/gui/init.st#L1021)
+**Source:** [std/gui/init.st:1040](std/gui/init.st#L1040)
 
 ---
 
 ### `setEnabled(id: int, enabled: bool) void`
 
-**Source:** [std/gui/init.st:1026](std/gui/init.st#L1026)
+**Source:** [std/gui/init.st:1045](std/gui/init.st#L1045)
 
 ---
 
 ### `setFlex(id: int, flex: float) void`
 
-**Source:** [std/gui/init.st:1031](std/gui/init.st#L1031)
+**Source:** [std/gui/init.st:1050](std/gui/init.st#L1050)
 
 ---
 
 ### `setOpacity(id: int, opacity: float) void`
 
-**Source:** [std/gui/init.st:1036](std/gui/init.st#L1036)
+**Source:** [std/gui/init.st:1055](std/gui/init.st#L1055)
 
 ---
 
 ### `Link(text: string, path: string, router: any) int`
 
-**Source:** [std/gui/init.st:1115](std/gui/init.st#L1115)
+**Source:** [std/gui/init.st:1134](std/gui/init.st#L1134)
 
 ---
 
 ### `onMount(widgetId: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1182](std/gui/init.st#L1182)
+**Source:** [std/gui/init.st:1201](std/gui/init.st#L1201)
 
 ---
 
 ### `onDestroy(widgetId: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1187](std/gui/init.st#L1187)
+**Source:** [std/gui/init.st:1206](std/gui/init.st#L1206)
 
 ---
 
 ### `onUpdate(widgetId: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1192](std/gui/init.st#L1192)
+**Source:** [std/gui/init.st:1211](std/gui/init.st#L1211)
 
 ---
 
 ### `triggerMount(widgetId: int) void`
 
-**Source:** [std/gui/init.st:1197](std/gui/init.st#L1197)
+**Source:** [std/gui/init.st:1216](std/gui/init.st#L1216)
 
 ---
 
 ### `triggerDestroy(widgetId: int) void`
 
-**Source:** [std/gui/init.st:1202](std/gui/init.st#L1202)
+**Source:** [std/gui/init.st:1221](std/gui/init.st#L1221)
 
 ---
 
 ### `Card(children: array<int>) int`
 
-**Source:** [std/gui/init.st:1211](std/gui/init.st#L1211)
+**Source:** [std/gui/init.st:1230](std/gui/init.st#L1230)
 
 ---
 
 ### `ElevatedCard(elevation: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1217](std/gui/init.st#L1217)
+**Source:** [std/gui/init.st:1236](std/gui/init.st#L1236)
 
 ---
 
 ### `Divider() int`
 
-**Source:** [std/gui/init.st:1223](std/gui/init.st#L1223)
+**Source:** [std/gui/init.st:1242](std/gui/init.st#L1242)
 
 ---
 
 ### `VerticalDivider() int`
 
-**Source:** [std/gui/init.st:1228](std/gui/init.st#L1228)
+**Source:** [std/gui/init.st:1247](std/gui/init.st#L1247)
 
 ---
 
 ### `ThickDivider(thickness: float) int`
 
-**Source:** [std/gui/init.st:1233](std/gui/init.st#L1233)
+**Source:** [std/gui/init.st:1252](std/gui/init.st#L1252)
 
 ---
 
 ### `Badge(label: string) int`
 
-**Source:** [std/gui/init.st:1238](std/gui/init.st#L1238)
+**Source:** [std/gui/init.st:1257](std/gui/init.st#L1257)
 
 ---
 
 ### `setBadgeLabel(id: int, label: string) void`
 
-**Source:** [std/gui/init.st:1243](std/gui/init.st#L1243)
+**Source:** [std/gui/init.st:1262](std/gui/init.st#L1262)
 
 ---
 
 ### `Tooltip(message: string, child: int) int`
 
-**Source:** [std/gui/init.st:1248](std/gui/init.st#L1248)
+**Source:** [std/gui/init.st:1267](std/gui/init.st#L1267)
 
 ---
 
 ### `Chip(label: string) int`
 
-**Source:** [std/gui/init.st:1255](std/gui/init.st#L1255)
+**Source:** [std/gui/init.st:1274](std/gui/init.st#L1274)
 
 ---
 
 ### `setChipSelected(id: int, selected: bool) void`
 
-**Source:** [std/gui/init.st:1260](std/gui/init.st#L1260)
+**Source:** [std/gui/init.st:1279](std/gui/init.st#L1279)
 
 ---
 
 ### `isChipSelected(id: int) bool`
 
-**Source:** [std/gui/init.st:1265](std/gui/init.st#L1265)
+**Source:** [std/gui/init.st:1284](std/gui/init.st#L1284)
 
 ---
 
 ### `FAB(icon: string) int`
 
-**Source:** [std/gui/init.st:1270](std/gui/init.st#L1270)
+**Source:** [std/gui/init.st:1289](std/gui/init.st#L1289)
 
 ---
 
 ### `ProgressBar(value: float) int`
 
-**Source:** [std/gui/init.st:1275](std/gui/init.st#L1275)
+**Source:** [std/gui/init.st:1294](std/gui/init.st#L1294)
 
 ---
 
 ### `setProgress(id: int, value: float) void`
 
-**Source:** [std/gui/init.st:1280](std/gui/init.st#L1280)
+**Source:** [std/gui/init.st:1299](std/gui/init.st#L1299)
 
 ---
 
 ### `setProgressIndeterminate(id: int, indeterminate: bool) void`
 
-**Source:** [std/gui/init.st:1285](std/gui/init.st#L1285)
+**Source:** [std/gui/init.st:1304](std/gui/init.st#L1304)
 
 ---
 
 ### `CircularProgress() int`
 
-**Source:** [std/gui/init.st:1290](std/gui/init.st#L1290)
+**Source:** [std/gui/init.st:1309](std/gui/init.st#L1309)
 
 ---
 
 ### `CircularProgressValue(value: float) int`
 
-**Source:** [std/gui/init.st:1295](std/gui/init.st#L1295)
+**Source:** [std/gui/init.st:1314](std/gui/init.st#L1314)
 
 ---
 
 ### `setCircularProgress(id: int, value: float) void`
 
-**Source:** [std/gui/init.st:1300](std/gui/init.st#L1300)
+**Source:** [std/gui/init.st:1319](std/gui/init.st#L1319)
 
 ---
 
 ### `SnackBar(message: string) int`
 
-**Source:** [std/gui/init.st:1305](std/gui/init.st#L1305)
+**Source:** [std/gui/init.st:1324](std/gui/init.st#L1324)
 
 ---
 
 ### `showSnackBar(id: int) void`
 
-**Source:** [std/gui/init.st:1310](std/gui/init.st#L1310)
+**Source:** [std/gui/init.st:1329](std/gui/init.st#L1329)
 
 ---
 
 ### `hideSnackBar(id: int) void`
 
-**Source:** [std/gui/init.st:1315](std/gui/init.st#L1315)
+**Source:** [std/gui/init.st:1334](std/gui/init.st#L1334)
 
 ---
 
 ### `setSnackBarMessage(id: int, message: string) void`
 
-**Source:** [std/gui/init.st:1320](std/gui/init.st#L1320)
+**Source:** [std/gui/init.st:1339](std/gui/init.st#L1339)
 
 ---
 
 ### `Wrap(spacing: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1325](std/gui/init.st#L1325)
+**Source:** [std/gui/init.st:1344](std/gui/init.st#L1344)
 
 ---
 
 ### `WrapCustom(spacing: float, runSpacing: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1331](std/gui/init.st#L1331)
+**Source:** [std/gui/init.st:1350](std/gui/init.st#L1350)
 
 ---
 
 ### `ExpansionPanel(title: string, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1337](std/gui/init.st#L1337)
+**Source:** [std/gui/init.st:1356](std/gui/init.st#L1356)
 
 ---
 
 ### `setExpanded(id: int, expanded: bool) void`
 
-**Source:** [std/gui/init.st:1343](std/gui/init.st#L1343)
+**Source:** [std/gui/init.st:1362](std/gui/init.st#L1362)
 
 ---
 
 ### `isExpanded(id: int) bool`
 
-**Source:** [std/gui/init.st:1348](std/gui/init.st#L1348)
+**Source:** [std/gui/init.st:1367](std/gui/init.st#L1367)
 
 ---
 
 ### `Scaffold(appBarId: int, bodyId: int) int`
 
-**Source:** [std/gui/init.st:1353](std/gui/init.st#L1353)
+**Source:** [std/gui/init.st:1372](std/gui/init.st#L1372)
 
 ---
 
 ### `ScaffoldWithFAB(appBarId: int, bodyId: int, fabId: int) int`
 
-**Source:** [std/gui/init.st:1361](std/gui/init.st#L1361)
+**Source:** [std/gui/init.st:1380](std/gui/init.st#L1380)
 
 ---
 
 ### `BottomNavBar() int`
 
-**Source:** [std/gui/init.st:1370](std/gui/init.st#L1370)
+**Source:** [std/gui/init.st:1389](std/gui/init.st#L1389)
 
 ---
 
 ### `addNavItem(id: int, icon: string, label: string) void`
 
-**Source:** [std/gui/init.st:1375](std/gui/init.st#L1375)
+**Source:** [std/gui/init.st:1394](std/gui/init.st#L1394)
 
 ---
 
 ### `getActiveNavItem(id: int) int`
 
-**Source:** [std/gui/init.st:1380](std/gui/init.st#L1380)
+**Source:** [std/gui/init.st:1399](std/gui/init.st#L1399)
 
 ---
 
 ### `setActiveNavItem(id: int, index: int) void`
 
-**Source:** [std/gui/init.st:1385](std/gui/init.st#L1385)
+**Source:** [std/gui/init.st:1404](std/gui/init.st#L1404)
 
 ---
 
 ### `FormField(label: string, inputId: int) int`
 
-**Source:** [std/gui/init.st:1394](std/gui/init.st#L1394)
+**Source:** [std/gui/init.st:1413](std/gui/init.st#L1413)
 
 ---
 
 ### `addRequired(fieldId: int, errorMsg: string) void`
 
-**Source:** [std/gui/init.st:1399](std/gui/init.st#L1399)
+**Source:** [std/gui/init.st:1418](std/gui/init.st#L1418)
 
 ---
 
 ### `addMinLength(fieldId: int, minLen: int, errorMsg: string) void`
 
-**Source:** [std/gui/init.st:1404](std/gui/init.st#L1404)
+**Source:** [std/gui/init.st:1423](std/gui/init.st#L1423)
 
 ---
 
 ### `addMaxLength(fieldId: int, maxLen: int, errorMsg: string) void`
 
-**Source:** [std/gui/init.st:1409](std/gui/init.st#L1409)
+**Source:** [std/gui/init.st:1428](std/gui/init.st#L1428)
 
 ---
 
 ### `addEmailValidation(fieldId: int, errorMsg: string) void`
 
-**Source:** [std/gui/init.st:1414](std/gui/init.st#L1414)
+**Source:** [std/gui/init.st:1433](std/gui/init.st#L1433)
 
 ---
 
 ### `getFieldError(fieldId: int) string`
 
-**Source:** [std/gui/init.st:1419](std/gui/init.st#L1419)
+**Source:** [std/gui/init.st:1438](std/gui/init.st#L1438)
 
 ---
 
 ### `Form(fields: array<int>) int`
 
-**Source:** [std/gui/init.st:1424](std/gui/init.st#L1424)
+**Source:** [std/gui/init.st:1443](std/gui/init.st#L1443)
 
 ---
 
 ### `FormWithNames(names: array<string>, fieldIds: array<int>) int`
 
-**Source:** [std/gui/init.st:1433](std/gui/init.st#L1433)
+**Source:** [std/gui/init.st:1452](std/gui/init.st#L1452)
 
 ---
 
 ### `validateForm(formId: int) bool`
 
-**Source:** [std/gui/init.st:1444](std/gui/init.st#L1444)
+**Source:** [std/gui/init.st:1463](std/gui/init.st#L1463)
 
 ---
 
 ### `resetForm(formId: int) void`
 
-**Source:** [std/gui/init.st:1449](std/gui/init.st#L1449)
+**Source:** [std/gui/init.st:1468](std/gui/init.st#L1468)
 
 ---
 
 ### `submitForm(formId: int) void`
 
-**Source:** [std/gui/init.st:1454](std/gui/init.st#L1454)
+**Source:** [std/gui/init.st:1473](std/gui/init.st#L1473)
 
 ---
 
 ### `onFormSubmit(formId: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1459](std/gui/init.st#L1459)
+**Source:** [std/gui/init.st:1478](std/gui/init.st#L1478)
 
 ---
 
 ### `GestureDetector(child: int) int`
 
-**Source:** [std/gui/init.st:1469](std/gui/init.st#L1469)
+**Source:** [std/gui/init.st:1488](std/gui/init.st#L1488)
 
 ---
 
 ### `onDoubleTap(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1476](std/gui/init.st#L1476)
+**Source:** [std/gui/init.st:1495](std/gui/init.st#L1495)
 
 ---
 
 ### `onLongPress(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1481](std/gui/init.st#L1481)
+**Source:** [std/gui/init.st:1500](std/gui/init.st#L1500)
 
 ---
 
 ### `onDragStart(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1486](std/gui/init.st#L1486)
+**Source:** [std/gui/init.st:1505](std/gui/init.st#L1505)
 
 ---
 
 ### `onDrag(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1491](std/gui/init.st#L1491)
+**Source:** [std/gui/init.st:1510](std/gui/init.st#L1510)
 
 ---
 
 ### `onDragEnd(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1496](std/gui/init.st#L1496)
+**Source:** [std/gui/init.st:1515](std/gui/init.st#L1515)
 
 ---
 
 ### `onSwipe(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1502](std/gui/init.st#L1502)
+**Source:** [std/gui/init.st:1521](std/gui/init.st#L1521)
 
 ---
 
 ### `ErrorBoundary(children: array<int>) int`
 
-**Source:** [std/gui/init.st:1512](std/gui/init.st#L1512)
+**Source:** [std/gui/init.st:1531](std/gui/init.st#L1531)
 
 ---
 
 ### `ErrorBoundaryWithFallback(fallbackId: int, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1521](std/gui/init.st#L1521)
+**Source:** [std/gui/init.st:1540](std/gui/init.st#L1540)
 
 ---
 
 ### `onError(id: int, callback: any) void`
 
-**Source:** [std/gui/init.st:1532](std/gui/init.st#L1532)
+**Source:** [std/gui/init.st:1551](std/gui/init.st#L1551)
 
 ---
 
 ### `triggerError(id: int, message: string) void`
 
-**Source:** [std/gui/init.st:1537](std/gui/init.st#L1537)
+**Source:** [std/gui/init.st:1556](std/gui/init.st#L1556)
 
 ---
 
 ### `resetError(id: int) void`
 
-**Source:** [std/gui/init.st:1542](std/gui/init.st#L1542)
+**Source:** [std/gui/init.st:1561](std/gui/init.st#L1561)
 
 ---
 
 ### `hasError(id: int) bool`
 
-**Source:** [std/gui/init.st:1547](std/gui/init.st#L1547)
+**Source:** [std/gui/init.st:1566](std/gui/init.st#L1566)
 
 ---
 
 ### `getWindowWidth() float`
 
-**Source:** [std/gui/init.st:1556](std/gui/init.st#L1556)
+**Source:** [std/gui/init.st:1575](std/gui/init.st#L1575)
 
 ---
 
 ### `getWindowHeight() float`
 
-**Source:** [std/gui/init.st:1561](std/gui/init.st#L1561)
+**Source:** [std/gui/init.st:1580](std/gui/init.st#L1580)
 
 ---
 
 ### `getOrientation() string`
 
-**Source:** [std/gui/init.st:1566](std/gui/init.st#L1566)
+**Source:** [std/gui/init.st:1585](std/gui/init.st#L1585)
 
 ---
 
 ### `getBreakpoint() string`
 
-**Source:** [std/gui/init.st:1571](std/gui/init.st#L1571)
+**Source:** [std/gui/init.st:1590](std/gui/init.st#L1590)
 
 ---
 
 ### `Responsive(mobileBuilder: any, tabletBuilder: any, desktopBuilder: any) int`
 
-**Source:** [std/gui/init.st:1577](std/gui/init.st#L1577)
+**Source:** [std/gui/init.st:1596](std/gui/init.st#L1596)
 
 ---
 
 ### `ResponsiveMD(mobileBuilder: any, desktopBuilder: any) int`
 
-**Source:** [std/gui/init.st:1587](std/gui/init.st#L1587)
+**Source:** [std/gui/init.st:1606](std/gui/init.st#L1606)
 
 ---
 
 ### `FutureBuilder(loadingId: int, successId: int, errorId: int) int`
 
-**Source:** [std/gui/init.st:1600](std/gui/init.st#L1600)
+**Source:** [std/gui/init.st:1619](std/gui/init.st#L1619)
 
 ---
 
 ### `setAsyncState(id: int, state: string) void`
 
-**Source:** [std/gui/init.st:1609](std/gui/init.st#L1609)
+**Source:** [std/gui/init.st:1628](std/gui/init.st#L1628)
 
 ---
 
 ### `getAsyncState(id: int) string`
 
-**Source:** [std/gui/init.st:1614](std/gui/init.st#L1614)
+**Source:** [std/gui/init.st:1633](std/gui/init.st#L1633)
 
 ---
 
 ### `Suspense(fallbackId: int, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1619](std/gui/init.st#L1619)
+**Source:** [std/gui/init.st:1638](std/gui/init.st#L1638)
 
 ---
 
 ### `setSuspenseReady(id: int, ready: bool) void`
 
-**Source:** [std/gui/init.st:1629](std/gui/init.st#L1629)
+**Source:** [std/gui/init.st:1648](std/gui/init.st#L1648)
 
 ---
 
 ### `AnimatedContainer(duration: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1638](std/gui/init.st#L1638)
+**Source:** [std/gui/init.st:1657](std/gui/init.st#L1657)
 
 ---
 
 ### `animateWidth(id: int, width: float) void`
 
-**Source:** [std/gui/init.st:1644](std/gui/init.st#L1644)
+**Source:** [std/gui/init.st:1663](std/gui/init.st#L1663)
 
 ---
 
 ### `animateHeight(id: int, height: float) void`
 
-**Source:** [std/gui/init.st:1649](std/gui/init.st#L1649)
+**Source:** [std/gui/init.st:1668](std/gui/init.st#L1668)
 
 ---
 
 ### `FadeTransition(duration: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1654](std/gui/init.st#L1654)
+**Source:** [std/gui/init.st:1673](std/gui/init.st#L1673)
 
 ---
 
 ### `fadeIn(id: int) void`
 
-**Source:** [std/gui/init.st:1660](std/gui/init.st#L1660)
+**Source:** [std/gui/init.st:1679](std/gui/init.st#L1679)
 
 ---
 
 ### `fadeOut(id: int) void`
 
-**Source:** [std/gui/init.st:1665](std/gui/init.st#L1665)
+**Source:** [std/gui/init.st:1684](std/gui/init.st#L1684)
 
 ---
 
 ### `SlideTransition(direction: string, duration: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1671](std/gui/init.st#L1671)
+**Source:** [std/gui/init.st:1690](std/gui/init.st#L1690)
 
 ---
 
 ### `slideIn(id: int) void`
 
-**Source:** [std/gui/init.st:1677](std/gui/init.st#L1677)
+**Source:** [std/gui/init.st:1696](std/gui/init.st#L1696)
 
 ---
 
 ### `slideOut(id: int) void`
 
-**Source:** [std/gui/init.st:1682](std/gui/init.st#L1682)
+**Source:** [std/gui/init.st:1701](std/gui/init.st#L1701)
 
 ---
 
 ### `ScaleTransition(duration: float, children: array<int>) int`
 
-**Source:** [std/gui/init.st:1687](std/gui/init.st#L1687)
+**Source:** [std/gui/init.st:1706](std/gui/init.st#L1706)
 
 ---
 
 ### `scaleIn(id: int) void`
 
-**Source:** [std/gui/init.st:1693](std/gui/init.st#L1693)
+**Source:** [std/gui/init.st:1712](std/gui/init.st#L1712)
 
 ---
 
 ### `scaleOut(id: int) void`
 
-**Source:** [std/gui/init.st:1698](std/gui/init.st#L1698)
+**Source:** [std/gui/init.st:1717](std/gui/init.st#L1717)
 
 ---
 
 ### `destroy(id: int) void`
 
-**Source:** [std/gui/init.st:1707](std/gui/init.st#L1707)
+**Source:** [std/gui/init.st:1726](std/gui/init.st#L1726)
 
 ---
 
 ### `destroyAll() void`
 
-**Source:** [std/gui/init.st:1712](std/gui/init.st#L1712)
+**Source:** [std/gui/init.st:1731](std/gui/init.st#L1731)
 
 ---
 
@@ -2959,7 +2977,7 @@ title: gui
 
 #### `widget() int`
 
-**Source:** [std/gui/init.st:1050](std/gui/init.st#L1050)
+**Source:** [std/gui/init.st:1069](std/gui/init.st#L1069)
 
 ---
 
@@ -2981,7 +2999,7 @@ title: gui
 
 #### `unsubscribe(subscriptionId: int) void`
 
-**Source:** [std/gui/init.st:1127](std/gui/init.st#L1127)
+**Source:** [std/gui/init.st:1146](std/gui/init.st#L1146)
 
 ---
 
@@ -2999,6 +3017,6 @@ title: gui
 
 #### `consume() any`
 
-**Source:** [std/gui/init.st:1159](std/gui/init.st#L1159)
+**Source:** [std/gui/init.st:1178](std/gui/init.st#L1178)
 
 ---

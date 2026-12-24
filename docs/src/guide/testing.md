@@ -324,10 +324,10 @@ Write clear, descriptive names for your test cases that explain what they're tes
 
 ```stratos
 // Good
-testing.it("should return empty array when input is empty", () => { ... });
+testing.it("should return empty array when input is empty", () => { /* ... */ });
 
 // Bad
-testing.it("test 1", () => { ... });
+testing.it("test 1", () => { /* ... */ });
 ```
 :::
 

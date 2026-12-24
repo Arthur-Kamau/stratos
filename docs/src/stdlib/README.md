@@ -67,12 +67,6 @@ fn main() {
 }
 ```
 
-## Functions that are not implemented yet
+## About these pages
 
-The pages in this section are generated from the declarations in `std/`. A few declared functions have no implementation yet; each is marked with a "Not implemented yet" box on its page, and a call to one is rejected when the program is checked:
-
-```
-[Error] main.st:6:17: 'zip.createArchive' is not implemented: the standard library declares it, but this build of Stratos has no implementation for it.
-```
-
-`python3 scripts/std-natives.py` in the repository lists them all. `collections.listOf` and `io.printf` are also on that list (use an array literal and the built-in `printf`).
+The pages in this section are generated from the declarations in `std/` with `stratos doc generate -s std -f md`. Every declared function has an implementation: `python3 scripts/std-natives.py` in the repository checks this.

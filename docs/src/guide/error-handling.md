@@ -123,6 +123,17 @@ fn main() {
 
 A class that extends `Error` is caught both by a clause for its own type and by `catch (e: Error)`, so list the more specific clause first. A class that does not extend `Error` (like `NotFound` above) is only caught by its own type or by an untyped `catch (e)`.
 
+### Uncaught Errors
+
+An error that nothing catches stops the program and prints where it came from:
+
+```
+Runtime error: Uncaught Error: reached zero
+  at boom (main.st:5)
+  at boom (main.st:7)
+  at main (main.st:11)
+```
+
 ## Finally Block
 
 Execute code regardless of whether an error occurred:
@@ -233,6 +244,46 @@ fn main() {
     println(half(7).isErr());        // true
     println(half(10).unwrap());      // 5
     println(half(7).unwrapOr(0));    // 0 (the fallback, because the Result is an Err)
+}
+```
+
+### Unwrapping with `expect`
+
+`expect` takes the value out of a `Result` or an `Optional`, or runs its `else` block when there is none. The block must leave (with `return`, `break`, `continue` or `throw`); otherwise the compiler reports `The 'else' block of 'expect' must leave with return, break, continue or throw`. A name in parentheses after `else` receives the error of a `Result`:
+
+```stratos
+package main;
+
+fn parsePort(text: string) Result<int, string> {
+    val port = (text as? int) ?: return Err("not a number: " + text);
+    if port < 1 || port > 65535 {
+        return Err("out of range: " + text);
+    }
+    return Ok(port);
+}
+
+fn connect(text: string) {
+    // The name in parentheses is bound to the error
+    val port = expect parsePort(text) else (problem) {
+        println("Cannot connect: " + problem);
+        return;
+    };
+    println("Connecting to port " + port);
+}
+
+fn firstWord(words: Array<string>) string {
+    // With an Optional there is no error value to bind
+    val word = expect words.first() else {
+        return "(none)";
+    };
+    return word;
+}
+
+fn main() {
+    connect("8080");        // Connecting to port 8080
+    connect("http");        // Cannot connect: not a number: http
+    connect("70000");       // Cannot connect: out of range: 70000
+    println(firstWord([])); // (none)
 }
 ```
 

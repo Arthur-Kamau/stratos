@@ -64,10 +64,6 @@ title: log
 
 *Native function*
 
-::: warning Not implemented yet
-`log.setFormat` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/log/init.st:78](std/log/init.st#L78)
 
 ---
@@ -75,10 +71,6 @@ title: log
 ### `setFile(path: string) Result<void,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`log.setFile` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/log/init.st:82](std/log/init.st#L82)
 

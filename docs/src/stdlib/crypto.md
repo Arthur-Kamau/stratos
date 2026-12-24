@@ -17,7 +17,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:57](std/crypto/init.st#L57)
+**Source:** [std/crypto/init.st:58](std/crypto/init.st#L58)
 
 ---
 
@@ -25,7 +25,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:58](std/crypto/init.st#L58)
+**Source:** [std/crypto/init.st:59](std/crypto/init.st#L59)
 
 ---
 
@@ -33,7 +33,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:59](std/crypto/init.st#L59)
+**Source:** [std/crypto/init.st:60](std/crypto/init.st#L60)
 
 ---
 
@@ -41,7 +41,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:60](std/crypto/init.st#L60)
+**Source:** [std/crypto/init.st:61](std/crypto/init.st#L61)
 
 ---
 
@@ -49,7 +49,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:63](std/crypto/init.st#L63)
+**Source:** [std/crypto/init.st:64](std/crypto/init.st#L64)
 
 ---
 
@@ -57,7 +57,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:64](std/crypto/init.st#L64)
+**Source:** [std/crypto/init.st:65](std/crypto/init.st#L65)
 
 ---
 
@@ -65,7 +65,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:65](std/crypto/init.st#L65)
+**Source:** [std/crypto/init.st:66](std/crypto/init.st#L66)
 
 ---
 
@@ -73,7 +73,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:66](std/crypto/init.st#L66)
+**Source:** [std/crypto/init.st:67](std/crypto/init.st#L67)
 
 ---
 
@@ -81,7 +81,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:69](std/crypto/init.st#L69)
+**Source:** [std/crypto/init.st:70](std/crypto/init.st#L70)
 
 ---
 
@@ -89,7 +89,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:70](std/crypto/init.st#L70)
+**Source:** [std/crypto/init.st:71](std/crypto/init.st#L71)
 
 ---
 
@@ -97,7 +97,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:73](std/crypto/init.st#L73)
+**Source:** [std/crypto/init.st:74](std/crypto/init.st#L74)
 
 ---
 
@@ -105,7 +105,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:74](std/crypto/init.st#L74)
+**Source:** [std/crypto/init.st:75](std/crypto/init.st#L75)
 
 ---
 
@@ -113,11 +113,7 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.newCipher` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:77](std/crypto/init.st#L77)
+**Source:** [std/crypto/init.st:78](std/crypto/init.st#L78)
 
 ---
 
@@ -125,7 +121,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:80](std/crypto/init.st#L80)
+**Source:** [std/crypto/init.st:81](std/crypto/init.st#L81)
 
 ---
 
@@ -133,7 +129,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:81](std/crypto/init.st#L81)
+**Source:** [std/crypto/init.st:82](std/crypto/init.st#L82)
 
 ---
 
@@ -141,7 +137,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:82](std/crypto/init.st#L82)
+**Source:** [std/crypto/init.st:83](std/crypto/init.st#L83)
 
 ---
 
@@ -149,7 +145,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:85](std/crypto/init.st#L85)
+**Source:** [std/crypto/init.st:86](std/crypto/init.st#L86)
 
 ---
 
@@ -157,7 +153,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:86](std/crypto/init.st#L86)
+**Source:** [std/crypto/init.st:87](std/crypto/init.st#L87)
 
 ---
 
@@ -165,7 +161,7 @@ title: crypto
 
 *Native function*
 
-**Source:** [std/crypto/init.st:87](std/crypto/init.st#L87)
+**Source:** [std/crypto/init.st:88](std/crypto/init.st#L88)
 
 ---
 
@@ -173,11 +169,7 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.generateRSAKeyPair` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:90](std/crypto/init.st#L90)
+**Source:** [std/crypto/init.st:91](std/crypto/init.st#L91)
 
 ---
 
@@ -185,11 +177,7 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.rsaEncrypt` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:91](std/crypto/init.st#L91)
+**Source:** [std/crypto/init.st:92](std/crypto/init.st#L92)
 
 ---
 
@@ -197,11 +185,7 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.rsaDecrypt` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:92](std/crypto/init.st#L92)
+**Source:** [std/crypto/init.st:93](std/crypto/init.st#L93)
 
 ---
 
@@ -209,11 +193,7 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.rsaSign` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:93](std/crypto/init.st#L93)
+**Source:** [std/crypto/init.st:94](std/crypto/init.st#L94)
 
 ---
 
@@ -221,83 +201,79 @@ title: crypto
 
 *Native function*
 
-::: warning Not implemented yet
-`crypto.rsaVerify` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/crypto/init.st:94](std/crypto/init.st#L94)
+**Source:** [std/crypto/init.st:95](std/crypto/init.st#L95)
 
 ---
 
 ### `quickMD5(s: string) string`
 
-**Source:** [std/crypto/init.st:101](std/crypto/init.st#L101)
+**Source:** [std/crypto/init.st:102](std/crypto/init.st#L102)
 
 ---
 
 ### `quickSHA256(s: string) string`
 
-**Source:** [std/crypto/init.st:105](std/crypto/init.st#L105)
+**Source:** [std/crypto/init.st:106](std/crypto/init.st#L106)
 
 ---
 
 ### `hashFile(path: string, algorithm: string) Result<string,Error>`
 
-**Source:** [std/crypto/init.st:112](std/crypto/init.st#L112)
+**Source:** [std/crypto/init.st:113](std/crypto/init.st#L113)
 
 ---
 
 ### `verifyChecksum(path: string, expectedHash: string, algorithm: string) Result<bool,Error>`
 
-**Source:** [std/crypto/init.st:138](std/crypto/init.st#L138)
+**Source:** [std/crypto/init.st:139](std/crypto/init.st#L139)
 
 ---
 
 ### `hashPassword(password: string) string`
 
-**Source:** [std/crypto/init.st:150](std/crypto/init.st#L150)
+**Source:** [std/crypto/init.st:151](std/crypto/init.st#L151)
 
 ---
 
 ### `verifyPassword(password: string, hash: string) bool`
 
-**Source:** [std/crypto/init.st:154](std/crypto/init.st#L154)
+**Source:** [std/crypto/init.st:155](std/crypto/init.st#L155)
 
 ---
 
 ### `generateToken(length: int) string`
 
-**Source:** [std/crypto/init.st:159](std/crypto/init.st#L159)
+**Source:** [std/crypto/init.st:160](std/crypto/init.st#L160)
 
 ---
 
 ### `byteToHex(b: int) string`
 
-**Source:** [std/crypto/init.st:164](std/crypto/init.st#L164)
+**Source:** [std/crypto/init.st:165](std/crypto/init.st#L165)
 
 ---
 
 ### `uuid() string`
 
-**Source:** [std/crypto/init.st:172](std/crypto/init.st#L172)
+**Source:** [std/crypto/init.st:173](std/crypto/init.st#L173)
 
 ---
 
 ### `secureCompare(a: string, b: string) bool`
 
-**Source:** [std/crypto/init.st:194](std/crypto/init.st#L194)
+**Source:** [std/crypto/init.st:195](std/crypto/init.st#L195)
 
 ---
 
 ### `newAuthToken(secret: string) AuthToken`
 
-**Source:** [std/crypto/init.st:233](std/crypto/init.st#L233)
+**Source:** [std/crypto/init.st:234](std/crypto/init.st#L234)
 
 ---
 
 ### `newJWT(secret: string) JWTToken`
 
-**Source:** [std/crypto/init.st:309](std/crypto/init.st#L309)
+**Source:** [std/crypto/init.st:310](std/crypto/init.st#L310)
 
 ---
 
@@ -374,7 +350,7 @@ title: crypto
 - `publicKey: Array<byte>`
 - `privateKey: Array<byte>`
 
-**Source:** [std/crypto/init.st:46](std/crypto/init.st#L46)
+**Source:** [std/crypto/init.st:47](std/crypto/init.st#L47)
 
 ---
 
@@ -393,7 +369,7 @@ title: crypto
 
 #### `verify(message: string, signature: string) bool`
 
-**Source:** [std/crypto/init.st:212](std/crypto/init.st#L212)
+**Source:** [std/crypto/init.st:213](std/crypto/init.st#L213)
 
 ---
 
@@ -407,6 +383,6 @@ title: crypto
 
 #### `constructor(secretKey: string) void`
 
-**Source:** [std/crypto/init.st:238](std/crypto/init.st#L238)
+**Source:** [std/crypto/init.st:239](std/crypto/init.st#L239)
 
 ---

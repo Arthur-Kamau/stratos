@@ -253,7 +253,7 @@ fn calculate(a: int, b: int, op: string) int {
 ```
 
 ::: info Visibility Rules
-- **Top-Level Items:** Functions and classes declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. `private fn` is accepted at the top level and documents that a function is internal, but it is not enforced yet: other packages can still call it.
+- **Top-Level Items:** Functions and classes declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. Mark a function `private fn` to keep it inside its package: `stratos check` rejects a call from another package with `'helper' is private to package 'utils' and cannot be called from another package.`
 - **Class Members:** In contrast, fields and methods defined within a class are **private by default**. Mark them `pub` to make them accessible from outside the class. See [Encapsulation](/guide/oop#encapsulation).
 :::
 
@@ -266,7 +266,7 @@ package main;
 
 use math as m;                      // alias
 use math.{sin, PI};                 // selective import
-use strings.{trim, split, join};
+use strings.{trim, split, toUpper};
 
 fn main() {
     println(m.sqrt(16.0));          // 4
@@ -277,11 +277,12 @@ fn main() {
 
     val cleaned = trim("  hello  ");
     println(cleaned);               // hello
-    println(join(split("a,b,c", ","), "-"));  // a-b-c
+    println(toUpper(cleaned));      // HELLO
+    println(split("a,b,c", ",").join("-"));   // a-b-c
 }
 ```
 
-Both forms work for your own packages as well: `use utils as u;` and `use utils.{cube};`.
+Both forms work for your own packages as well: `use utils as u;` and `use utils.{cube};`. An alias can be used inside string interpolation (`"${m.sqrt(16.0)}"`), and importing a name the module does not have is a compile error (`Module 'strings' has no 'nope' to import.`).
 
 ## Package Organization Best Practices
 

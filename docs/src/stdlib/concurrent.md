@@ -46,11 +46,19 @@ title: concurrent
 
 *Native function*
 
-::: warning Not implemented yet
-`concurrent.select` is declared but has no implementation. Calling it is a compile error.
-:::
+**Source:** [std/concurrent/init.st:96](std/concurrent/init.st#L96)
 
-**Source:** [std/concurrent/init.st:93](std/concurrent/init.st#L93)
+---
+
+### `recvCase(channel: any, handler: Function) SelectCase`
+
+**Source:** [std/concurrent/init.st:105](std/concurrent/init.st#L105)
+
+---
+
+### `sendCase(channel: any, value: any, handler: Function) SelectCase`
+
+**Source:** [std/concurrent/init.st:109](std/concurrent/init.st#L109)
 
 ---
 
@@ -58,7 +66,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:103](std/concurrent/init.st#L103)
+**Source:** [std/concurrent/init.st:114](std/concurrent/init.st#L114)
 
 ---
 
@@ -66,7 +74,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:104](std/concurrent/init.st#L104)
+**Source:** [std/concurrent/init.st:115](std/concurrent/init.st#L115)
 
 ---
 
@@ -74,7 +82,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:107](std/concurrent/init.st#L107)
+**Source:** [std/concurrent/init.st:118](std/concurrent/init.st#L118)
 
 ---
 
@@ -82,7 +90,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:108](std/concurrent/init.st#L108)
+**Source:** [std/concurrent/init.st:119](std/concurrent/init.st#L119)
 
 ---
 
@@ -90,7 +98,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:109](std/concurrent/init.st#L109)
+**Source:** [std/concurrent/init.st:120](std/concurrent/init.st#L120)
 
 ---
 
@@ -98,7 +106,7 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:112](std/concurrent/init.st#L112)
+**Source:** [std/concurrent/init.st:123](std/concurrent/init.st#L123)
 
 ---
 
@@ -106,115 +114,63 @@ title: concurrent
 
 *Native function*
 
-**Source:** [std/concurrent/init.st:113](std/concurrent/init.st#L113)
+**Source:** [std/concurrent/init.st:124](std/concurrent/init.st#L124)
 
 ---
 
-### `setMaxThreads(count: int) void`
+### `newAtomicInt(initial: int) AtomicInt`
 
 *Native function*
 
-::: warning Not implemented yet
-`concurrent.setMaxThreads` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/concurrent/init.st:114](std/concurrent/init.st#L114)
-
----
-
-### `atomicAdd(ptr: int*, value: int) int`
-
-*Native function*
-
-::: warning Not implemented yet
-`concurrent.atomicAdd` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/concurrent/init.st:117](std/concurrent/init.st#L117)
-
----
-
-### `atomicCompareAndSwap(ptr: int*, old: int, new: int) bool`
-
-*Native function*
-
-::: warning Not implemented yet
-`concurrent.atomicCompareAndSwap` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/concurrent/init.st:118](std/concurrent/init.st#L118)
-
----
-
-### `atomicLoad(ptr: int*) int`
-
-*Native function*
-
-::: warning Not implemented yet
-`concurrent.atomicLoad` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/concurrent/init.st:119](std/concurrent/init.st#L119)
-
----
-
-### `atomicStore(ptr: int*, value: int) void`
-
-*Native function*
-
-::: warning Not implemented yet
-`concurrent.atomicStore` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/concurrent/init.st:120](std/concurrent/init.st#L120)
+**Source:** [std/concurrent/init.st:135](std/concurrent/init.st#L135)
 
 ---
 
 ### `spawn(task: Function<Result<T,Error>>) Future<T>`
 
-**Source:** [std/concurrent/init.st:128](std/concurrent/init.st#L128)
+**Source:** [std/concurrent/init.st:143](std/concurrent/init.st#L143)
 
 ---
 
 ### `parallelMap(items: Array<T>, mapper: Function<T,R>) Array<R>`
 
-**Source:** [std/concurrent/init.st:146](std/concurrent/init.st#L146)
+**Source:** [std/concurrent/init.st:164](std/concurrent/init.st#L164)
 
 ---
 
 ### `pipeline(input: Channel<T>, stages: Array<Function<T,T>>) Channel<T>`
 
-**Source:** [std/concurrent/init.st:169](std/concurrent/init.st#L169)
+**Source:** [std/concurrent/init.st:187](std/concurrent/init.st#L187)
 
 ---
 
 ### `fanIn(channels: Array<Channel<T>>) Channel<T>`
 
-**Source:** [std/concurrent/init.st:199](std/concurrent/init.st#L199)
+**Source:** [std/concurrent/init.st:217](std/concurrent/init.st#L217)
 
 ---
 
 ### `newWorkerPool(workers: int, workerFn: Function<T,R>) WorkerPool<T,R>`
 
-**Source:** [std/concurrent/init.st:267](std/concurrent/init.st#L267)
+**Source:** [std/concurrent/init.st:285](std/concurrent/init.st#L285)
 
 ---
 
 ### `newRateLimiter(requestsPerSecond: int) RateLimiter`
 
-**Source:** [std/concurrent/init.st:298](std/concurrent/init.st#L298)
+**Source:** [std/concurrent/init.st:316](std/concurrent/init.st#L316)
 
 ---
 
 ### `withTimeout(task: Function<Result<T,Error>>, timeout: Duration) Result<T,Error>`
 
-**Source:** [std/concurrent/init.st:303](std/concurrent/init.st#L303)
+**Source:** [std/concurrent/init.st:321](std/concurrent/init.st#L321)
 
 ---
 
 ### `retryParallel(task: Function<Result<T,Error>>, attempts: int) Result<T,Error>`
 
-**Source:** [std/concurrent/init.st:344](std/concurrent/init.st#L344)
+**Source:** [std/concurrent/init.st:334](std/concurrent/init.st#L334)
 
 ---
 
@@ -369,7 +325,23 @@ title: concurrent
 - `value: Optional<any>`
 - `handler: Function`
 
-**Source:** [std/concurrent/init.st:95](std/concurrent/init.st#L95)
+**Source:** [std/concurrent/init.st:98](std/concurrent/init.st#L98)
+
+---
+
+### Class: `AtomicInt`
+
+**Methods:**
+
+#### `load() int`
+
+#### `store(value: int) void`
+
+#### `add(delta: int) int`
+
+#### `compareAndSwap(expected: int, value: int) bool`
+
+**Source:** [std/concurrent/init.st:128](std/concurrent/init.st#L128)
 
 ---
 
@@ -390,7 +362,7 @@ title: concurrent
 
 #### `close() void`
 
-**Source:** [std/concurrent/init.st:227](std/concurrent/init.st#L227)
+**Source:** [std/concurrent/init.st:245](std/concurrent/init.st#L245)
 
 ---
 
@@ -409,6 +381,6 @@ title: concurrent
 
 #### `tryAcquire() bool`
 
-**Source:** [std/concurrent/init.st:272](std/concurrent/init.st#L272)
+**Source:** [std/concurrent/init.st:290](std/concurrent/init.st#L290)
 
 ---

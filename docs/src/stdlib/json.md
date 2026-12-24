@@ -127,10 +127,6 @@ title: json
 
 *Native function*
 
-::: warning Not implemented yet
-`json.newEncoder` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/encoding/json/init.st:90](std/encoding/json/init.st#L90)
 
 ---
@@ -138,10 +134,6 @@ title: json
 ### `newDecoder(allowComments: bool, allowTrailingCommas: bool) JsonDecoder`
 
 *Native function*
-
-::: warning Not implemented yet
-`json.newDecoder` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/encoding/json/init.st:91](std/encoding/json/init.st#L91)
 

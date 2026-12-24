@@ -14,7 +14,7 @@ title: collections
 
 *Native function*
 
-**Source:** [std/collections/init.st:122](std/collections/init.st#L122)
+**Source:** [std/collections/init.st:114](std/collections/init.st#L114)
 
 ---
 
@@ -22,7 +22,7 @@ title: collections
 
 *Native function*
 
-**Source:** [std/collections/init.st:123](std/collections/init.st#L123)
+**Source:** [std/collections/init.st:115](std/collections/init.st#L115)
 
 ---
 
@@ -30,7 +30,7 @@ title: collections
 
 *Native function*
 
-**Source:** [std/collections/init.st:126](std/collections/init.st#L126)
+**Source:** [std/collections/init.st:118](std/collections/init.st#L118)
 
 ---
 
@@ -38,7 +38,7 @@ title: collections
 
 *Native function*
 
-**Source:** [std/collections/init.st:127](std/collections/init.st#L127)
+**Source:** [std/collections/init.st:119](std/collections/init.st#L119)
 
 ---
 
@@ -46,7 +46,7 @@ title: collections
 
 *Native function*
 
-**Source:** [std/collections/init.st:130](std/collections/init.st#L130)
+**Source:** [std/collections/init.st:122](std/collections/init.st#L122)
 
 ---
 
@@ -54,11 +54,7 @@ title: collections
 
 *Native function*
 
-::: warning Not implemented yet
-`collections.setOf` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/collections/init.st:131](std/collections/init.st#L131)
+**Source:** [std/collections/init.st:123](std/collections/init.st#L123)
 
 ---
 
@@ -66,11 +62,7 @@ title: collections
 
 *Native function*
 
-::: warning Not implemented yet
-`collections.newQueue` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/collections/init.st:134](std/collections/init.st#L134)
+**Source:** [std/collections/init.st:126](std/collections/init.st#L126)
 
 ---
 
@@ -78,41 +70,37 @@ title: collections
 
 *Native function*
 
-::: warning Not implemented yet
-`collections.newStack` is declared but has no implementation. Calling it is a compile error.
-:::
-
-**Source:** [std/collections/init.st:137](std/collections/init.st#L137)
+**Source:** [std/collections/init.st:129](std/collections/init.st#L129)
 
 ---
 
 ### `range(start: int, end: int) List<int>`
 
-**Source:** [std/collections/init.st:144](std/collections/init.st#L144)
+**Source:** [std/collections/init.st:136](std/collections/init.st#L136)
 
 ---
 
 ### `generate(count: int, generator: Function<int,T>) List<T>`
 
-**Source:** [std/collections/init.st:153](std/collections/init.st#L153)
+**Source:** [std/collections/init.st:145](std/collections/init.st#L145)
 
 ---
 
 ### `zip(listA: List<A>, listB: List<B>) List<Pair<A,B>>`
 
-**Source:** [std/collections/init.st:187](std/collections/init.st#L187)
+**Source:** [std/collections/init.st:179](std/collections/init.st#L179)
 
 ---
 
 ### `take(list: List<T>, n: int) List<T>`
 
-**Source:** [std/collections/init.st:232](std/collections/init.st#L232)
+**Source:** [std/collections/init.st:224](std/collections/init.st#L224)
 
 ---
 
 ### `drop(list: List<T>, n: int) List<T>`
 
-**Source:** [std/collections/init.st:244](std/collections/init.st#L244)
+**Source:** [std/collections/init.st:236](std/collections/init.st#L236)
 
 ---
 
@@ -123,7 +111,6 @@ title: collections
 **Properties:**
 
 - `items: Array<T>`
-- `size: int`
 
 **Methods:**
 
@@ -151,7 +138,7 @@ title: collections
 
 #### `filter(predicate: any) Set<T>`
 
-**Source:** [std/collections/init.st:12](std/collections/init.st#L12)
+**Source:** [std/collections/init.st:14](std/collections/init.st#L14)
 
 ---
 
@@ -160,7 +147,6 @@ title: collections
 **Properties:**
 
 - `items: Array<T>`
-- `size: int`
 
 **Methods:**
 
@@ -194,17 +180,11 @@ title: collections
 
 #### `sort(comparator: any) List<T>`
 
-**Source:** [std/collections/init.st:32](std/collections/init.st#L32)
+**Source:** [std/collections/init.st:33](std/collections/init.st#L33)
 
 ---
 
 ### Class: `Map`
-
-**Properties:**
-
-- `keys: Array<K>`
-- `values: Array<V>`
-- `size: int`
 
 **Methods:**
 
@@ -212,7 +192,7 @@ title: collections
 
 #### `get(key: K) V?`
 
-#### `remove(key: K) V?`
+#### `remove(key: K) bool`
 
 #### `containsKey(key: K) bool`
 
@@ -237,9 +217,6 @@ title: collections
 **Properties:**
 
 - `items: Array<T>`
-- `front: int`
-- `rear: int`
-- `size: int`
 
 **Methods:**
 
@@ -255,7 +232,7 @@ title: collections
 
 #### `forEach(action: any) void`
 
-**Source:** [std/collections/init.st:77](std/collections/init.st#L77)
+**Source:** [std/collections/init.st:73](std/collections/init.st#L73)
 
 ---
 
@@ -264,7 +241,6 @@ title: collections
 **Properties:**
 
 - `items: Array<T>`
-- `top: int`
 
 **Methods:**
 
@@ -280,7 +256,7 @@ title: collections
 
 #### `forEach(action: any) void`
 
-**Source:** [std/collections/init.st:93](std/collections/init.st#L93)
+**Source:** [std/collections/init.st:86](std/collections/init.st#L86)
 
 ---
 
@@ -295,6 +271,6 @@ title: collections
 
 #### `constructor(k: K, v: V) void`
 
-**Source:** [std/collections/init.st:107](std/collections/init.st#L107)
+**Source:** [std/collections/init.st:99](std/collections/init.st#L99)
 
 ---

@@ -186,7 +186,7 @@ async fn main() {
 }
 ```
 
-If any task given to `async.all` throws, `await async.all(...)` throws that error. The tasks that lose a `race` or exceed a `timeout` are not cancelled: they keep running to their end, and the program waits for them before it exits.
+If any task given to `async.all` throws, `await async.all(...)` throws that error. `race` and `timeout` return as soon as they have their answer, and the program does not wait for the tasks that lost or ran out of time.
 
 ### then and catch
 

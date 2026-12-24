@@ -33,10 +33,6 @@ title: csv
 
 *Native function*
 
-::: warning Not implemented yet
-`csv.newReader` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/encoding/csv/init.st:43](std/encoding/csv/init.st#L43)
 
 ---
@@ -44,10 +40,6 @@ title: csv
 ### `newWriter(delimiter: string) Writer`
 
 *Native function*
-
-::: warning Not implemented yet
-`csv.newWriter` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/encoding/csv/init.st:44](std/encoding/csv/init.st#L44)
 

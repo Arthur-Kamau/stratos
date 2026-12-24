@@ -307,6 +307,42 @@ fn main() {
 }
 ```
 
+### Arm Separators and Exhaustiveness
+
+An arm may end with `;`, with `,` or simply at the end of its line:
+
+```stratos
+package main;
+
+enum Light {
+    Red,
+    Amber,
+    Green
+}
+
+fn action(light: Light) string {
+    // Arms may end with `;`, with `,` or at the end of the line
+    return when (light) {
+        Light.Red -> "stop",
+        Light.Amber -> "wait"
+        Light.Green -> "go"
+    };
+}
+
+fn main() {
+    println(action(Light.Amber));   // wait
+    println(Light.Green);           // Light.Green
+}
+```
+
+A `when` that is used as a value must cover every case. For an enum that means every variant, for an Optional both `Some` and `None`, for a Result both `Ok` and `Err`, or else an `else` arm:
+
+```
+[Error] main.st:12:12: This 'when' is used as a value but does not cover every case: Light.Green is missing. Add the missing case or an 'else'.
+```
+
+When one arm lists several alternatives, they must bind the same names (`Some(a), None -> ...` is rejected), because the body runs for any of them.
+
 ### Pattern Matching with Numbers
 
 ```stratos

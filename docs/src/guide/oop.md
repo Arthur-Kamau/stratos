@@ -207,10 +207,11 @@ fn main() {
 }
 ```
 
-Leaving out a method of any listed interface, or naming two classes, is a compile error:
+Leaving out a method of any listed interface, implementing one with different parameters or a different return type, or naming two classes, is a compile error:
 
 ```
 [Error] main.st:20:7: Class 'Square' does not implement method 'name' of interface 'Named'.
+[Error] main.st:24:12: Method 'draw' of class 'Square' does not match interface 'Drawable': it is declared as fn draw() string, but the class has fn draw(scale: int) string.
 [Error] main.st:20:20: Class 'C' names more than one superclass ('A' and 'B'): a class extends at most one class; the rest must be interfaces.
 ```
 
@@ -306,6 +307,49 @@ fn main() {
 ::: tip Method Overriding
 Child classes can override parent methods to provide specialized behavior. Use `super(...)` to call the parent constructor and `super.method()` to call the parent's version of a method.
 :::
+
+### Overriding Methods and Parent Constructors
+
+```stratos
+package main;
+
+class Animal {
+    pub var sound: string = "";
+
+    constructor() {
+        this.sound = "...";
+    }
+
+    pub fn speak() string {
+        return this.sound;
+    }
+
+    pub fn legs() int {
+        return 4;
+    }
+}
+
+class Dog : Animal {
+    // No super() call: the parent constructor without arguments runs first by itself
+    constructor() {
+        println("parent set sound to " + this.sound);
+    }
+
+    // `override` states that this replaces a parent method; the compiler checks that one exists
+    pub override fn speak() string {
+        return "woof (was " + super.speak() + ")";
+    }
+}
+
+fn main() {
+    val dog = Dog();                // parent set sound to ...
+    println(dog.speak());           // woof (was ...)
+    println(dog.legs());            // 4
+}
+```
+
+- `override` is optional, but when it is written the compiler checks it: `'f' is marked 'override', but no parent class or interface of 'K' has a method with that name.`
+- If a subclass constructor does not call `super(...)`, the parent's constructor that takes no arguments runs first. When the parent constructor needs arguments, call `super(...)` yourself.
 
 ## Field Defaults and Printing
 
@@ -518,7 +562,7 @@ Polymorphism allows you to write generic code that works with any type implement
 
 ## Package-Level Members
 > [!NOTE]
-> **Static Members:** Stratos does not support `static` members within classes. Instead, place functions and variables at the root of the package.
+> **Static Members:** Stratos does not support `static` members within classes; writing `static` in a class body is a compile error (`Expect a field (var/val), a method (fn) or a constructor in the body of 'K'. Found: static`). Instead, place functions and variables at the root of the package.
 
 To create shared functionality or constants typically associated with static members in other languages, simply define them at the top level of your package file (e.g., `init.st`).
 

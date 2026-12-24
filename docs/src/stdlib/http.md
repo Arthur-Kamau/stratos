@@ -34,10 +34,6 @@ title: http
 
 *Native function*
 
-::: warning Not implemented yet
-`http.newClient` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/http/init.st:112](std/net/http/init.st#L112)
 
 ---
@@ -45,10 +41,6 @@ title: http
 ### `parseRequest(raw: string) Result<Request,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`http.parseRequest` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/http/init.st:115](std/net/http/init.st#L115)
 
@@ -58,10 +50,6 @@ title: http
 
 *Native function*
 
-::: warning Not implemented yet
-`http.buildResponse` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/http/init.st:118](std/net/http/init.st#L118)
 
 ---
@@ -69,10 +57,6 @@ title: http
 ### `parseURL(urlStr: string) Result<URL,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`http.parseURL` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/http/init.st:121](std/net/http/init.st#L121)
 
@@ -146,7 +130,7 @@ title: http
 
 ### `newSSE() SSE`
 
-**Source:** [std/net/http/init.st:392](std/net/http/init.st#L392)
+**Source:** [std/net/http/init.st:382](std/net/http/init.st#L382)
 
 ---
 
@@ -340,24 +324,6 @@ title: http
 
 ---
 
-### Class: `WebSocket`
-
-**Properties:**
-
-- `conn: net.Conn`
-- `onMessage: Function<string,void>`
-- `onClose: Function`
-
-**Methods:**
-
-#### `send(message: string) void`
-
-#### `close() void`
-
-**Source:** [std/net/http/init.st:349](std/net/http/init.st#L349)
-
----
-
 ### Class: `SSE`
 
 **Properties:**
@@ -373,7 +339,7 @@ title: http
 
 #### `broadcast(event: string, data: string) void`
 
-**Source:** [std/net/http/init.st:359](std/net/http/init.st#L359)
+**Source:** [std/net/http/init.st:349](std/net/http/init.st#L349)
 
 ---
 

@@ -16,10 +16,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.dial` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:66](std/net/init.st#L66)
 
 ---
@@ -27,10 +23,6 @@ title: net
 ### `dialTCP(addr: string, port: int) Result<Conn,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`net.dialTCP` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/init.st:67](std/net/init.st#L67)
 
@@ -40,10 +32,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.listen` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:68](std/net/init.st#L68)
 
 ---
@@ -51,10 +39,6 @@ title: net
 ### `listenTCP(addr: string, port: int) Result<Listener,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`net.listenTCP` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/init.st:69](std/net/init.st#L69)
 
@@ -64,10 +48,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.dialUDP` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:72](std/net/init.st#L72)
 
 ---
@@ -75,10 +55,6 @@ title: net
 ### `listenUDP(addr: string, port: int) Result<UDPConn,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`net.listenUDP` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/init.st:73](std/net/init.st#L73)
 
@@ -88,10 +64,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.parseIP` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:76](std/net/init.st#L76)
 
 ---
@@ -99,10 +71,6 @@ title: net
 ### `resolveTCPAddr(addr: string) Result<IPAddr,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`net.resolveTCPAddr` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/init.st:77](std/net/init.st#L77)
 
@@ -112,10 +80,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.resolveUDPAddr` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:78](std/net/init.st#L78)
 
 ---
@@ -124,10 +88,6 @@ title: net
 
 *Native function*
 
-::: warning Not implemented yet
-`net.lookupHost` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/net/init.st:81](std/net/init.st#L81)
 
 ---
@@ -135,10 +95,6 @@ title: net
 ### `lookupIP(host: string) Result<Array<IPAddr>,Error>`
 
 *Native function*
-
-::: warning Not implemented yet
-`net.lookupIP` is declared but has no implementation. Calling it is a compile error.
-:::
 
 **Source:** [std/net/init.st:82](std/net/init.st#L82)
 

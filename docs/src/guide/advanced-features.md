@@ -497,9 +497,7 @@ Sized types are range-checked. A value that does not fit stops the program:
 Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
 ```
 
-::: warning Largest literal
-Integer literals cover the signed 64-bit range (up to 9223372036854775807). A `u64` literal above that is rejected with `Number literal out of range`.
-:::
+`u64` and `usize` hold their full range (`val big: u64 = 18446744073709551615;`). A cast that does not fit (`300 as u8`) is the same error, and `300 as? u8` gives `None`.
 
 ## Safe Navigation and Elvis Operators
 

@@ -540,9 +540,38 @@ fn main() {
 }
 ```
 
-::: warning Not implemented yet
-`concurrent.select`, `concurrent.setMaxThreads` and the atomic functions (`atomicAdd`, `atomicLoad`, `atomicStore`, `atomicCompareAndSwap`) are declared but have no implementation; calling one is a compile error. Use the `select` statement and a `Mutex` instead.
-:::
+## Atomic Counter
+
+For a counter shared between goroutines, `AtomicInt` needs no mutex:
+
+```stratos
+package main;
+
+use concurrent;
+
+fn main() {
+    val counter = concurrent.newAtomicInt(0);
+    val wg = concurrent.newWaitGroup();
+
+    for i in 0..8 {
+        wg.add(1);
+        go fn() {
+            for j in 0..250 {
+                counter.add(1);
+            }
+            wg.done();
+        };
+    }
+    wg.wait();
+
+    println(counter.load());                    // 2000
+    println(counter.compareAndSwap(2000, 0));   // true
+    counter.store(9);
+    println(counter.load());                    // 9
+}
+```
+
+Timers and tickers from the `time` module can also be `select` cases (`case t <- ticker:`); see the [standard library reference](/reference/stdlib#timers-and-tickers).
 
 ## Thread Utilities
 

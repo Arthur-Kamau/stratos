@@ -59,7 +59,12 @@ Stratos checks types before a program runs. `stratos check` and `stratos run` bo
 | Unknown type name | `val u: Usr = ...` | `Unknown type 'Usr': no class, struct, enum, interface or type alias with that name is declared.` |
 | Two functions with the same name | `fn f() {}` twice | `Function 'f' is already defined in this file.` |
 | Call to a function a module does not have | `math.cube(2.0)` | `Module 'math' has no function 'cube'.` |
-| Call to a declared but unimplemented library function | `zip.createArchive(...)` | `'zip.createArchive' is not implemented: ...` |
+| Wrong number of arguments, or an unknown argument name | `f(1, 2)`, `f(b: 1)` | `'f' takes 1 argument, found 2.` / `'f' has no parameter named 'b'.` |
+| Wrong element type in a typed array or map literal | `val xs: Array<string> = ["a", 1];` | `Type mismatch: element 2 of 'xs' is of type 'int', but 'xs' is declared as 'Array<string>'.` |
+| `None` where the type is not optional | `val s: string = None;` | `None cannot be assigned to 's': its type is 'string'. Declare it as 'string?' to allow None.` |
+| Member access on an Optional that was not checked | `user.name` where `user: User?` | `'user' may be None (its type is 'User?'): use 'user?.name', or check it first (if user != None { ... }).` |
+| A `when` used as a value that misses a case | `val s = when (c) { C.A -> 1; };` | `This 'when' is used as a value but does not cover every case: C.B is missing.` |
+| Selective import of a name the module lacks | `use strings.{nope};` | `Module 'strings' has no 'nope' to import.` |
 | Using a private class member from outside | `account.balance` | `Member 'balance' is private ...` |
 
 Classes are also checked against the interfaces they implement, and struct literals against the struct's fields. See [Object-Oriented Programming](/guide/oop).
@@ -671,9 +676,7 @@ Integers are 64-bit: `val big: i64 = 5000000000;` works, and so does arithmetic 
 Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
 ```
 
-::: warning Largest literal
-Integer literals cover the full signed 64-bit range, -9223372036854775808 to 9223372036854775807. A larger literal is rejected with `Number literal out of range`, so the upper half of the `u64` range cannot be written as a literal.
-:::
+Unsigned 64-bit types hold their full range: `val big: u64 = 18446744073709551615;` works. A cast that does not fit is an error too (`300 as u8`), and the safe cast gives `None`: `300 as? u8`.
 
 ## Operator Precedence
 

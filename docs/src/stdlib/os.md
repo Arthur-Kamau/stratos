@@ -15,7 +15,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:54](std/os/init.st#L54)
+**Source:** [std/os/init.st:44](std/os/init.st#L44)
 
 ---
 
@@ -23,7 +23,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:55](std/os/init.st#L55)
+**Source:** [std/os/init.st:45](std/os/init.st#L45)
 
 ---
 
@@ -31,7 +31,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:56](std/os/init.st#L56)
+**Source:** [std/os/init.st:46](std/os/init.st#L46)
 
 ---
 
@@ -39,7 +39,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:57](std/os/init.st#L57)
+**Source:** [std/os/init.st:47](std/os/init.st#L47)
 
 ---
 
@@ -47,7 +47,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:62](std/os/init.st#L62)
+**Source:** [std/os/init.st:52](std/os/init.st#L52)
 
 ---
 
@@ -55,7 +55,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:64](std/os/init.st#L64)
+**Source:** [std/os/init.st:54](std/os/init.st#L54)
 
 ---
 
@@ -63,7 +63,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:65](std/os/init.st#L65)
+**Source:** [std/os/init.st:55](std/os/init.st#L55)
 
 ---
 
@@ -71,7 +71,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:66](std/os/init.st#L66)
+**Source:** [std/os/init.st:56](std/os/init.st#L56)
 
 ---
 
@@ -79,7 +79,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:67](std/os/init.st#L67)
+**Source:** [std/os/init.st:57](std/os/init.st#L57)
 
 ---
 
@@ -87,7 +87,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:70](std/os/init.st#L70)
+**Source:** [std/os/init.st:60](std/os/init.st#L60)
 
 ---
 
@@ -95,7 +95,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:71](std/os/init.st#L71)
+**Source:** [std/os/init.st:61](std/os/init.st#L61)
 
 ---
 
@@ -103,7 +103,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:72](std/os/init.st#L72)
+**Source:** [std/os/init.st:62](std/os/init.st#L62)
 
 ---
 
@@ -111,7 +111,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:73](std/os/init.st#L73)
+**Source:** [std/os/init.st:63](std/os/init.st#L63)
 
 ---
 
@@ -119,7 +119,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:74](std/os/init.st#L74)
+**Source:** [std/os/init.st:64](std/os/init.st#L64)
 
 ---
 
@@ -127,7 +127,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:75](std/os/init.st#L75)
+**Source:** [std/os/init.st:65](std/os/init.st#L65)
 
 ---
 
@@ -135,7 +135,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:76](std/os/init.st#L76)
+**Source:** [std/os/init.st:66](std/os/init.st#L66)
 
 ---
 
@@ -143,7 +143,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:77](std/os/init.st#L77)
+**Source:** [std/os/init.st:67](std/os/init.st#L67)
 
 ---
 
@@ -151,7 +151,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:80](std/os/init.st#L80)
+**Source:** [std/os/init.st:70](std/os/init.st#L70)
 
 ---
 
@@ -159,7 +159,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:81](std/os/init.st#L81)
+**Source:** [std/os/init.st:71](std/os/init.st#L71)
 
 ---
 
@@ -167,7 +167,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:82](std/os/init.st#L82)
+**Source:** [std/os/init.st:72](std/os/init.st#L72)
 
 ---
 
@@ -175,7 +175,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:83](std/os/init.st#L83)
+**Source:** [std/os/init.st:73](std/os/init.st#L73)
 
 ---
 
@@ -183,7 +183,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:86](std/os/init.st#L86)
+**Source:** [std/os/init.st:76](std/os/init.st#L76)
 
 ---
 
@@ -191,7 +191,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:87](std/os/init.st#L87)
+**Source:** [std/os/init.st:77](std/os/init.st#L77)
 
 ---
 
@@ -199,7 +199,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:90](std/os/init.st#L90)
+**Source:** [std/os/init.st:80](std/os/init.st#L80)
 
 ---
 
@@ -207,7 +207,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:91](std/os/init.st#L91)
+**Source:** [std/os/init.st:81](std/os/init.st#L81)
 
 ---
 
@@ -215,7 +215,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:94](std/os/init.st#L94)
+**Source:** [std/os/init.st:84](std/os/init.st#L84)
 
 ---
 
@@ -223,7 +223,7 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:95](std/os/init.st#L95)
+**Source:** [std/os/init.st:85](std/os/init.st#L85)
 
 ---
 
@@ -231,139 +231,139 @@ title: os
 
 *Native function*
 
-**Source:** [std/os/init.st:98](std/os/init.st#L98)
+**Source:** [std/os/init.st:88](std/os/init.st#L88)
 
 ---
 
 ### `getEnvOr(key: string, defaultValue: string) string`
 
-**Source:** [std/os/init.st:105](std/os/init.st#L105)
+**Source:** [std/os/init.st:95](std/os/init.st#L95)
 
 ---
 
 ### `hasEnv(key: string) bool`
 
-**Source:** [std/os/init.st:114](std/os/init.st#L114)
+**Source:** [std/os/init.st:104](std/os/init.st#L104)
 
 ---
 
 ### `run(command: string) Result<string,Error>`
 
-**Source:** [std/os/init.st:119](std/os/init.st#L119)
+**Source:** [std/os/init.st:109](std/os/init.st#L109)
 
 ---
 
 ### `runWithArgs(command: string, args: Array<string>) Result<string,Error>`
 
-**Source:** [std/os/init.st:124](std/os/init.st#L124)
+**Source:** [std/os/init.st:114](std/os/init.st#L114)
 
 ---
 
 ### `runSuccess(command: string) bool`
 
-**Source:** [std/os/init.st:129](std/os/init.st#L129)
+**Source:** [std/os/init.st:119](std/os/init.st#L119)
 
 ---
 
 ### `getSystemInfo() SystemInfo`
 
-**Source:** [std/os/init.st:147](std/os/init.st#L147)
+**Source:** [std/os/init.st:137](std/os/init.st#L137)
 
 ---
 
 ### `isLinux() bool`
 
-**Source:** [std/os/init.st:159](std/os/init.st#L159)
+**Source:** [std/os/init.st:149](std/os/init.st#L149)
 
 ---
 
 ### `isDarwin() bool`
 
-**Source:** [std/os/init.st:163](std/os/init.st#L163)
+**Source:** [std/os/init.st:153](std/os/init.st#L153)
 
 ---
 
 ### `isWindows() bool`
 
-**Source:** [std/os/init.st:167](std/os/init.st#L167)
+**Source:** [std/os/init.st:157](std/os/init.st#L157)
 
 ---
 
 ### `joinPath(parts: Array<string>) string`
 
-**Source:** [std/os/init.st:172](std/os/init.st#L172)
+**Source:** [std/os/init.st:162](std/os/init.st#L162)
 
 ---
 
 ### `expandPath(path: string) string`
 
-**Source:** [std/os/init.st:177](std/os/init.st#L177)
+**Source:** [std/os/init.st:167](std/os/init.st#L167)
 
 ---
 
 ### `which(command: string) string?`
 
-**Source:** [std/os/init.st:185](std/os/init.st#L185)
+**Source:** [std/os/init.st:175](std/os/init.st#L175)
 
 ---
 
 ### `commandExists(command: string) bool`
 
-**Source:** [std/os/init.st:201](std/os/init.st#L201)
+**Source:** [std/os/init.st:191](std/os/init.st#L191)
 
 ---
 
 ### `shell(command: string) Result<string,Error>`
 
-**Source:** [std/os/init.st:206](std/os/init.st#L206)
+**Source:** [std/os/init.st:196](std/os/init.st#L196)
 
 ---
 
 ### `pipe(commands: Array<string>) Result<string,Error>`
 
-**Source:** [std/os/init.st:214](std/os/init.st#L214)
+**Source:** [std/os/init.st:204](std/os/init.st#L204)
 
 ---
 
 ### `newEnvironment() Environment`
 
-**Source:** [std/os/init.st:271](std/os/init.st#L271)
+**Source:** [std/os/init.st:261](std/os/init.st#L261)
 
 ---
 
 ### `withEnv(vars: Map<string,string>, action: Function) void`
 
-**Source:** [std/os/init.st:276](std/os/init.st#L276)
+**Source:** [std/os/init.st:266](std/os/init.st#L266)
 
 ---
 
 ### `getCurrentProcess() Process`
 
-**Source:** [std/os/init.st:293](std/os/init.st#L293)
+**Source:** [std/os/init.st:283](std/os/init.st#L283)
 
 ---
 
 ### `uptime() int`
 
-**Source:** [std/os/init.st:303](std/os/init.st#L303)
+**Source:** [std/os/init.st:293](std/os/init.st#L293)
 
 ---
 
 ### `loadAverage() Array<double>`
 
-**Source:** [std/os/init.st:319](std/os/init.st#L319)
+**Source:** [std/os/init.st:309](std/os/init.st#L309)
 
 ---
 
 ### `pathSeparator() string`
 
-**Source:** [std/os/init.st:333](std/os/init.st#L333)
+**Source:** [std/os/init.st:323](std/os/init.st#L323)
 
 ---
 
 ### `lineEnding() string`
 
-**Source:** [std/os/init.st:338](std/os/init.st#L338)
+**Source:** [std/os/init.st:328](std/os/init.st#L328)
 
 ---
 
@@ -388,28 +388,6 @@ title: os
 
 ---
 
-### Class: `EnvVars`
-
-**Properties:**
-
-- `vars: Map<string,string>`
-
-**Methods:**
-
-#### `get(key: string) string`
-
-#### `set(key: string, value: string) void`
-
-#### `unset(key: string) void`
-
-#### `has(key: string) bool`
-
-#### `all() Map<string,string>`
-
-**Source:** [std/os/init.st:39](std/os/init.st#L39)
-
----
-
 ### Class: `SystemInfo`
 
 **Properties:**
@@ -421,7 +399,7 @@ title: os
 - `totalMemory: int`
 - `freeMemory: int`
 
-**Source:** [std/os/init.st:138](std/os/init.st#L138)
+**Source:** [std/os/init.st:128](std/os/init.st#L128)
 
 ---
 
@@ -446,7 +424,7 @@ title: os
 
 #### `snapshot() Map<string,string>`
 
-**Source:** [std/os/init.st:233](std/os/init.st#L233)
+**Source:** [std/os/init.st:223](std/os/init.st#L223)
 
 ---
 

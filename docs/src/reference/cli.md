@@ -23,12 +23,12 @@ stratos --version
 |---------|-------------|
 | `stratos <file.st>` | Compile a single file to an executable |
 | `stratos run <file.st> [-- args]` | Execute a program directly |
-| `stratos check <file\|dir>` | Parse and analyze without code generation |
+| `stratos check <file\|dir> [--syntax]` | Parse and analyze without code generation |
 | `stratos fmt <file\|dir> [-w\|--check]` | Format source code |
 | `stratos build` | Build a project into one executable |
 | `stratos new <name>` | Create new project |
 | `stratos get` | Fetch dependencies |
-| `stratos test` | Run test suite |
+| `stratos test [path]` | Run every `*_test.st` file |
 | `stratos doc generate` | Generate documentation (HTML, Markdown, JSON) |
 | `stratos generate-ir <file\|dir>` | Generate LLVM IR (`.ll`) |
 
@@ -120,8 +120,12 @@ Parse and analyse source files without running them. It reports the same compile
 **Usage:**
 ```bash
 stratos check <file.st>
-stratos check <directory>
+stratos check <file.stui>          # STUI declarative UI files are checked too
+stratos check <directory>          # every .st and .stui file under it
+stratos check <path> --syntax      # lexer and parser only, no semantic analysis
 ```
+
+`--syntax` (written after the path) is useful for fragments that do not form a whole program: it reports syntax errors but not undefined names or type errors.
 
 **Examples:**
 ```bash
@@ -131,7 +135,7 @@ stratos check src/main.st
 stratos check src/
 ```
 
-The exit status is 0 when every file is valid and 1 otherwise.
+The exit status is 0 when every file is valid and 1 otherwise, for a single file as well as for a directory.
 
 ### stratos fmt
 
@@ -337,33 +341,37 @@ See [Dependency Management](/guide/dependency-management) for full details.
 
 ### stratos test
 
-Run test suite from the `cases/` directory.
+Run the test files of a project. Every file whose name ends in `_test.st` under the given path (the current directory by default) is run as its own program. A file passes when it exits with status 0 and no assertion of the `testing` module failed.
 
 **Usage:**
 ```bash
-stratos test [options]
+stratos test [path] [options]
 ```
 
 **Options:**
-- `-v, --verbose` - Show detailed test output
+- `-v, --verbose` - Also show the output of passing files
 
 **Examples:**
 ```bash
-# Run all tests
+# Run every *_test.st file under the current directory
 stratos test
 
-# Run with verbose output
-stratos test --verbose
+# Run the tests under one directory, showing all output
+stratos test tests/ --verbose
 ```
 
-**Test File Structure:**
+**Output:**
 ```
-cases/
-├── 01_basics.st
-├── 02_control_flow.st
-├── 03_functions.st
-└── test_*.st
+PASS  ./math_test.st
+FAIL  ./parser_test.st  (an assertion failed)
+      [FAIL] parser > reads numbers
+        Expected: 6
+        Actual: 5
+
+Test files: 2   passed: 1   failed: 1
 ```
+
+The exit status is 0 when every file passes and 1 otherwise. See [Testing](/guide/testing) for how to write a test file.
 
 ### stratos --help
 
@@ -400,6 +408,7 @@ These options work with most commands:
 |----------|-------------|---------|
 | `STRATOS_STD` | Directory that holds the standard library modules (`math/`, `strings/`, ...) | Found relative to the binary and the working directory |
 | `STRATOS_CACHE` | Dependency cache directory | `~/.stratos/cache` |
+| `STRATOS_NO_NET` | Set to `1` to forbid network access: sockets and name lookups (`net`, `http`), database connections, WebSocket clients and servers, and the DevTools server. A refused call fails with `net.dial is disabled: network access is turned off (STRATOS_NO_NET=1)` | unset |
 | `STRATOS_NO_EXEC` | Set to `1` to forbid a program from starting other programs (`os.exec`, `os.execWithOutput`, `os.spawn`, `os.system`, `os.signal`) | unset |
 | `STRATOS_INSTALL_DIR` | Installation directory (used by `scripts/install.sh`) | `~/.stratos` |
 

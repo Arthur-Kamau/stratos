@@ -74,7 +74,7 @@ Stratos provides four pointer types for manual memory management:
 
 Exclusive ownership pointer. Only one `own<T>` can point to an object at a time.
 
-```stratos
+```stratos-proposed
 val ptr: own<Person> = new Person("Alice", 30);
 println(ptr->name);
 delete ptr;  // Must explicitly free
@@ -84,7 +84,7 @@ delete ptr;  // Must explicitly free
 
 Reference-counted pointer. Multiple `ref<T>` can share ownership.
 
-```stratos
+```stratos-proposed
 val shared: ref<Person> = new ref Person("Bob", 25);
 val copy = shared;  // ref count = 2
 println(shared.useCount());  // 2
@@ -95,7 +95,7 @@ println(shared.useCount());  // 2
 
 Non-owning reference. Does not prevent deallocation.
 
-```stratos
+```stratos-proposed
 val shared: ref<Person> = new ref Person("Charlie", 35);
 val weak: weak<Person> = shared;
 
@@ -119,7 +119,7 @@ fn process() {
 
 ### Memory Operations
 
-```stratos
+```stratos-proposed
 // Allocation
 val ptr = new Person("David", 40);  // Heap allocation
 
@@ -139,7 +139,7 @@ if (ptr != null) {
 
 Classes can define destructors that are called when `delete` is invoked:
 
-```stratos
+```stratos-proposed
 class FileHandle {
     val fd: int;
 
@@ -196,7 +196,7 @@ memory {
 
 In mixed mode, you can use both styles:
 
-```stratos
+```stratos-proposed
 fn main() {
     // GC-managed (dot syntax)
     val gcObj = Person("Alice", 30);
@@ -266,7 +266,7 @@ fn main() {
 ```
 
 **After (Manual):**
-```stratos
+```stratos-proposed
 fn main() {
     val ptr = new Person("Henry", 50);
     println(ptr->name);

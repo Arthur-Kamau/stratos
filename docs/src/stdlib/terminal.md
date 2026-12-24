@@ -119,10 +119,6 @@ title: terminal
 
 *Native function*
 
-::: warning Not implemented yet
-`terminal.getCursorPosition` is declared but has no implementation. Calling it is a compile error.
-:::
-
 **Source:** [std/terminal/init.st:133](std/terminal/init.st#L133)
 
 ---

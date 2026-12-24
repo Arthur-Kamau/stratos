@@ -251,6 +251,71 @@ fn main() {
 }
 ```
 
+## Checked Access
+
+The compiler does not let you use a member of an optional value that might be `None`:
+
+```
+[Error] main.st:28:17: 'user' may be None (its type is 'User?'): use 'user?.name', or check it first (if user != None { ... }).
+```
+
+After a check, the value can be used directly. The compiler follows `if x != None`, `x.isSome()`, an early `return` on `None`, `&&` / `||` conditions and `while x != None`:
+
+```stratos
+package main;
+
+class User {
+    pub var name: string;
+
+    constructor(name: string) {
+        this.name = name;
+    }
+}
+
+fn find(id: int) User? {
+    if id == 1 {
+        return Some(User("ada"));
+    }
+    return None;
+}
+
+fn describe(id: int) string {
+    val user = find(id);
+    if user == None {
+        return "nobody";       // leaving here means user is present below
+    }
+    return user.name;
+}
+
+fn main() {
+    val user = find(1);
+
+    // println(user.name);     // Compile error: 'user' may be None
+
+    if user != None {
+        println(user.name);                      // ada
+    }
+    if user.isSome() {
+        println(user.name);                      // ada
+    }
+    if user != None && user.name == "ada" {
+        println("found ada");                    // found ada
+    }
+
+    println(describe(1));                        // ada
+    println(describe(2));                        // nobody
+
+    // ?. and the Optional methods never need a check
+    println(find(2)?.name ?: "anonymous");       // anonymous
+}
+```
+
+::: warning Checked access covers class members
+This works for the fields and methods of class instances, as above. For an optional `string` or number the check is accepted but the value is not unwrapped yet: `if s != None { s.length() }` and `if n != None { n + 1 }` fail at run time. Use `s?.length()`, `s ?: ""`, `unwrap()` or `when` for those.
+:::
+
+Assigning `None` to something that is not optional is also a compile error: `None cannot be assigned to 's': its type is 'string'. Declare it as 'string?' to allow None.`
+
 ## Pattern Matching with Optionals
 
 ### Basic Pattern Matching
@@ -550,6 +615,8 @@ fn main() {
 | Default operator | `value ?: default` | The value, or the default if empty |
 | Safe cast | `x as? Type` | `Some(value)`, or `None` if the cast fails |
 | Early exit | `a ?: return x` | Also `throw`, `break`, `continue` |
+| Checked access | `if u != None { u.name }` | Members of a class instance after a check |
+| Expect | `val v = expect f() else { return; };` | Unwrap or leave |
 
 ## Summary
 
