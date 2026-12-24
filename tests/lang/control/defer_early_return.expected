@@ -1,0 +1,7 @@
+early
+g defer
+1
+late
+late defer
+g defer
+0

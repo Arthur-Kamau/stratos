@@ -1,0 +1,6 @@
+inner caught inner
+inner finally
+outer caught rethrown
+outer finally
+no throw
+finally without throw

@@ -1,0 +1,9 @@
+
+=== math ===
+[PASS] math > adds
+[PASS] math > adds
+[FAIL] math > fails
+  Expected: 2
+  Actual: 1
+2
+1

@@ -1,0 +1,4 @@
+Some(3)
+None
+Ok(1)
+Err("x")
