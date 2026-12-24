@@ -52,11 +52,12 @@ class KeyPair {
 // Native function declarations
 // ============================================================================
 
-// Hashing
-fn md5(data: Array<byte>) Array<byte>;
-fn sha1(data: Array<byte>) Array<byte>;
-fn sha256(data: Array<byte>) Array<byte>;
-fn sha512(data: Array<byte>) Array<byte>;
+// Hashing. A string gives the lowercase hex digest; an array of bytes gives the
+// digest as an array of bytes.
+fn md5(data: any) any;
+fn sha1(data: any) any;
+fn sha256(data: any) any;
+fn sha512(data: any) any;
 
 // String hashing (returns hex)
 fn md5String(s: string) string;

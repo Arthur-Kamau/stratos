@@ -150,6 +150,9 @@ public:
     std::unique_ptr<Expr> callee;
     Token paren;
     std::vector<std::unique_ptr<Expr>> arguments;
+    // Parallel to `arguments` when the call has named arguments (`f(a: 1)`): the name, or
+    // "" for a positional argument. Empty when no argument is named.
+    std::vector<std::string> argNames;
 
     CallExpr(std::unique_ptr<Expr> callee, Token paren, std::vector<std::unique_ptr<Expr>> arguments)
         : callee(std::move(callee)), paren(paren), arguments(std::move(arguments)) {}
@@ -227,6 +230,7 @@ public:
     std::vector<Token> params;
     std::unique_ptr<Stmt> body; // Usually BlockStmt
     bool isAsync = false;
+    bool spawnsCall = false;    // Wraps the call of `go f(x);` (set by the parser)
 
     LambdaExpr(std::vector<Token> params, std::unique_ptr<Stmt> body, bool isAsync = false)
         : params(std::move(params)), body(std::move(body)), isAsync(isAsync) {}
@@ -363,6 +367,8 @@ public:
     std::unique_ptr<VariableExpr> superclass; // Optional
     std::vector<std::unique_ptr<Stmt>> methods; // Mix of VarDecl and FunctionDecl
     std::unique_ptr<DocComment> documentation;
+    bool isStruct = false;    // declared with `struct`
+    bool isInterface = false; // declared with `interface`
 
     ClassDecl(Token name, std::unique_ptr<VariableExpr> superclass, std::vector<std::unique_ptr<Stmt>> methods)
         : name(name), superclass(std::move(superclass)), methods(std::move(methods)), documentation(nullptr) {}
@@ -584,15 +590,19 @@ public:
     void accept(ASTVisitor& visitor) override { visitor.visit(*this); }
 };
 
-// try { ... } catch (e: Error) { ... } [finally { ... }]
+// One `catch (e: Type) { ... }` clause of a try statement
+struct CatchClause {
+    Token variable;              // Empty lexeme when the clause binds nothing
+    std::string type;            // Declared type of the caught value ("" if omitted)
+    std::unique_ptr<Stmt> block;
+};
+
+// try { ... } catch (e: E1) { ... } catch (e: E2) { ... } [finally { ... }]
 class TryStmt : public Stmt {
 public:
     Token keyword;
     std::unique_ptr<Stmt> tryBlock;
-    bool hasCatch = false;
-    Token catchVar;                    // Empty lexeme when the catch clause binds nothing
-    std::string catchType;             // Declared type of the caught value ("" if omitted)
-    std::unique_ptr<Stmt> catchBlock;  // May be null (try/finally)
+    std::vector<CatchClause> catches;   // Tried in order; empty for try/finally
     std::unique_ptr<Stmt> finallyBlock; // May be null
 
     TryStmt(Token keyword, std::unique_ptr<Stmt> tryBlock)

@@ -68,6 +68,7 @@ class JsonDecoder {
 
 // Parsing
 fn jsonParse(json: string) Result<JsonValue, Error>;
+fn jsonValid(json: string) bool;
 fn parseFile(path: string) Result<JsonValue, Error>;
 
 // Encoding
@@ -137,8 +138,7 @@ fn jsonMarshal(obj: any) string {
 
 // Validate JSON structure
 fn validate(json: string) bool {
-    val result = jsonParse(json);
-    return result.ok();
+    return jsonValid(json);
 }
 
 // Pretty print JSON
@@ -148,9 +148,8 @@ fn pretty(json: JsonValue) string {
 
 // Minify JSON
 fn minify(json: string) string {
-    val parsed = jsonParse(json);
-    if parsed.ok() {
-        return jsonStringify(parsed.unwrap());
+    if jsonValid(json) {
+        return jsonStringify(jsonParse(json));
     }
     return json;
 }

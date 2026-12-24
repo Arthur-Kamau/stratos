@@ -12,6 +12,21 @@ namespace stratos {
 // Forward declarations
 class Value;
 
+// The one text form of a floating-point number, shared by println, interpolation,
+// concatenation, `as string`, printf and the std natives: up to six significant
+// digits with no trailing zeros (2.5, 0.333333, 1e+21), as `std::cout << double` prints.
+std::string formatDouble(double value);
+
+// Strings are UTF-8; lengths and indices count characters (code points), not bytes.
+// The characters of `text`, each as its own string.
+std::vector<std::string> utf8Chars(const std::string& text);
+// Number of characters in `text`.
+int utf8Length(const std::string& text);
+// The character at `index`; false if the index is out of range.
+bool utf8CharAt(const std::string& text, int index, std::string& out);
+// Byte offset of the character at `index` (text.size() for index == length, or beyond).
+size_t utf8Offset(const std::string& text, int index);
+
 // Native function signature - takes vector of values, returns a value
 using NativeFunction = std::function<std::any(const std::vector<std::any>&)>;
 

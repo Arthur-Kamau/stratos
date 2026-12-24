@@ -1,3 +1,4 @@
+#include <limits>
 #include "stratos/Interpreter.h"
 #include "stratos/Lexer.h"
 #include "stratos/Parser.h"
@@ -22,6 +23,9 @@ Interpreter::Interpreter(const std::string& root) : projectRoot(root) {
     globalEnv = std::make_shared<Environment>();
     currentEnv = globalEnv;
 
+    // The creating thread interprets first; see "Threads" below
+    lockInterpreter();
+
     // `nil` and `null` are the absent value (same as None)
     globalEnv->define("nil", RuntimeValue());
     globalEnv->define("null", RuntimeValue());
@@ -36,6 +40,7 @@ Interpreter::Interpreter(const std::string& root) : projectRoot(root) {
 Interpreter::~Interpreter() {
     // Ensure all threads are properly cleaned up
     cleanup();
+    if (holdsInterpreterLock()) unlockInterpreter();
 }
 
 void Interpreter::execute(std::vector<std::unique_ptr<Stmt>>&& statements) {
@@ -67,16 +72,18 @@ void Interpreter::cleanup() {
             pool->closed = true;
         }
         pool->jobAvailable.notify_all();
-        for (auto& worker : pool->workers) {
-            if (worker.joinable()) {
-                worker.join();
+        runUnlocked([&]() {
+            for (auto& worker : pool->workers) {
+                if (worker.joinable()) {
+                    worker.join();
+                }
             }
-        }
+        });
     }
-    workerPools.clear();
 
     // Join all goroutines
     joinAllGoroutines();
+    workerPools.clear();
 
     // Reset to global environment - local scopes will be automatically freed
     // when no closures hold references to them (shared_ptr reference counting)
@@ -289,6 +296,20 @@ void Interpreter::visit(BinaryExpr& expr) {
                     lastValue = instance->fields[memberName];
                     return;
                 }
+                // A method named without calling it: a function value bound to the instance
+                std::string ownerClass;
+                if (FunctionDecl* method = findMethod(instance->className, memberName, &ownerClass)) {
+                    auto closure = std::make_shared<Closure>();
+                    closure->body = nullptr;
+                    closure->method = method;
+                    closure->receiver = instance;
+                    closure->functionName = memberName;
+                    closure->moduleName = ownerClass;
+                    lastValue = RuntimeValue(std::any(closure), "function");
+                    return;
+                }
+                error("Undefined field '" + memberName + "' on " +
+                      (instance->className.empty() ? std::string("object") : instance->className));
             }
         }
 
@@ -298,6 +319,15 @@ void Interpreter::visit(BinaryExpr& expr) {
                 if (auto* rightVar = dynamic_cast<VariableExpr*>(expr.right.get())) {
                     std::string moduleName = leftVar->name.lexeme;
                     std::string memberName = rightVar->name.lexeme;
+
+                    // A value the module declares with val/var (regex.EMAIL_PATTERN)
+                    auto declared = moduleVariables.find(moduleName);
+                    if (declared != moduleVariables.end() && declared->second.count(memberName)) {
+                        if (RuntimeValue* held = globalEnv->find(memberName)) {
+                            lastValue = *held;
+                            return;
+                        }
+                    }
 
                     // Try to call as a zero-parameter native function (for constants like PI, E)
                     std::vector<RuntimeValue> emptyArgs;
@@ -310,7 +340,10 @@ void Interpreter::visit(BinaryExpr& expr) {
                 }
             }
         }
-        // DOT operator handled, return
+        if (auto* rightVar = dynamic_cast<VariableExpr*>(expr.right.get())) {
+            error("Cannot read '" + rightVar->name.lexeme + "' of " +
+                  (left.type == "void" ? std::string("None") : "a value of type " + left.type));
+        }
         return;
     }
 
@@ -499,10 +532,16 @@ void Interpreter::storeElement(RuntimeValue& container, const RuntimeValue& inde
     }
     if (anyPtr && container.type.starts_with("map")) {
         if (index.type != "string") error("Map key must be a string, got " + index.type);
-        std::string key = index.asString();
+        // Keys are strings; an int key names the entry written with that number ({1: "one"})
+        std::string key = index.type == "int" ? std::to_string(index.asInt()) : index.asString();
         if (auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr)) {
             if (value.type != "string") error("Cannot store a value of type " + value.type + " in a map of string");
             (*stringMap)[key] = value.asString();
+            return;
+        }
+        if (auto* intMap = std::any_cast<std::unordered_map<std::string, int>>(anyPtr)) {
+            if (value.type != "int") error("Cannot store a value of type " + value.type + " in a map of int");
+            (*intMap)[key] = value.asInt();
             return;
         }
         if (auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
@@ -515,7 +554,61 @@ void Interpreter::storeElement(RuntimeValue& container, const RuntimeValue& inde
 
 // Evaluates `left op right` for the arithmetic, comparison, bitwise and range operators.
 // Sets and returns lastValue.
+// Integers that do not fit an int (i64 values such as 5000000000) are held as a
+// long long under the type "i64"; any that fit are plain ints.
+static bool isWideInt(const RuntimeValue& v) {
+    if (v.type != "i64") return false;
+    auto* anyPtr = std::get_if<std::any>(&v.value);
+    return anyPtr && anyPtr->type() == typeid(long long);
+}
+
+static long long wideIntOf(const RuntimeValue& v) {
+    if (auto* i = std::get_if<int>(&v.value)) return *i;
+    return std::any_cast<long long>(std::get<std::any>(v.value));
+}
+
+static RuntimeValue makeInteger(long long v) {
+    if (v >= std::numeric_limits<int>::min() && v <= std::numeric_limits<int>::max()) {
+        return RuntimeValue(static_cast<int>(v));
+    }
+    RuntimeValue wide;
+    wide.value = std::any(v);
+    wide.type = "i64";
+    return wide;
+}
+
 RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, RuntimeValue right) {
+    // 64-bit integer arithmetic, when either operand is too large for an int
+    if (isWideInt(left) || isWideInt(right)) {
+        bool leftInt = isWideInt(left) || std::holds_alternative<int>(left.value);
+        bool rightInt = isWideInt(right) || std::holds_alternative<int>(right.value);
+        if (leftInt && rightInt) {
+            long long a = wideIntOf(left), b = wideIntOf(right);
+            switch (op) {
+                case TokenType::PLUS: lastValue = makeInteger(a + b); return lastValue;
+                case TokenType::MINUS: lastValue = makeInteger(a - b); return lastValue;
+                case TokenType::STAR: lastValue = makeInteger(a * b); return lastValue;
+                case TokenType::SLASH:
+                    if (b == 0) error("Division by zero");
+                    lastValue = makeInteger(a / b); return lastValue;
+                case TokenType::PERCENT:
+                    if (b == 0) error("Division by zero (modulo)");
+                    lastValue = makeInteger(a % b); return lastValue;
+                case TokenType::LESS: lastValue = RuntimeValue(a < b); return lastValue;
+                case TokenType::LESS_EQUAL: lastValue = RuntimeValue(a <= b); return lastValue;
+                case TokenType::GREATER: lastValue = RuntimeValue(a > b); return lastValue;
+                case TokenType::GREATER_EQUAL: lastValue = RuntimeValue(a >= b); return lastValue;
+                case TokenType::EQUAL_EQUAL: lastValue = RuntimeValue(a == b); return lastValue;
+                case TokenType::BANG_EQUAL: lastValue = RuntimeValue(a != b); return lastValue;
+                default: break;
+            }
+        } else {
+            // With a double: as doubles
+            if (isWideInt(left) && right.type == "double") left = RuntimeValue(static_cast<double>(wideIntOf(left)));
+            if (isWideInt(right) && left.type == "double") right = RuntimeValue(static_cast<double>(wideIntOf(right)));
+        }
+    }
+
     // Mixed int/double operands: promote the int so `5 + 2.5`, `n < 2.5` etc. work
     if (left.type == "int" && right.type == "double" && std::holds_alternative<int>(left.value)) {
         left = RuntimeValue(static_cast<double>(std::get<int>(left.value)));
@@ -530,22 +623,18 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
             } else if (left.type == "int" && right.type == "int") {
                 lastValue = RuntimeValue(std::any(left.asInt() + right.asInt()), "int");
             } else if (left.type == "string" || right.type == "string") {
-                // String concatenation
-                std::string leftStr;
-                if (left.type == "string") leftStr = left.asString();
-                else if (left.type == "int") leftStr = std::to_string(left.asInt());
-                else if (left.type == "double") leftStr = std::to_string(left.asDouble());
-                else if (left.type == "bool") leftStr = left.asBool() ? "true" : "false";
-                else if (left.type == "char") leftStr = std::string(1, left.asChar());
-
-                std::string rightStr;
-                if (right.type == "string") rightStr = right.asString();
-                else if (right.type == "int") rightStr = std::to_string(right.asInt());
-                else if (right.type == "double") rightStr = std::to_string(right.asDouble());
-                else if (right.type == "bool") rightStr = right.asBool() ? "true" : "false";
-                else if (right.type == "char") rightStr = std::string(1, right.asChar());
-
-                lastValue = RuntimeValue(std::any(leftStr + rightStr), "string");
+                // String concatenation: the other operand takes its println form
+                lastValue = RuntimeValue(stringify(left) + stringify(right));
+            } else if (left.type.starts_with("array") && right.type.starts_with("array")) {
+                // [1, 2] + [3] is a new array holding the elements of both
+                std::vector<RuntimeValue> joined, tail;
+                if (!arrayElements(left, joined) || !arrayElements(right, tail)) {
+                    error("Operator '+' cannot be applied to " + left.type + " and " + right.type);
+                }
+                joined.insert(joined.end(), tail.begin(), tail.end());
+                lastValue = makeArray(joined, left.type == right.type ? left.type : "");
+            } else {
+                error("Operator '+' cannot be applied to " + left.type + " and " + right.type);
             }
             break;
 
@@ -569,87 +658,63 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
             if (left.type == "double" && right.type == "double") {
                 lastValue = RuntimeValue(std::any(left.asDouble() / right.asDouble()), "double");
             } else {
-                lastValue = RuntimeValue(std::any(left.asInt() / right.asInt()), "int");
+                int divisor = right.asInt();
+                if (divisor == 0) error("Division by zero");
+                // 64-bit arithmetic: INT_MIN / -1 must wrap, not trap
+                lastValue = RuntimeValue(static_cast<int>(static_cast<long long>(left.asInt()) / divisor));
             }
             break;
 
         case TokenType::PERCENT:
             // Modulo operator - only works with integers
             if (left.type == "int" && right.type == "int") {
-                lastValue = RuntimeValue(std::any(left.asInt() % right.asInt()), "int");
+                int divisor = right.asInt();
+                if (divisor == 0) error("Division by zero (modulo)");
+                lastValue = RuntimeValue(static_cast<int>(static_cast<long long>(left.asInt()) % divisor));
             } else {
                 throw std::runtime_error("Modulo operator requires integer operands");
             }
             break;
 
         case TokenType::EQUAL_EQUAL:
-            if (left.type == "int" && right.type == "int") {
-                lastValue = RuntimeValue(left.asInt() == right.asInt());
-            } else if (left.type == "double" && right.type == "double") {
-                lastValue = RuntimeValue(left.asDouble() == right.asDouble());
-            } else if (left.type == "string" && right.type == "string") {
-                lastValue = RuntimeValue(left.asString() == right.asString());
-            }
+            lastValue = RuntimeValue(valuesEqual(left, right));
             break;
 
         case TokenType::BANG_EQUAL:
-            if (left.type == "int" && right.type == "int") {
-                lastValue = RuntimeValue(left.asInt() != right.asInt());
-            } else if (left.type == "double" && right.type == "double") {
-                lastValue = RuntimeValue(left.asDouble() != right.asDouble());
-            }
+            lastValue = RuntimeValue(!valuesEqual(left, right));
             break;
 
         case TokenType::LESS:
-          //  std::cerr << "[DEBUG] LESS operator: left.type=" << left.type << ", right.type=" << right.type << std::endl;
-            if (left.type == "double" && right.type == "double") {
-              //  std::cerr << "[DEBUG] Taking double path" << std::endl;
-                bool result = left.asDouble() < right.asDouble();
-              //  std::cerr << "[DEBUG] Comparison result: " << result << std::endl;
-                lastValue = RuntimeValue(result);
-             //   std::cerr << "[DEBUG] Created RuntimeValue" << std::endl;
-            } else if (left.type == "int" && right.type == "int") {
-              //  std::cerr << "[DEBUG] Taking int path" << std::endl;
-              //  std::cerr << "[DEBUG] About to call asInt() on left" << std::endl;
-                int leftVal = left.asInt();
-              //  std::cerr << "[DEBUG] left value: " << leftVal << std::endl;
-              //  std::cerr << "[DEBUG] About to call asInt() on right" << std::endl;
-                int rightVal = right.asInt();
-              //  std::cerr << "[DEBUG] right value: " << rightVal << std::endl;
-                bool result = leftVal < rightVal;
-              //  std::cerr << "[DEBUG] Comparison result: " << result << std::endl;
-                lastValue = RuntimeValue(result);
-             //   std::cerr << "[DEBUG] Created RuntimeValue" << std::endl;
-            } else {
-              //  std::cerr << "[DEBUG] Type mismatch!" << std::endl;
-                error("Type error in < comparison: cannot compare " + left.type + " with " + right.type);
-            }
-            //std::cerr << "[DEBUG] LESS operator complete" << std::endl;
-            break;
-
         case TokenType::LESS_EQUAL:
-            if (left.type == "double" && right.type == "double") {
-                lastValue = RuntimeValue(left.asDouble() <= right.asDouble());
-            } else {
-                lastValue = RuntimeValue(left.asInt() <= right.asInt());
-            }
-            break;
-
         case TokenType::GREATER:
+        case TokenType::GREATER_EQUAL: {
+            // Numbers by value, strings and chars lexicographically (byte order)
+            int order = 0;
             if (left.type == "double" && right.type == "double") {
-                lastValue = RuntimeValue(left.asDouble() > right.asDouble());
+                double l = left.asDouble(), r = right.asDouble();
+                if (l != l || r != r) { lastValue = RuntimeValue(false); break; } // NaN
+                order = l < r ? -1 : (l > r ? 1 : 0);
+            } else if (left.type == "int" && right.type == "int") {
+                int l = left.asInt(), r = right.asInt();
+                order = l < r ? -1 : (l > r ? 1 : 0);
+            } else if (left.type == "string" && right.type == "string") {
+                int c = left.asString().compare(right.asString());
+                order = c < 0 ? -1 : (c > 0 ? 1 : 0);
+            } else if (left.type == "char" && right.type == "char") {
+                unsigned char l = static_cast<unsigned char>(left.asChar());
+                unsigned char r = static_cast<unsigned char>(right.asChar());
+                order = l < r ? -1 : (l > r ? 1 : 0);
             } else {
-                lastValue = RuntimeValue(left.asInt() > right.asInt());
+                const char* symbol = op == TokenType::LESS ? "<" : op == TokenType::LESS_EQUAL ? "<="
+                                   : op == TokenType::GREATER ? ">" : ">=";
+                error(std::string("Type error in ") + symbol + " comparison: cannot compare " +
+                      left.type + " with " + right.type);
             }
+            bool result = op == TokenType::LESS ? order < 0 : op == TokenType::LESS_EQUAL ? order <= 0
+                        : op == TokenType::GREATER ? order > 0 : order >= 0;
+            lastValue = RuntimeValue(result);
             break;
-
-        case TokenType::GREATER_EQUAL:
-            if (left.type == "double" && right.type == "double") {
-                lastValue = RuntimeValue(left.asDouble() >= right.asDouble());
-            } else {
-                lastValue = RuntimeValue(left.asInt() >= right.asInt());
-            }
-            break;
+        }
 
         case TokenType::BITWISE_AND:
             if (left.type == "int" && right.type == "int") {
@@ -718,6 +783,19 @@ RuntimeValue Interpreter::applyBinaryOperator(TokenType op, RuntimeValue left, R
 }
 
 void Interpreter::visit(UnaryExpr& expr) {
+    // A negative integer literal is read as one number, so that -2147483648 (whose
+    // digits alone do not fit an int) is the smallest int
+    if (expr.op.type == TokenType::MINUS) {
+        auto* literal = dynamic_cast<LiteralExpr*>(expr.right.get());
+        if (literal && literal->type == TokenType::NUMBER && !literal->value.empty() &&
+            literal->value.size() <= 18 &&
+            std::all_of(literal->value.begin(), literal->value.end(),
+                        [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            lastValue = makeInteger(-std::stoll(literal->value));
+            return;
+        }
+    }
+
     expr.right->accept(*this);
     RuntimeValue operand = lastValue;
 
@@ -725,6 +803,8 @@ void Interpreter::visit(UnaryExpr& expr) {
         case TokenType::MINUS:
             if (operand.type == "double") {
                 lastValue = RuntimeValue(std::any(-operand.asDouble()), "double");
+            } else if (isWideInt(operand)) {
+                lastValue = makeInteger(-wideIntOf(operand));
             } else {
                 lastValue = RuntimeValue(std::any(-operand.asInt()), "int");
             }
@@ -754,6 +834,11 @@ void Interpreter::visit(LiteralExpr& expr) {
             try {
                 if (isFloatLiteral(expr.value)) {
                     lastValue = RuntimeValue(std::any(parseFloatLiteral(expr.value)), "double");
+                } else if (expr.value.size() >= 10 && expr.value.size() <= 18 &&
+                           std::all_of(expr.value.begin(), expr.value.end(),
+                                       [](unsigned char c) { return std::isdigit(c) != 0; })) {
+                    // May be too large for an int: a 64-bit integer then
+                    lastValue = makeInteger(std::stoll(expr.value));
                 } else {
                     lastValue = RuntimeValue(std::any(parseIntLiteral(expr.value)), "int");
                 }
@@ -793,12 +878,60 @@ void Interpreter::visit(LiteralExpr& expr) {
 }
 
 void Interpreter::visit(VariableExpr& expr) {
-   // std::cerr << "[DEBUG] VariableExpr: looking up '" << expr.name.lexeme << "'" << std::endl;
-    lastValue = currentEnv->get(expr.name.lexeme);
-  //  std::cerr << "[DEBUG] VariableExpr: found type=" << lastValue.type << std::endl;
+    if (RuntimeValue* held = currentEnv->find(expr.name.lexeme)) {
+        lastValue = *held;
+        return;
+    }
+    // A declared function used as a value: `apply(twice, 4)`, `val t = twice;`
+    const std::string& name = expr.name.lexeme;
+    bool inModule = !currentExecutingModule.empty() && moduleFunctions.count(currentExecutingModule) &&
+                    moduleFunctions.at(currentExecutingModule).count(name);
+    if (inModule || functions.count(name)) {
+        auto closure = std::make_shared<Closure>();
+        closure->body = nullptr;
+        closure->functionName = name;
+        if (inModule) closure->moduleName = currentExecutingModule;
+        lastValue = RuntimeValue(std::any(closure), "function");
+        return;
+    }
+    throw std::runtime_error("Undefined variable: " + name);
+}
+
+// Evaluates the arguments of a call. `...xs` spreads an array into separate arguments;
+// `name: value` arguments are set aside for bindParameters.
+std::vector<RuntimeValue> Interpreter::evaluateArguments(CallExpr& expr) {
+    std::vector<RuntimeValue> args;
+    std::vector<std::pair<std::string, RuntimeValue>> named;
+    for (size_t i = 0; i < expr.arguments.size(); ++i) {
+        Expr* argument = expr.arguments[i].get();
+        if (auto* spread = dynamic_cast<UnaryExpr*>(argument); spread && spread->op.type == TokenType::DOT_DOT_DOT) {
+            spread->right->accept(*this);
+            std::vector<RuntimeValue> elements;
+            if (!arrayElements(lastValue, elements)) {
+                error("'...' needs an array to spread, got " + lastValue.type);
+            }
+            args.insert(args.end(), elements.begin(), elements.end());
+            continue;
+        }
+        argument->accept(*this);
+        if (i < expr.argNames.size() && !expr.argNames[i].empty()) {
+            named.emplace_back(expr.argNames[i], lastValue);
+        } else {
+            if (!named.empty()) error("A positional argument cannot follow a named argument");
+            args.push_back(lastValue);
+        }
+    }
+    pendingNamedArgs = std::move(named);
+    return args;
 }
 
 void Interpreter::visit(CallExpr& expr) {
+    // Named arguments not taken by the callee (a native, a closure) are an error
+    struct NamedArgsGuard {
+        Interpreter& interp;
+        ~NamedArgsGuard() { interp.pendingNamedArgs.clear(); }
+    } namedArgsGuard{*this};
+
     // Built-in constructors Some(v), Ok(v), Err(e), unless the program defines its own
     if (auto* ctor = dynamic_cast<VariableExpr*>(expr.callee.get())) {
         const std::string& n = ctor->name.lexeme;
@@ -816,6 +949,49 @@ void Interpreter::visit(CallExpr& expr) {
         }
     }
 
+    // super(args) runs the parent constructor on this instance; super.m(args) calls the
+    // parent's version of a method. The parent is that of the class whose code is running.
+    {
+        auto* superCtor = dynamic_cast<VariableExpr*>(expr.callee.get());
+        auto* superDot = dynamic_cast<BinaryExpr*>(expr.callee.get());
+        VariableExpr* superRef = nullptr;
+        std::string member = "constructor";
+        if (superCtor && superCtor->name.type == TokenType::SUPER) {
+            superRef = superCtor;
+        } else if (superDot && superDot->op.type == TokenType::DOT) {
+            auto* left = dynamic_cast<VariableExpr*>(superDot->left.get());
+            auto* right = dynamic_cast<VariableExpr*>(superDot->right.get());
+            if (left && right && left->name.type == TokenType::SUPER) {
+                superRef = left;
+                member = right->name.lexeme;
+            }
+        }
+        if (superRef) {
+            RuntimeValue* self = currentEnv->find("this");
+            RuntimeValue* owner = currentEnv->find("__class");
+            if (!self || !owner || self->type != "object") error("'super' can only be used inside a method of a class");
+            auto cls = classes.find(owner->asString());
+            if (cls == classes.end() || cls->second.superclassName.empty()) {
+                error("'super' used in class " + owner->asString() + ", which has no superclass");
+            }
+            std::shared_ptr<ClassInstance> instance = self->asObject();
+            std::string parent = cls->second.superclassName;
+            std::vector<RuntimeValue> args = evaluateArguments(expr);
+            std::string definedIn;
+            FunctionDecl* target = findMethod(parent, member, &definedIn);
+            if (!target) {
+                if (member == "constructor") {
+                    if (!args.empty()) error("Class " + parent + " has no constructor that takes arguments");
+                    lastValue = RuntimeValue();
+                    return;
+                }
+                error("Undefined method: " + parent + "::" + member + " (called through super)");
+            }
+            lastValue = callMethod(instance, target, definedIn, args);
+            return;
+        }
+    }
+
     // Parser-generated intrinsics
     if (auto* intrinsic = dynamic_cast<VariableExpr*>(expr.callee.get())) {
         const std::string& iname = intrinsic->name.lexeme;
@@ -826,6 +1002,32 @@ void Interpreter::visit(CallExpr& expr) {
             expr.arguments[cond ? 1 : 2]->accept(*this);
             return;
         }
+        if ((iname == "__elvis" || iname == "__safe_nav") && expr.arguments.size() == 2) {
+            // a ?: b   and   a?.member (the second argument is `(it) => it.member`)
+            expr.arguments[0]->accept(*this);
+            RuntimeValue subject = lastValue;
+            bool hasValue = !isNoneValue(subject);
+            if (hasValue && subject.type == "object") {
+                // Some(x) stands for x
+                auto instance = subject.asObject();
+                if (instance && (instance->className == "Optional" || instance->className.rfind("Optional<", 0) == 0)) {
+                    subject = instance->fields["value"];
+                }
+            }
+            if (iname == "__elvis") {
+                if (hasValue) {
+                    lastValue = subject;
+                } else {
+                    expr.arguments[1]->accept(*this);
+                }
+            } else if (hasValue) {
+                expr.arguments[1]->accept(*this);
+                lastValue = executeCallback(lastValue, {subject});
+            } else {
+                lastValue = RuntimeValue();
+            }
+            return;
+        }
         if (iname == "__throw" && expr.arguments.size() == 1) {
             expr.arguments[0]->accept(*this);
             throw ThrowException(lastValue);
@@ -834,6 +1036,13 @@ void Interpreter::visit(CallExpr& expr) {
             expr.arguments[0]->accept(*this);
             if (lastValue.type != "function") {
                 error("'go' requires a function call or function value");
+            }
+            // `go f(a, b);` : the call sees its arguments as they are now
+            if (auto* thunk = dynamic_cast<LambdaExpr*>(expr.arguments[0].get()); thunk && thunk->spawnsCall) {
+                auto closure = std::make_shared<Closure>(
+                    *std::any_cast<std::shared_ptr<Closure>>(std::get<std::any>(lastValue.value)));
+                closure->env = snapshotScope();
+                lastValue = RuntimeValue(std::any(closure), "function");
             }
             spawnGoroutine(lastValue);
             lastValue = RuntimeValue();
@@ -907,11 +1116,7 @@ void Interpreter::visit(CallExpr& expr) {
                 std::string methodName = rightVar->name.lexeme;
 
                 // Evaluate arguments
-                std::vector<RuntimeValue> args;
-                for (const auto& arg : expr.arguments) {
-                    arg->accept(*this);
-                    args.push_back(lastValue);
-                }
+                std::vector<RuntimeValue> args = evaluateArguments(expr);
 
                 // Handle string method calls (content.split(), content.length(), etc.)
                 if (leftValue.type == "string") {
@@ -926,27 +1131,10 @@ void Interpreter::visit(CallExpr& expr) {
                 if (leftValue.type.starts_with("array")) {
                     if (auto* anyPtr = std::get_if<std::any>(&leftValue.value)) {
                         // Arrays are values: a mutating method works on leftValue, so the result
-                        // has to be written back to the variable or field it was read from.
-                        auto storeBack = [&]() {
-                            if (auto* target = dynamic_cast<VariableExpr*>(binExpr->left.get())) {
-                                try {
-                                    currentEnv->assign(target->name.lexeme, leftValue);
-                                } catch (const std::runtime_error&) {
-                                    // not an assignable name (e.g. a temporary); nothing to update
-                                }
-                            } else if (auto* field = dynamic_cast<BinaryExpr*>(binExpr->left.get())) {
-                                auto* fieldName = dynamic_cast<VariableExpr*>(field->right.get());
-                                if (field->op.type == TokenType::DOT && fieldName &&
-                                    dynamic_cast<VariableExpr*>(field->left.get())) {
-                                    field->left->accept(*this);
-                                    if (auto* obj = std::get_if<std::shared_ptr<ClassInstance>>(&lastValue.value)) {
-                                        if (*obj) (*obj)->fields[fieldName->name.lexeme] = leftValue;
-                                    }
-                                }
-                            }
-                        };
+                        // has to be written back to the variable, field or element it was read from.
+                        auto storeBack = [&]() { storeReceiver(binExpr->left.get(), leftValue); };
 
-                        // Methods shared by int, double and string arrays
+                        // Typed fast paths for int, double and string arrays (no element copies)
                         auto typedArrayMethod = [&](auto* vec) -> bool {
                             using Elem = typename std::remove_reference_t<decltype(*vec)>::value_type;
                             auto fromValue = [&](const RuntimeValue& v) -> Elem {
@@ -1015,281 +1203,15 @@ void Interpreter::visit(CallExpr& expr) {
                             if (typedArrayMethod(dbls)) return;
                         }
 
-                        if (leftValue.type == "array<string>") {
-                            try {
-                                auto& vec = std::any_cast<std::vector<std::string>&>(*anyPtr);
-
-                                if (methodName == "length") {
-                                    lastValue = RuntimeValue(static_cast<int>(vec.size()));
-                                    return;
-                                } else if (methodName == "isEmpty") {
-                                    lastValue = RuntimeValue(vec.empty());
-                                    return;
-                                } else if (methodName == "first") {
-                                    if (!vec.empty()) {
-                                        lastValue = RuntimeValue(vec.front());
-                                    } else {
-                                        lastValue = RuntimeValue(std::string(""));
-                                    }
-                                    return;
-                                } else if (methodName == "last") {
-                                    if (!vec.empty()) {
-                                        lastValue = RuntimeValue(vec.back());
-                                    } else {
-                                        lastValue = RuntimeValue(std::string(""));
-                                    }
-                                    return;
-                                } else if (methodName == "clear") {
-                                    lastValue = RuntimeValue(std::any(std::vector<std::string>()), "array<string>");
-                                    return;
-                                } else if (methodName == "contains") {
-                                    if (!args.empty()) {
-                                        std::string searchValue = args[0].asString();
-                                        bool found = std::find(vec.begin(), vec.end(), searchValue) != vec.end();
-                                        lastValue = RuntimeValue(found);
-                                    } else {
-                                        error("contains() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "indexOf") {
-                                    if (!args.empty()) {
-                                        std::string searchValue = args[0].asString();
-                                        auto it = std::find(vec.begin(), vec.end(), searchValue);
-                                        if (it != vec.end()) {
-                                            lastValue = RuntimeValue(static_cast<int>(std::distance(vec.begin(), it)));
-                                        } else {
-                                            lastValue = RuntimeValue(-1);
-                                        }
-                                    } else {
-                                        error("indexOf() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "reverse") {
-                                    std::vector<std::string> reversed(vec.rbegin(), vec.rend());
-                                    lastValue = RuntimeValue(std::any(reversed), "array<string>");
-                                    return;
-                                } else if (methodName == "join") {
-                                    std::string separator = args.empty() ? "," : args[0].asString();
-                                    std::string result;
-                                    for (size_t i = 0; i < vec.size(); i++) {
-                                        result += vec[i];
-                                        if (i < vec.size() - 1) result += separator;
-                                    }
-                                    lastValue = RuntimeValue(result);
-                                    return;
-                                } else if (methodName == "push" || methodName == "add") {
-                                    if (!args.empty()) {
-                                        vec.push_back(args[0].asString());
-                                        lastValue = RuntimeValue(std::any(), "void");
-                                    } else {
-                                        error(methodName + "() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "forEach") {
-                                    if (args.empty()) error("forEach requires a callback");
-                                    auto callback = args[0];
-                                    for (const auto& item : vec) {
-                                        std::vector<RuntimeValue> cbArgs = {RuntimeValue(item)};
-                                        executeCallback(callback, cbArgs);
-                                    }
-                                    lastValue = RuntimeValue(std::any(), "void");
-                                    return;
-                                } else if (methodName == "map") {
-                                    if (args.empty()) error("map requires a callback");
-                                    auto callback = args[0];
-                                    
-                                    // We need to determine the result type based on the first element
-                                    // This is a simplification; ideally we'd know the target type
-                                    if (vec.empty()) {
-                                        // Empty input -> empty output (preserve type or default to any?)
-                                        // Defaulting to same type for empty
-                                        lastValue = RuntimeValue(std::any(std::vector<std::string>()), "array<string>");
-                                        return;
-                                    }
-                                    
-                                    std::vector<RuntimeValue> results;
-                                    for (const auto& item : vec) {
-                                        std::vector<RuntimeValue> cbArgs = {RuntimeValue(item)};
-                                        results.push_back(executeCallback(callback, cbArgs));
-                                    }
-                                    
-                                    // Check result type of first element
-                                    if (results[0].type == "int") {
-                                        std::vector<int> resVec;
-                                        for (const auto& r : results) resVec.push_back(r.asInt());
-                                        lastValue = RuntimeValue(std::any(resVec), "array<int>");
-                                    } else if (results[0].type == "string") {
-                                        std::vector<std::string> resVec;
-                                        for (const auto& r : results) resVec.push_back(r.asString());
-                                        lastValue = RuntimeValue(std::any(resVec), "array<string>");
-                                    } else {
-                                        // Fallback or error
-                                        error("Unsupported map result type: " + results[0].type);
-                                    }
-                                    return;
-                                }
-                            } catch (const std::bad_any_cast&) {
-                                error("Internal error: Failed to cast array value");
+                        // Everything else, for every element type
+                        bool mutated = false;
+                        if (callArrayMethod(leftValue, methodName, args, mutated)) {
+                            if (mutated) {
+                                RuntimeValue result = lastValue;
+                                storeBack();
+                                lastValue = result;
                             }
-                        } else if (leftValue.type == "array<int>") {
-                            try {
-                                auto& vec = std::any_cast<std::vector<int>&>(*anyPtr);
-
-                                if (methodName == "length") {
-                                    lastValue = RuntimeValue(static_cast<int>(vec.size()));
-                                    return;
-                                } else if (methodName == "isEmpty") {
-                                    lastValue = RuntimeValue(vec.empty());
-                                    return;
-                                } else if (methodName == "first") {
-                                    if (!vec.empty()) {
-                                        lastValue = RuntimeValue(vec.front());
-                                    } else {
-                                        lastValue = RuntimeValue(0); // or null/error?
-                                    }
-                                    return;
-                                } else if (methodName == "last") {
-                                    if (!vec.empty()) {
-                                        lastValue = RuntimeValue(vec.back());
-                                    } else {
-                                        lastValue = RuntimeValue(0);
-                                    }
-                                    return;
-                                } else if (methodName == "push" || methodName == "add") {
-                                    if (!args.empty()) {
-                                        vec.push_back(args[0].asInt());
-                                        lastValue = RuntimeValue(std::any(), "void");
-                                    } else {
-                                        error(methodName + "() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "forEach") {
-                                    if (args.empty()) error("forEach requires a callback");
-                                    auto callback = args[0];
-                                    for (int item : vec) {
-                                        std::vector<RuntimeValue> cbArgs = {RuntimeValue(item)};
-                                        executeCallback(callback, cbArgs);
-                                    }
-                                    lastValue = RuntimeValue(std::any(), "void");
-                                    return;
-                                } else if (methodName == "map") {
-                                    if (args.empty()) error("map requires a callback");
-                                    auto callback = args[0];
-                                    
-                                    if (vec.empty()) {
-                                        lastValue = RuntimeValue(std::any(std::vector<int>()), "array<int>");
-                                        return;
-                                    }
-                                    
-                                    std::vector<RuntimeValue> results;
-                                    for (int item : vec) {
-                                        std::vector<RuntimeValue> cbArgs = {RuntimeValue(item)};
-                                        results.push_back(executeCallback(callback, cbArgs));
-                                    }
-                                    
-                                    if (results[0].type == "int") {
-                                        std::vector<int> resVec;
-                                        for (const auto& r : results) resVec.push_back(r.asInt());
-                                        lastValue = RuntimeValue(std::any(resVec), "array<int>");
-                                    } else if (results[0].type == "string") {
-                                        std::vector<std::string> resVec;
-                                        for (const auto& r : results) resVec.push_back(r.asString());
-                                        lastValue = RuntimeValue(std::any(resVec), "array<string>");
-                                    } else {
-                                        error("Unsupported map result type: " + results[0].type);
-                                    }
-                                    return;
-                                } else if (methodName == "contains") {
-                                    if (!args.empty()) {
-                                        int searchValue = args[0].asInt();
-                                        bool found = std::find(vec.begin(), vec.end(), searchValue) != vec.end();
-                                        lastValue = RuntimeValue(found);
-                                    } else {
-                                        error("contains() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "indexOf") {
-                                    if (!args.empty()) {
-                                        int searchValue = args[0].asInt();
-                                        auto it = std::find(vec.begin(), vec.end(), searchValue);
-                                        if (it != vec.end()) {
-                                            lastValue = RuntimeValue(static_cast<int>(std::distance(vec.begin(), it)));
-                                        } else {
-                                            lastValue = RuntimeValue(-1);
-                                        }
-                                    } else {
-                                        error("indexOf() requires a value argument");
-                                    }
-                                    return;
-                                } else if (methodName == "reverse") {
-                                    std::vector<int> reversed(vec.rbegin(), vec.rend());
-                                    lastValue = RuntimeValue(std::any(reversed), "array<int>");
-                                    return;
-                                }
-                            } catch (const std::bad_any_cast&) {
-                                error("Internal error: Failed to cast int array value");
-                            }
-                        }
-
-                        // Handle std::vector<std::any> (returned by maps.values() for generic maps)
-                        try {
-                            auto& vec = std::any_cast<std::vector<std::any>&>(*anyPtr);
-
-                            if (methodName == "length") {
-                                lastValue = RuntimeValue(static_cast<int>(vec.size()));
-                                return;
-                            } else if (methodName == "isEmpty") {
-                                lastValue = RuntimeValue(vec.empty());
-                                return;
-                            } else if (methodName == "push" || methodName == "add") {
-                                if (!args.empty()) {
-                                    vec.push_back(args[0].value);
-                                    lastValue = RuntimeValue(std::any(), "void");
-                                } else {
-                                    error(methodName + "() requires a value argument");
-                                }
-                                return;
-                            } else if (methodName == "pop") {
-                                if (!vec.empty()) {
-                                    auto back = vec.back();
-                                    vec.pop_back();
-                                    if (back.type() == typeid(int)) {
-                                        lastValue = RuntimeValue(std::any_cast<int>(back));
-                                    } else if (back.type() == typeid(std::string)) {
-                                        lastValue = RuntimeValue(std::any_cast<std::string>(back));
-                                    } else {
-                                        lastValue = RuntimeValue(back, "any");
-                                    }
-                                } else {
-                                    lastValue = RuntimeValue(std::any(), "void");
-                                }
-                                return;
-                            } else if (methodName == "forEach") {
-                                if (args.empty()) error("forEach requires a callback");
-                                auto callback = args[0];
-                                for (const auto& item : vec) {
-                                    std::vector<RuntimeValue> cbArgs;
-                                    // Convert std::any to RuntimeValue
-                                    if (item.type() == typeid(int)) {
-                                        cbArgs.push_back(RuntimeValue(std::any_cast<int>(item)));
-                                    } else if (item.type() == typeid(double)) {
-                                        cbArgs.push_back(RuntimeValue(std::any_cast<double>(item)));
-                                    } else if (item.type() == typeid(std::string)) {
-                                        cbArgs.push_back(RuntimeValue(std::any_cast<std::string>(item)));
-                                    } else if (item.type() == typeid(bool)) {
-                                        cbArgs.push_back(RuntimeValue(std::any_cast<bool>(item)));
-                                    } else if (item.type() == typeid(std::shared_ptr<ClassInstance>)) {
-                                        cbArgs.push_back(RuntimeValue(std::any_cast<std::shared_ptr<ClassInstance>>(item)));
-                                    } else {
-                                        cbArgs.push_back(RuntimeValue(item, "any"));
-                                    }
-                                    executeCallback(callback, cbArgs);
-                                }
-                                lastValue = RuntimeValue(std::any(), "void");
-                                return;
-                            }
-                        } catch (const std::bad_any_cast&) {
-                            // Not a vector<any>, continue
+                            return;
                         }
                     }
                     error("Unknown array method: " + methodName);
@@ -1297,6 +1219,15 @@ void Interpreter::visit(CallExpr& expr) {
 
                 // Handle map method calls (map.get(), map.set(), map.has(), etc.)
                 if (leftValue.type.starts_with("map")) {
+                    bool mapMutated = false;
+                    if (callMapMethod(leftValue, methodName, args, mapMutated)) {
+                        if (mapMutated) {
+                            RuntimeValue result = lastValue;
+                            storeReceiver(binExpr->left.get(), leftValue);
+                            lastValue = result;
+                        }
+                        return;
+                    }
                     if (methodName == "forEach") {
                          if (args.empty()) error("forEach requires a callback");
                          auto callback = args[0];
@@ -1477,83 +1408,6 @@ void Interpreter::visit(CallExpr& expr) {
                          }
                     }
 
-                     else if (methodName == "put") {
-                         if (args.size() < 2) error("put() requires key and value arguments");
-                         auto key = args[0];
-                         auto val = args[1];
-
-                         if (auto* anyPtr = std::get_if<std::any>(&leftValue.value)) {
-                             bool handled = false;
-                             std::any updatedMap;
-
-                             try {
-                                 // Try map<string, any>
-                                 auto map = std::any_cast<std::unordered_map<std::string, std::any>>(*anyPtr);
-                                 // Convert key to string if needed
-                                 std::string keyStr;
-                                 if (key.type == "string") {
-                                     keyStr = key.asString();
-                                 } else if (key.type == "int") {
-                                     keyStr = std::to_string(key.asInt());
-                                 } else {
-                                     keyStr = key.asString();
-                                 }
-                                 // Convert RuntimeValue to std::any for storage
-                                 std::any anyValue;
-                                 if (val.type == "int") {
-                                     anyValue = val.asInt();
-                                 } else if (val.type == "double") {
-                                     anyValue = val.asDouble();
-                                 } else if (val.type == "string") {
-                                     anyValue = val.asString();
-                                 } else if (val.type == "bool") {
-                                     anyValue = val.asBool();
-                                 } else if (val.type == "object") {
-                                     anyValue = val.asObject();
-                                 } else if (std::holds_alternative<std::any>(val.value)) {
-                                     anyValue = std::get<std::any>(val.value);
-                                 }
-                                 map[keyStr] = anyValue;
-                                 updatedMap = map;
-                                 handled = true;
-                             } catch (...) {
-                                 // Try map<string, string>
-                                 try {
-                                     auto map = std::any_cast<std::unordered_map<std::string, std::string>>(*anyPtr);
-                                     map[key.asString()] = val.asString();
-                                     updatedMap = map;
-                                     handled = true;
-                                 } catch(...) {
-                                      // Try map<string, int>
-                                      try {
-                                         auto map = std::any_cast<std::unordered_map<std::string, int>>(*anyPtr);
-                                         map[key.asString()] = val.asInt();
-                                         updatedMap = map;
-                                         handled = true;
-                                      } catch(...) {}
-                                 }
-                             }
-
-                             if (!handled) {
-                                 error("Failed to put into map: incompatible types");
-                             }
-
-                             // Update the original variable if the left side was a variable
-                             if (auto* leftVarExpr = dynamic_cast<VariableExpr*>(binExpr->left.get())) {
-                                 // Get a reference to the original variable and update it in place
-                                 try {
-                                     RuntimeValue& originalVar = currentEnv->getRef(leftVarExpr->name.lexeme);
-                                     originalVar = RuntimeValue(updatedMap, leftValue.type);
-                                 } catch (...) {
-                                     // Fallback to assign if getRef fails
-                                     currentEnv->assign(leftVarExpr->name.lexeme, RuntimeValue(updatedMap, leftValue.type));
-                                 }
-                             }
-
-                             lastValue = RuntimeValue(std::any(), "void");
-                             return;
-                         }
-                     }
 
                     // Map methods forward to the maps module with map as first argument
                     args.insert(args.begin(), leftValue);
@@ -1709,13 +1563,11 @@ void Interpreter::visit(CallExpr& expr) {
                         } else if (methodName == "done") {
                             int current = instance->fields["count"].asInt();
                             instance->fields["count"] = RuntimeValue(current - 1);
+                            interpreterChanged.notify_all();
                             lastValue = RuntimeValue();
                             return;
                         } else if (methodName == "wait") {
-                            // Busy wait until count reaches 0
-                            while (instance->fields["count"].asInt() > 0) {
-                                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                            }
+                            waitUntil([&]() { return instance->fields["count"].asInt() <= 0; }, "WaitGroup.wait()");
                             lastValue = RuntimeValue();
                             return;
                         }
@@ -1724,15 +1576,13 @@ void Interpreter::visit(CallExpr& expr) {
                     // Handle Mutex type methods
                     if (instance->className == "Mutex") {
                         if (methodName == "lock") {
-                            // Simple spinlock - wait until unlocked
-                            while (instance->fields["locked"].asBool()) {
-                                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                            }
+                            waitUntil([&]() { return !instance->fields["locked"].asBool(); }, "Mutex.lock()");
                             instance->fields["locked"] = RuntimeValue(true);
                             lastValue = RuntimeValue();
                             return;
                         } else if (methodName == "unlock") {
                             instance->fields["locked"] = RuntimeValue(false);
+                            interpreterChanged.notify_all();
                             lastValue = RuntimeValue();
                             return;
                         } else if (methodName == "tryLock") {
@@ -1748,69 +1598,16 @@ void Interpreter::visit(CallExpr& expr) {
                     // Handle Channel type methods
                     if (instance->className == "Channel") {
                         if (methodName == "send") {
-                            // Store value in channel's internal queue
-                            if (args.size() > 0) {
-                                // Get or create the queue
-                                if (instance->fields.find("__queue") == instance->fields.end()) {
-                                    std::vector<RuntimeValue> emptyQueue;
-                                    instance->fields["__queue"] = RuntimeValue(std::any(emptyQueue), "array<any>");
-                                }
-                                auto& queueVal = instance->fields["__queue"];
-                                if (auto* anyPtr = std::get_if<std::any>(&queueVal.value)) {
-                                    auto queue = std::any_cast<std::vector<RuntimeValue>>(*anyPtr);
-                                    queue.push_back(args[0]);
-                                    instance->fields["__queue"] = RuntimeValue(std::any(queue), "array<any>");
-                                }
-                            }
+                            if (args.empty()) error("send() requires a value argument");
+                            channelSend(instance, args[0]);
                             lastValue = RuntimeValue(true);
                             return;
                         } else if (methodName == "receive") {
-                            // Get value from channel's internal queue
-                            if (instance->fields.find("__queue") != instance->fields.end()) {
-                                auto& queueVal = instance->fields["__queue"];
-                                if (auto* anyPtr = std::get_if<std::any>(&queueVal.value)) {
-                                    auto queue = std::any_cast<std::vector<RuntimeValue>>(*anyPtr);
-                                    if (!queue.empty()) {
-                                        RuntimeValue value = queue.front();
-                                        queue.erase(queue.begin());
-                                        instance->fields["__queue"] = RuntimeValue(std::any(queue), "array<any>");
-                                        // Return the value directly (not wrapped in Optional for simplicity)
-                                        lastValue = value;
-                                        return;
-                                    }
-                                }
-                            }
-                            // Queue is empty: let running goroutines finish, then look once more.
-                            // (Goroutines are joined rather than raced; the interpreter state is shared.)
-                            if (!goroutines.empty() && std::this_thread::get_id() == mainThreadId) {
-                                // Wait for them to run to completion. (joinAllGoroutines() is the
-                                // shutdown path: it makes goroutines that have not started yet exit.)
-                                while (!goroutines.empty()) {
-                                    std::vector<std::thread> pending;
-                                    pending.swap(goroutines);
-                                    for (auto& t : pending) {
-                                        if (t.joinable()) t.join();
-                                    }
-                                }
-                                if (instance->fields.find("__queue") != instance->fields.end()) {
-                                    auto& queueVal2 = instance->fields["__queue"];
-                                    if (auto* anyPtr2 = std::get_if<std::any>(&queueVal2.value)) {
-                                        auto queue2 = std::any_cast<std::vector<RuntimeValue>>(*anyPtr2);
-                                        if (!queue2.empty()) {
-                                            RuntimeValue value2 = queue2.front();
-                                            queue2.erase(queue2.begin());
-                                            instance->fields["__queue"] = RuntimeValue(std::any(queue2), "array<any>");
-                                            lastValue = value2;
-                                            return;
-                                        }
-                                    }
-                                }
-                            }
-                            // Return empty/default value if queue is empty
-                            lastValue = RuntimeValue();
+                            // Blocks until a value arrives; None once the channel is closed and empty
+                            lastValue = channelReceive(instance);
                             return;
                         } else if (methodName == "close") {
-                            instance->fields["closed"] = RuntimeValue(true);
+                            channelClose(instance);
                             lastValue = RuntimeValue();
                             return;
                         } else if (methodName == "isClosed") {
@@ -1852,14 +1649,16 @@ void Interpreter::visit(CallExpr& expr) {
                                 pool->jobAvailable.notify_all();
 
                                 // Wait for all workers to finish
-                                for (auto& worker : pool->workers) {
-                                    if (worker.joinable()) {
-                                        worker.join();
+                                runUnlocked([&]() {
+                                    for (auto& worker : pool->workers) {
+                                        if (worker.joinable()) {
+                                            worker.join();
+                                        }
                                     }
-                                }
+                                });
 
                                 // Close the results channel
-                                pool->resultsChannel->fields["closed"] = RuntimeValue(true);
+                                channelClose(pool->resultsChannel);
                             }
                             lastValue = RuntimeValue();
                             return;
@@ -1874,7 +1673,8 @@ void Interpreter::visit(CallExpr& expr) {
                     }
 
                     // Handle Router type methods
-                    if (instance->className == "Router") {
+                    // (the http module's router, not a user class that happens to share the name)
+                    if (instance->className == "Router" && instance->fields.count("__routerId")) {
                         auto& mgr = HttpServerManager::getInstance();
                         int routerId = instance->fields["__routerId"].asInt();
 
@@ -1941,7 +1741,10 @@ void Interpreter::visit(CallExpr& expr) {
                             std::cout << "Server listening on port " << port << std::endl;
 
                             // Start server (this will block in current implementation)
-                            bool success = mgr.startServer(serverId, port, this);
+                            // Goroutines keep running while the server waits for
+                            // requests; each handler takes the interpreter for its turn
+                            bool success = false;
+                            runUnlocked([&]() { success = mgr.startServer(serverId, port, this); });
                             lastValue = RuntimeValue(success);
                             return;
                         } else if (methodName == "stop") {
@@ -2156,75 +1959,20 @@ void Interpreter::visit(CallExpr& expr) {
                         }
                     }
 
-                    // Find the method in the class definition
-                    if (classes.count(instance->className)) {
-                        Class& cls = classes[instance->className];
-
-                        if (cls.methods) {
-                            for (const auto& member : cls.methods->get()) {
-                                if (auto* funcDecl = dynamic_cast<FunctionDecl*>(member.get())) {
-                                    if (funcDecl->name.lexeme == methodName) {
-                                        // Save and set executing module context
-                                        std::string previousModule = currentExecutingModule;
-                                        currentExecutingModule = cls.moduleName;
-
-                                        // Call the method with 'this' bound to the instance
-                                        enterScope();
-
-                                        // Bind 'this' to the instance
-                                        RuntimeValue thisValue(std::any(instance), "object");
-                                        currentEnv->define("this", thisValue);
-
-                                        // Bind method parameters
-                                        for (size_t i = 0; i < funcDecl->parameters.size(); ++i) {
-                                            const auto& param = funcDecl->parameters[i];
-                                            
-                                            if (param.isVariadic) {
-                                                std::vector<RuntimeValue> varArgs;
-                                                for (size_t j = i; j < args.size(); ++j) {
-                                                    varArgs.push_back(args[j]);
-                                                }
-                                                currentEnv->define(param.name.lexeme, RuntimeValue(std::any(varArgs), "array<any>"));
-                                                break;
-                                            } else if (i < args.size()) {
-                                                currentEnv->define(param.name.lexeme, args[i]);
-                                            } else if (param.defaultValue) {
-                                                param.defaultValue->accept(*this);
-                                                currentEnv->define(param.name.lexeme, lastValue);
-                                            } else {
-                                                error("Missing argument for method parameter: " + param.name.lexeme);
-                                            }
-                                        }
-
-                                        // Execute method body
-                                        RuntimeValue result;
-                                        size_t deferBase = deferredStatements.size();
-                                        auto frameEnv = currentEnv;
-                                        try {
-                                            if (funcDecl->body) {
-                                                for (const auto& stmt : *funcDecl->body) {
-                                                    if (stmt) {
-                                                        stmt->accept(*this);
-                                                    }
-                                                }
-                                            }
-                                            result = RuntimeValue(std::any(), "void");
-                                        } catch (ReturnException& ret) {
-                                            result = ret.value;
-                                        }
-                                        runDeferred(deferBase, frameEnv);
-
-                                        exitScope();
-
-                                        // Restore previous executing module context
-                                        currentExecutingModule = previousModule;
-
-                                        lastValue = result;
-                                        return;
-                                    }
-                                }
-                            }
+                    // A field that holds a function value: obj.callback(x)
+                    {
+                        auto fieldIt = instance->fields.find(methodName);
+                        if (fieldIt != instance->fields.end() && fieldIt->second.type == "function") {
+                            lastValue = executeCallback(fieldIt->second, args);
+                            return;
                         }
+                    }
+
+                    // Find the method in the class or the nearest ancestor that defines it
+                    std::string ownerClass;
+                    if (FunctionDecl* method = findMethod(instance->className, methodName, &ownerClass)) {
+                        lastValue = callMethod(instance, method, ownerClass, args);
+                        return;
                     }
 
                     error("Undefined method: " + instance->className + "::" + methodName);
@@ -2293,10 +2041,35 @@ void Interpreter::visit(CallExpr& expr) {
                             return;
                         }
 
+                        // THIRD: a class the module declares: models.User("ada")
+                        if (classes.count(methodName)) {
+                            lastValue = instantiateClass(methodName, args);
+                            return;
+                        }
+
                         // Function not found
                         error("Undefined function: " + moduleName + "::" + methodName);
                         return;
                     }
+                }
+
+                // None answers the Optional questions; anything else on None is an error
+                if (!isStaticType && leftValue.type == "void") {
+                    if (methodName == "isSome") { lastValue = RuntimeValue(false); return; }
+                    if (methodName == "isNone") { lastValue = RuntimeValue(true); return; }
+                    if (methodName == "unwrapOr") {
+                        if (args.empty()) error("unwrapOr() requires a default value argument");
+                        lastValue = args[0];
+                        return;
+                    }
+                    if (methodName == "unwrap") error("unwrap() called on None");
+                    error("Cannot call method '" + methodName + "' on None");
+                }
+
+                // A function value read through a field or module is called like any other
+                if (!isStaticType && leftValue.type != "module" && leftValue.type != "function" &&
+                    leftValue.type != "any") {
+                    error("Cannot call method '" + methodName + "' on a value of type " + leftValue.type);
                 }
 
                 // Handle static type method calls (Result.err, Result.ok, Optional.some, Optional.none)
@@ -2385,27 +2158,27 @@ void Interpreter::visit(CallExpr& expr) {
     bool isClosure = false;
     RuntimeValue closureValue;
     
-    // Try to evaluate callee to see if it's a function variable
-    try {
-        // We only try this if it's NOT a dot expression (which is handled above)
-        if (!dynamic_cast<BinaryExpr*>(expr.callee.get())) {
-            expr.callee->accept(*this);
-            closureValue = lastValue;
-            if (closureValue.type == "function") {
+    // A variable holding a function value, or any other expression that yields one
+    // (`makeAdder(2)(3)`, `handlers[0](x)`). Declared functions go through the lookup below.
+    if (auto* calleeVar = dynamic_cast<VariableExpr*>(expr.callee.get())) {
+        if (RuntimeValue* held = currentEnv->find(calleeVar->name.lexeme)) {
+            if (held->type == "function") {
+                closureValue = *held;
                 isClosure = true;
             }
         }
-    } catch (...) {
-        // Ignore error, might be a direct function call to a global/native function
+    } else if (!dynamic_cast<BinaryExpr*>(expr.callee.get())) {
+        expr.callee->accept(*this);
+        closureValue = lastValue;
+        if (closureValue.type != "function") {
+            error("Attempt to call a value of type " + closureValue.type + ", which is not a function");
+        }
+        isClosure = true;
     }
 
     if (isClosure) {
         // Evaluate arguments
-        std::vector<RuntimeValue> args;
-        for (const auto& arg : expr.arguments) {
-            arg->accept(*this);
-            args.push_back(lastValue);
-        }
+        std::vector<RuntimeValue> args = evaluateArguments(expr);
 
         lastValue = executeCallback(closureValue, args);
         return;
@@ -2416,11 +2189,7 @@ void Interpreter::visit(CallExpr& expr) {
         std::string functionName = varExpr->name.lexeme;
 
         // Evaluate arguments
-        std::vector<RuntimeValue> args;
-        for (const auto& arg : expr.arguments) {
-            arg->accept(*this);
-            args.push_back(lastValue);
-        }
+        std::vector<RuntimeValue> args = evaluateArguments(expr);
 
         // Check if this is a prelude function (auto-imported)
         auto& registry = NativeRegistry::getInstance();
@@ -2474,53 +2243,7 @@ void Interpreter::visit(CallExpr& expr) {
     }
 }
 
-// Text form of a value for println and string interpolation. Arrays print as [1, 2, 3]
-// and maps as {key: value}; strings nested inside a collection are quoted.
 static RuntimeValue anyToRuntimeValue(const std::any& v);
-static std::string displayString(const RuntimeValue& v, bool nested = false) {
-    if (auto* s = std::get_if<std::string>(&v.value)) return nested ? "\"" + *s + "\"" : *s;
-    if (auto* i = std::get_if<int>(&v.value)) return std::to_string(*i);
-    if (auto* d = std::get_if<double>(&v.value)) return std::to_string(*d);
-    if (auto* b = std::get_if<bool>(&v.value)) return *b ? "true" : "false";
-    if (auto* c = std::get_if<char>(&v.value)) return std::string(1, *c);
-    if (auto* o = std::get_if<std::shared_ptr<ClassInstance>>(&v.value)) {
-        return *o ? "[" + (*o)->className + "]" : "[object]";
-    }
-    if (auto* a = std::get_if<std::any>(&v.value)) {
-        auto joinVector = [](const auto& vec, auto&& show) {
-            std::string out = "[";
-            bool first = true;
-            for (const auto& item : vec) {
-                if (!first) out += ", ";
-                out += show(item);
-                first = false;
-            }
-            return out + "]";
-        };
-        if (auto* ints = std::any_cast<std::vector<int>>(a)) return joinVector(*ints, [](int x) { return std::to_string(x); });
-        if (auto* dbls = std::any_cast<std::vector<double>>(a)) return joinVector(*dbls, [](double x) { return std::to_string(x); });
-        if (auto* strs = std::any_cast<std::vector<std::string>>(a)) return joinVector(*strs, [](const std::string& x) { return "\"" + x + "\""; });
-        if (auto* vals = std::any_cast<std::vector<RuntimeValue>>(a)) return joinVector(*vals, [](const RuntimeValue& x) { return displayString(x, true); });
-        if (auto* anys = std::any_cast<std::vector<std::any>>(a)) return joinVector(*anys, [](const std::any& x) { return displayString(anyToRuntimeValue(x), true); });
-        auto joinMap = [](const auto& m, auto&& show) {
-            // unordered_map has no stable order; sort keys so output is deterministic
-            std::vector<std::string> keys;
-            for (const auto& entry : m) keys.push_back(entry.first);
-            std::sort(keys.begin(), keys.end());
-            std::string out = "{";
-            bool first = true;
-            for (const auto& key : keys) {
-                if (!first) out += ", ";
-                out += "\"" + key + "\": " + show(m.at(key));
-                first = false;
-            }
-            return out + "}";
-        };
-        if (auto* m = std::any_cast<std::unordered_map<std::string, std::any>>(a)) return joinMap(*m, [](const std::any& x) { return displayString(anyToRuntimeValue(x), true); });
-        if (auto* m = std::any_cast<std::unordered_map<std::string, std::string>>(a)) return joinMap(*m, [](const std::string& x) { return "\"" + x + "\""; });
-    }
-    return "[" + v.type + "]";
-}
 
 // Converts a value stored untyped (map literal entries) back into a RuntimeValue.
 static RuntimeValue anyToRuntimeValue(const std::any& v) {
@@ -2541,6 +2264,353 @@ static RuntimeValue anyToRuntimeValue(const std::any& v) {
     return RuntimeValue(v, "any");
 }
 
+// True for an expression that can be evaluated again without side effects and names a
+// place a value lives in: a variable, a field of one, or an element of one.
+static bool isPlaceExpr(Expr* expr) {
+    if (dynamic_cast<VariableExpr*>(expr)) return true;
+    if (auto* dot = dynamic_cast<BinaryExpr*>(expr)) {
+        return dot->op.type == TokenType::DOT && dynamic_cast<VariableExpr*>(dot->right.get()) &&
+               isPlaceExpr(dot->left.get());
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        Expr* key = index->index.get();
+        return isPlaceExpr(index->object.get()) &&
+               (dynamic_cast<LiteralExpr*>(key) || dynamic_cast<VariableExpr*>(key));
+    }
+    return false;
+}
+
+// Arrays and maps are values: after a mutating method (push, set, remove, ...) worked on
+// a copy, the result is written back to the variable, field or element it was read from.
+// A receiver that is not a place (a literal, a call result) has nothing to update.
+void Interpreter::storeReceiver(Expr* receiver, const RuntimeValue& value) {
+    if (!isPlaceExpr(receiver)) return;
+    if (auto* variable = dynamic_cast<VariableExpr*>(receiver)) {
+        if (RuntimeValue* slot = currentEnv->find(variable->name.lexeme)) *slot = value;
+        return;
+    }
+    RuntimeValue saved = lastValue;
+    assignTo(receiver, value);
+    lastValue = saved;
+}
+
+// Array methods that work on any element type. Returns false if `method` is not one.
+// Sets `mutated` when `receiver` was changed and must be stored back.
+bool Interpreter::callArrayMethod(RuntimeValue& receiver, const std::string& method,
+                                  const std::vector<RuntimeValue>& args, bool& mutated) {
+    if (method == "length") {
+        int size = arraySize(receiver);
+        if (size < 0) return false;
+        lastValue = RuntimeValue(size);
+        return true;
+    }
+    if (method == "isEmpty") {
+        int size = arraySize(receiver);
+        if (size < 0) return false;
+        lastValue = RuntimeValue(size == 0);
+        return true;
+    }
+
+    std::vector<RuntimeValue> elements;
+    if (!arrayElements(receiver, elements)) return false;
+
+    auto needArgs = [&](size_t count, const char* what) {
+        if (args.size() < count) error(method + "() requires " + what);
+    };
+    auto asBool = [&](const RuntimeValue& v) {
+        if (!std::holds_alternative<bool>(v.value)) {
+            error(method + " callback must return a bool, got " + v.type);
+        }
+        return std::get<bool>(v.value);
+    };
+    // What first()/last() give for an empty array: the element type's zero value
+    auto emptyElement = [&]() {
+        if (receiver.type == "array<string>") return RuntimeValue(std::string(""));
+        if (receiver.type == "array<int>") return RuntimeValue(0);
+        if (receiver.type == "array<double>") return RuntimeValue(0.0);
+        if (receiver.type == "array<bool>") return RuntimeValue(false);
+        return RuntimeValue();
+    };
+
+    if (method == "first") {
+        lastValue = elements.empty() ? emptyElement() : elements.front();
+        return true;
+    }
+    if (method == "last") {
+        lastValue = elements.empty() ? emptyElement() : elements.back();
+        return true;
+    }
+    if (method == "push" || method == "add") {
+        needArgs(1, "a value argument");
+        elements.push_back(args[0]);
+        receiver = makeArray(elements, receiver.type);
+        mutated = true;
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (method == "pop") {
+        if (elements.empty()) error("pop() called on an empty array");
+        RuntimeValue last = elements.back();
+        elements.pop_back();
+        receiver = makeArray(elements, receiver.type);
+        mutated = true;
+        lastValue = last;
+        return true;
+    }
+    if (method == "clear") {
+        receiver = makeArray({}, receiver.type);
+        mutated = true;
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (method == "contains") {
+        needArgs(1, "a value argument");
+        bool found = false;
+        for (const auto& e : elements) {
+            if (valuesEqual(e, args[0])) { found = true; break; }
+        }
+        lastValue = RuntimeValue(found);
+        return true;
+    }
+    if (method == "indexOf") {
+        needArgs(1, "a value argument");
+        int found = -1;
+        for (size_t i = 0; i < elements.size(); ++i) {
+            if (valuesEqual(elements[i], args[0])) { found = static_cast<int>(i); break; }
+        }
+        lastValue = RuntimeValue(found);
+        return true;
+    }
+    if (method == "reverse") {
+        std::reverse(elements.begin(), elements.end());
+        lastValue = makeArray(elements, receiver.type);
+        return true;
+    }
+    if (method == "join") {
+        std::string separator = ",";
+        if (!args.empty()) {
+            if (args[0].type != "string") error("join() separator must be a string, got " + args[0].type);
+            separator = args[0].asString();
+        }
+        std::string joined;
+        for (size_t i = 0; i < elements.size(); ++i) {
+            if (i > 0) joined += separator;
+            joined += stringify(elements[i]);
+        }
+        lastValue = RuntimeValue(joined);
+        return true;
+    }
+    if (method == "slice") {
+        // slice(start[, end]): the elements from start up to, not including, end
+        needArgs(1, "a start index");
+        int size = static_cast<int>(elements.size());
+        if (args[0].type != "int" || (args.size() > 1 && args[1].type != "int")) {
+            error("slice() indices must be ints");
+        }
+        int start = args[0].asInt();
+        int end = args.size() > 1 ? args[1].asInt() : size;
+        if (start < 0 || end > size || start > end) {
+            error("slice(" + std::to_string(start) + ", " + std::to_string(end) +
+                  ") is out of range for an array of length " + std::to_string(size));
+        }
+        std::vector<RuntimeValue> part(elements.begin() + start, elements.begin() + end);
+        lastValue = makeArray(part, receiver.type);
+        return true;
+    }
+    if (method == "forEach") {
+        needArgs(1, "a callback");
+        for (const auto& e : elements) executeCallback(args[0], {e});
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (method == "map") {
+        needArgs(1, "a callback");
+        std::vector<RuntimeValue> results;
+        results.reserve(elements.size());
+        for (const auto& e : elements) results.push_back(executeCallback(args[0], {e}));
+        lastValue = makeArray(results, receiver.type);
+        return true;
+    }
+    if (method == "filter") {
+        needArgs(1, "a callback");
+        std::vector<RuntimeValue> kept;
+        for (const auto& e : elements) {
+            if (asBool(executeCallback(args[0], {e}))) kept.push_back(e);
+        }
+        lastValue = makeArray(kept, receiver.type);
+        return true;
+    }
+    if (method == "find") {
+        // The first element the callback accepts, or None
+        needArgs(1, "a callback");
+        RuntimeValue found;
+        for (const auto& e : elements) {
+            if (asBool(executeCallback(args[0], {e}))) { found = e; break; }
+        }
+        lastValue = found;
+        return true;
+    }
+    if (method == "reduce") {
+        // reduce(callback, initial): callback receives (accumulator, item)
+        needArgs(2, "a callback and an initial value");
+        RuntimeValue acc = args[1];
+        for (const auto& e : elements) acc = executeCallback(args[0], {acc, e});
+        lastValue = acc;
+        return true;
+    }
+    if (method == "sort") {
+        // A sorted copy: numbers ascending, strings in byte order
+        bool numbers = true, strings = true;
+        for (const auto& e : elements) {
+            if (e.type != "int" && e.type != "double") numbers = false;
+            if (e.type != "string") strings = false;
+        }
+        if (!numbers && !strings) error("sort() needs an array of numbers or an array of strings");
+        if (numbers) {
+            auto number = [](const RuntimeValue& v) {
+                if (auto* i = std::get_if<int>(&v.value)) return static_cast<double>(*i);
+                return std::get<double>(v.value);
+            };
+            std::stable_sort(elements.begin(), elements.end(),
+                             [&](const RuntimeValue& a, const RuntimeValue& b) { return number(a) < number(b); });
+        } else {
+            std::stable_sort(elements.begin(), elements.end(), [](const RuntimeValue& a, const RuntimeValue& b) {
+                return std::get<std::string>(a.value) < std::get<std::string>(b.value);
+            });
+        }
+        lastValue = makeArray(elements, receiver.type);
+        return true;
+    }
+    return false;
+}
+
+// Map methods that work on every map storage (literal maps hold values of any type;
+// natives produce string-to-string maps). Returns false if `method` is not one.
+bool Interpreter::callMapMethod(RuntimeValue& receiver, const std::string& method,
+                                const std::vector<RuntimeValue>& args, bool& mutated) {
+    auto* anyPtr = std::get_if<std::any>(&receiver.value);
+    if (!anyPtr) return false;
+    auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr);
+    auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr);
+    auto* intMap = std::any_cast<std::unordered_map<std::string, int>>(anyPtr);
+    if (!anyMap && !stringMap && !intMap) return false;
+
+    auto key = [&]() -> std::string {
+        if (args.empty()) error(method + "() requires a key argument");
+        if (args[0].type == "string") return args[0].asString();
+        if (args[0].type == "int") return std::to_string(args[0].asInt());
+        if (args[0].type == "char") return std::string(1, args[0].asChar());
+        error("Map key must be a string, got " + args[0].type);
+        return "";
+    };
+    size_t size = anyMap ? anyMap->size() : stringMap ? stringMap->size() : intMap->size();
+
+    if (method == "has" || method == "containsKey") {
+        std::string k = key();
+        lastValue = RuntimeValue(anyMap ? anyMap->count(k) > 0 : stringMap ? stringMap->count(k) > 0 : intMap->count(k) > 0);
+        return true;
+    }
+    if (method == "length" || method == "size") {
+        lastValue = RuntimeValue(static_cast<int>(size));
+        return true;
+    }
+    if (method == "isEmpty") {
+        lastValue = RuntimeValue(size == 0);
+        return true;
+    }
+    if (method == "set" || method == "put") {
+        if (args.size() < 2) error(method + "() requires a key and a value");
+        storeElement(receiver, RuntimeValue(key()), args[1]);
+        mutated = true;
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (method == "remove") {
+        std::string k = key();
+        size_t removed = anyMap ? anyMap->erase(k) : stringMap ? stringMap->erase(k) : intMap->erase(k);
+        mutated = removed > 0;
+        lastValue = RuntimeValue(removed > 0);
+        return true;
+    }
+    if (method == "clear") {
+        if (anyMap) anyMap->clear();
+        else if (stringMap) stringMap->clear();
+        else intMap->clear();
+        mutated = true;
+        lastValue = RuntimeValue();
+        return true;
+    }
+    if (method == "containsValue" || method == "hasValue") {
+        if (args.empty()) error(method + "() requires a value argument");
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        mapEntries(receiver, entries);
+        bool found = false;
+        for (const auto& entry : entries) found = found || valuesEqual(entry.second, args[0]);
+        lastValue = RuntimeValue(found);
+        return true;
+    }
+    if (method == "merge") {
+        // Adds the entries of another map; on a shared key the other map's value wins
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        if (args.empty() || !mapEntries(args[0], entries)) error("merge() requires a map argument");
+        for (const auto& entry : entries) {
+            storeElement(receiver, RuntimeValue(entry.first), entry.second);
+        }
+        mutated = true;
+        lastValue = receiver;
+        return true;
+    }
+    if (method == "keys" || method == "values") {
+        // In key order, so output and iteration are deterministic
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        mapEntries(receiver, entries);
+        std::vector<RuntimeValue> items;
+        for (const auto& entry : entries) {
+            items.push_back(method == "keys" ? RuntimeValue(entry.first) : entry.second);
+        }
+        lastValue = makeArray(items, method == "keys" || stringMap ? "array<string>" : intMap ? "array<int>" : "array<any>");
+        return true;
+    }
+    return false;
+}
+
+// True if `value` is of the type written as `typeName` in `is T` and `catch (e: T)`.
+bool Interpreter::valueIsType(const RuntimeValue& subject, const std::string& typeName) {
+    size_t generic = typeName.find('<');
+    std::string baseName = generic == std::string::npos ? typeName : typeName.substr(0, generic);
+    size_t dot = baseName.rfind('.');
+    std::string shortName = dot == std::string::npos ? baseName : baseName.substr(dot + 1);
+
+    if (baseName == "any") return true;
+    if (baseName == "int" || baseName == "i8" || baseName == "i16" || baseName == "i32" || baseName == "i64" ||
+        baseName == "u8" || baseName == "u16" || baseName == "u32" || baseName == "u64" ||
+        baseName == "usize" || baseName == "isize") return subject.type == "int";
+    if (baseName == "float" || baseName == "double" || baseName == "f32" || baseName == "f64") return subject.type == "double";
+    if (baseName == "string") return subject.type == "string";
+    if (baseName == "bool") return subject.type == "bool";
+    if (baseName == "char") return subject.type == "char";
+    if (baseName == "array" || baseName == "Array") return subject.type.starts_with("array");
+    if (baseName == "map" || baseName == "Map") return subject.type.starts_with("map");
+    if (baseName == "void" || baseName == "nil" || baseName == "null" || baseName == "None") return subject.type == "void";
+    if (baseName == "Function" || baseName == "function") return subject.type == "function";
+    if (auto* objPtr = std::get_if<std::shared_ptr<ClassInstance>>(&subject.value)) {
+        if (!*objPtr) return false;
+        const std::string& cls = (*objPtr)->className;
+        if (cls == baseName || cls == shortName) return true;
+        // Enum variant with payload: class name is "Enum.Variant"; `is Enum` matches too
+        if (cls.rfind(baseName + ".", 0) == 0) return true;
+        // Walk declared superclasses
+        std::string current = cls;
+        for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
+            const std::string& parent = classes[current].superclassName;
+            if (parent.empty()) break;
+            if (parent == baseName || parent == shortName) return true;
+            current = parent;
+        }
+    }
+    return false;
+}
+
 void Interpreter::visit(IndexExpr& expr) {
     // Evaluate the object being indexed
     expr.object->accept(*this);
@@ -2555,15 +2625,17 @@ void Interpreter::visit(IndexExpr& expr) {
 
 // Reads container[index] into lastValue.
 void Interpreter::indexInto(RuntimeValue arrayValue, RuntimeValue indexValue) {
-    // s[i] on a string is the character at byte offset i
+    // s[i] on a string is its i-th character (code point). ASCII characters are chars;
+    // a character outside ASCII does not fit a char and comes back as a one-character string.
     if (arrayValue.type == "string" && std::holds_alternative<std::string>(arrayValue.value)) {
         if (indexValue.type != "int") error("String index must be an int, got " + indexValue.type);
         const std::string& text = std::get<std::string>(arrayValue.value);
         int idx = indexValue.asInt();
-        if (idx < 0 || idx >= static_cast<int>(text.size())) {
+        std::string character;
+        if (idx < 0 || !utf8CharAt(text, idx, character)) {
             error("String index out of bounds: " + std::to_string(idx));
         }
-        lastValue = RuntimeValue(text[idx]);
+        lastValue = character.size() == 1 ? RuntimeValue(character[0]) : RuntimeValue(character);
         return;
     }
 
@@ -2634,29 +2706,21 @@ void Interpreter::indexInto(RuntimeValue arrayValue, RuntimeValue indexValue) {
         // Extract the std::any containing the map
         if (auto* anyPtr = std::get_if<std::any>(&arrayValue.value)) {
             // Get the key as a string
-            std::string key = indexValue.asString();
+            std::string key = indexValue.type == "int" ? std::to_string(indexValue.asInt()) : indexValue.asString();
 
-            // Try to cast to unordered_map<string, string>
-            if (arrayValue.type == "map<string,string>") {
-                try {
-                    auto& map = std::any_cast<std::unordered_map<std::string, std::string>&>(*anyPtr);
-                    auto it = map.find(key);
-                    if (it != map.end()) {
-                        lastValue = RuntimeValue(it->second);
-                        return;
-                    } else {
-                        // Return empty string for missing keys (similar to maps.get)
-                        lastValue = RuntimeValue(std::string(""));
-                        return;
-                    }
-                } catch (const std::bad_any_cast&) {
-                    error("Internal error: Failed to cast map value");
+            // A missing key is an error; m.has(key) asks, m.get(key) reads without failing
+            std::vector<RuntimeValue> probe{RuntimeValue(key)};
+            bool unused = false;
+            if (callMapMethod(arrayValue, "has", probe, unused)) {
+                if (!lastValue.asBool()) error("Key not found in map: \"" + key + "\"");
+                if (auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr)) {
+                    lastValue = RuntimeValue(stringMap->at(key));
+                } else if (auto* intMap = std::any_cast<std::unordered_map<std::string, int>>(anyPtr)) {
+                    lastValue = RuntimeValue(intMap->at(key));
+                } else {
+                    auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr);
+                    lastValue = anyToRuntimeValue(anyMap->at(key));
                 }
-            }
-            // Map literals ({"alice": 1}) hold values of any type
-            if (auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
-                auto it = anyMap->find(key);
-                lastValue = it != anyMap->end() ? anyToRuntimeValue(it->second) : RuntimeValue();
                 return;
             }
         }
@@ -2680,6 +2744,8 @@ void Interpreter::visit(CastExpr& expr) {
             case TokenType::INT: {
                 if (sourceValue.type == "int") {
                     lastValue = sourceValue; // Already an int
+                } else if (isWideInt(sourceValue)) {
+                    lastValue = RuntimeValue(static_cast<int>(wideIntOf(sourceValue))); // Keeps the low 32 bits
                 } else if (sourceValue.type == "double") {
                     lastValue = RuntimeValue(static_cast<int>(sourceValue.asDouble())); // Truncation
                 } else if (sourceValue.type == "bool") {
@@ -2720,20 +2786,7 @@ void Interpreter::visit(CastExpr& expr) {
                 break;
             }
             case TokenType::STRING: {
-                if (sourceValue.type == "string") {
-                    lastValue = sourceValue; // Already a string
-                } else if (sourceValue.type == "int") {
-                    lastValue = RuntimeValue(std::to_string(sourceValue.asInt()));
-                } else if (sourceValue.type == "double") {
-                    lastValue = RuntimeValue(std::to_string(sourceValue.asDouble()));
-                } else if (sourceValue.type == "bool") {
-                    lastValue = RuntimeValue(sourceValue.asBool() ? "true" : "false");
-                } else if (sourceValue.type == "char") {
-                    lastValue = RuntimeValue(std::string(1, sourceValue.asChar()));
-                }
-                else {
-                    error("Cannot cast " + sourceValue.type + " to string.");
-                }
+                lastValue = RuntimeValue(stringify(sourceValue));
                 break;
             }
             case TokenType::BOOL: {
@@ -2947,7 +3000,310 @@ void Interpreter::visit(StructInitExpr& expr) {
     lastValue = RuntimeValue(instance);
 }
 
-bool Interpreter::valuesEqual(const RuntimeValue& a, const RuntimeValue& b) {
+// The elements of an array value, whatever its storage (typed vectors for int, double,
+// string and bool arrays; RuntimeValue or std::any vectors for everything else).
+bool Interpreter::arrayElements(const RuntimeValue& value, std::vector<RuntimeValue>& out) {
+    auto* anyPtr = std::get_if<std::any>(&value.value);
+    if (!anyPtr) return false;
+    if (auto* ints = std::any_cast<std::vector<int>>(anyPtr)) {
+        out.reserve(ints->size());
+        for (int x : *ints) out.emplace_back(x);
+        return true;
+    }
+    if (auto* strs = std::any_cast<std::vector<std::string>>(anyPtr)) {
+        out.reserve(strs->size());
+        for (const auto& x : *strs) out.emplace_back(x);
+        return true;
+    }
+    if (auto* dbls = std::any_cast<std::vector<double>>(anyPtr)) {
+        out.reserve(dbls->size());
+        for (double x : *dbls) out.emplace_back(x);
+        return true;
+    }
+    if (auto* bools = std::any_cast<std::vector<bool>>(anyPtr)) {
+        out.reserve(bools->size());
+        for (bool x : *bools) out.emplace_back(x);
+        return true;
+    }
+    if (auto* vals = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) {
+        out = *vals;
+        return true;
+    }
+    if (auto* anys = std::any_cast<std::vector<std::any>>(anyPtr)) {
+        out.reserve(anys->size());
+        for (const auto& x : *anys) out.push_back(anyToRuntimeValue(x));
+        return true;
+    }
+    if (auto* objs = std::any_cast<std::vector<std::shared_ptr<ClassInstance>>>(anyPtr)) {
+        out.reserve(objs->size());
+        for (const auto& x : *objs) out.emplace_back(x);
+        return true;
+    }
+    if (auto* bytes = std::any_cast<std::vector<uint8_t>>(anyPtr)) {
+        out.reserve(bytes->size());
+        for (uint8_t x : *bytes) out.emplace_back(static_cast<int>(x));
+        return true;
+    }
+    return false;
+}
+
+// Number of elements of an array value, or -1 if `value` is not an array.
+int Interpreter::arraySize(const RuntimeValue& value) {
+    auto* anyPtr = std::get_if<std::any>(&value.value);
+    if (!anyPtr) return -1;
+    if (auto* v = std::any_cast<std::vector<int>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<std::string>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<double>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<bool>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<std::any>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<std::shared_ptr<ClassInstance>>>(anyPtr)) return static_cast<int>(v->size());
+    if (auto* v = std::any_cast<std::vector<uint8_t>>(anyPtr)) return static_cast<int>(v->size());
+    return -1;
+}
+
+// Builds an array value from elements. Arrays of int, double, string or bool use typed
+// storage (what the natives expect); anything else is stored as RuntimeValues. For an
+// empty array the element type comes from `typeHint` ("array<int>", "Array<string>", ...).
+RuntimeValue Interpreter::makeArray(const std::vector<RuntimeValue>& elements, const std::string& typeHint) {
+    std::string elementType;
+    if (!elements.empty()) {
+        elementType = elements[0].type;
+        for (const auto& e : elements) {
+            if (e.type == elementType) continue;
+            // int and double mix as double
+            if ((e.type == "int" || e.type == "double") && (elementType == "int" || elementType == "double")) {
+                elementType = "double";
+            } else {
+                elementType = "any";
+                break;
+            }
+        }
+    } else {
+        size_t open = typeHint.find('<');
+        size_t close = typeHint.rfind('>');
+        if (open != std::string::npos && close != std::string::npos && close > open) {
+            elementType = typeHint.substr(open + 1, close - open - 1);
+        }
+        if (elementType == "float" || elementType == "f32" || elementType == "f64") elementType = "double";
+    }
+
+    if (elementType == "int") {
+        std::vector<int> data;
+        data.reserve(elements.size());
+        for (const auto& e : elements) data.push_back(std::get<int>(e.value));
+        return RuntimeValue(std::any(data), "array<int>");
+    }
+    if (elementType == "double") {
+        std::vector<double> data;
+        data.reserve(elements.size());
+        for (const auto& e : elements) {
+            if (auto* i = std::get_if<int>(&e.value)) data.push_back(*i);
+            else data.push_back(std::get<double>(e.value));
+        }
+        return RuntimeValue(std::any(data), "array<double>");
+    }
+    if (elementType == "string") {
+        std::vector<std::string> data;
+        data.reserve(elements.size());
+        for (const auto& e : elements) data.push_back(std::get<std::string>(e.value));
+        return RuntimeValue(std::any(data), "array<string>");
+    }
+    if (elementType == "bool") {
+        std::vector<bool> data;
+        data.reserve(elements.size());
+        for (const auto& e : elements) data.push_back(std::get<bool>(e.value));
+        return RuntimeValue(std::any(data), "array<bool>");
+    }
+    return RuntimeValue(std::any(elements), "array<any>");
+}
+
+// The entries of a map value, whatever its storage.
+bool Interpreter::mapEntries(const RuntimeValue& value, std::vector<std::pair<std::string, RuntimeValue>>& out) {
+    auto* anyPtr = std::get_if<std::any>(&value.value);
+    if (!anyPtr) return false;
+    if (auto* m = std::any_cast<std::unordered_map<std::string, std::any>>(anyPtr)) {
+        for (const auto& entry : *m) out.emplace_back(entry.first, anyToRuntimeValue(entry.second));
+    } else if (auto* m = std::any_cast<std::unordered_map<std::string, std::string>>(anyPtr)) {
+        for (const auto& entry : *m) out.emplace_back(entry.first, RuntimeValue(entry.second));
+    } else if (auto* m = std::any_cast<std::unordered_map<std::string, int>>(anyPtr)) {
+        for (const auto& entry : *m) out.emplace_back(entry.first, RuntimeValue(entry.second));
+    } else {
+        return false;
+    }
+    // unordered_map has no stable order; sort keys so output and iteration are deterministic
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return true;
+}
+
+// Field names of a class or struct in declaration order, inherited fields first.
+std::vector<std::string> Interpreter::declaredFields(const std::string& className) {
+    std::vector<std::string> chain;
+    std::string current = className;
+    for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
+        chain.push_back(current);
+        current = classes[current].superclassName;
+        if (current.empty()) break;
+    }
+    std::vector<std::string> names;
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        const Class& cls = classes[*it];
+        if (!cls.methods) continue;
+        for (const auto& member : cls.methods->get()) {
+            if (auto* field = dynamic_cast<VarDecl*>(member.get())) {
+                if (std::find(names.begin(), names.end(), field->name.lexeme) == names.end()) {
+                    names.push_back(field->name.lexeme);
+                }
+            }
+        }
+    }
+    return names;
+}
+
+// Values of these classes compare by content; all other class instances by identity.
+bool Interpreter::comparesByContent(const std::string& className) {
+    if (className.rfind("Optional", 0) == 0 || className == "Result" || className == "io::Result" ||
+        className == "Pair") {
+        return true;
+    }
+    if (enumVariants.count(className)) return true;
+    auto cls = classes.find(className);
+    if (cls != classes.end()) return cls->second.isStruct;
+    return className == "Error"; // the built-in Error (a program's own Error class is found above)
+}
+
+// The one text form of a value, used by print, println, printf, string interpolation,
+// concatenation and `as string`. Strings inside a collection or a payload are quoted.
+std::string Interpreter::stringify(const RuntimeValue& v, bool nested, int depth) {
+    if (depth > 32) return "...";
+    if (auto* s = std::get_if<std::string>(&v.value)) return nested ? "\"" + *s + "\"" : *s;
+    if (auto* i = std::get_if<int>(&v.value)) return std::to_string(*i);
+    if (auto* d = std::get_if<double>(&v.value)) return formatDouble(*d);
+    if (auto* b = std::get_if<bool>(&v.value)) return *b ? "true" : "false";
+    if (auto* c = std::get_if<char>(&v.value)) return std::string(1, *c);
+    if (std::holds_alternative<std::monostate>(v.value)) {
+        return v.type == "module" ? "<module>" : "None";
+    }
+    if (isWideInt(v)) return std::to_string(wideIntOf(v));
+
+    if (auto* o = std::get_if<std::shared_ptr<ClassInstance>>(&v.value)) {
+        if (!*o) return "None";
+        const std::shared_ptr<ClassInstance> instance = *o;
+        const std::string& cls = instance->className;
+        auto field = [&](const std::string& name) -> const RuntimeValue* {
+            auto it = instance->fields.find(name);
+            return it != instance->fields.end() ? &it->second : nullptr;
+        };
+        auto isTrue = [&](const std::string& name) {
+            const RuntimeValue* f = field(name);
+            return f && std::holds_alternative<bool>(f->value) && std::get<bool>(f->value);
+        };
+        // An absent payload (`Ok()`) prints as nothing
+        auto payload = [&](const RuntimeValue* f) -> std::string {
+            if (!f || std::holds_alternative<std::monostate>(f->value)) return "";
+            if (auto* a = std::get_if<std::any>(&f->value); a && !a->has_value()) return "";
+            return stringify(*f, true, depth + 1);
+        };
+
+        if (cls.rfind("Optional", 0) == 0 && field("hasValue")) {
+            return isTrue("hasValue") ? "Some(" + payload(field("value")) + ")" : "None";
+        }
+        if ((cls == "Result" || cls == "io::Result") && field("isOk")) {
+            if (isTrue("isOk")) return "Ok(" + payload(field("value")) + ")";
+            if (field("errorValue")) return "Err(" + payload(field("errorValue")) + ")";
+            if (const RuntimeValue* err = field("error")) {
+                if (auto* errObj = std::get_if<std::shared_ptr<ClassInstance>>(&err->value); errObj && *errObj) {
+                    auto message = (*errObj)->fields.find("message");
+                    if (message != (*errObj)->fields.end()) return "Err(" + stringify(message->second, true, depth + 1) + ")";
+                }
+            }
+            return "Err()";
+        }
+
+        auto variant = enumVariants.find(cls);
+        if (variant != enumVariants.end()) {
+            std::string out = cls + "(";
+            bool first = true;
+            for (const auto& name : variant->second.fieldNames) {
+                if (!first) out += ", ";
+                out += payload(field(name));
+                first = false;
+            }
+            return out + ")";
+        }
+
+        // A class that defines toString() prints as its result
+        std::string owner;
+        if (FunctionDecl* toString = findMethod(cls, "toString", &owner)) {
+            bool callable = toString->body != nullptr;
+            for (const auto& param : toString->parameters) {
+                if (!param.defaultValue && !param.isVariadic) callable = false;
+            }
+            if (callable) {
+                RuntimeValue saved = lastValue;
+                RuntimeValue text = callMethod(instance, toString, owner, {});
+                lastValue = saved;
+                return stringify(text, false, depth + 1);
+            }
+        }
+
+        // Structs and other instances: Name { field: value, ... } in declaration order
+        std::vector<std::string> names = declaredFields(cls);
+        std::vector<std::string> extra;
+        for (const auto& entry : instance->fields) {
+            if (entry.first.rfind("__", 0) == 0) continue;
+            if (std::find(names.begin(), names.end(), entry.first) == names.end()) extra.push_back(entry.first);
+        }
+        std::sort(extra.begin(), extra.end());
+        names.insert(names.end(), extra.begin(), extra.end());
+        std::string out = cls.empty() ? "{" : cls + " {";
+        bool first = true;
+        for (const auto& name : names) {
+            const RuntimeValue* f = field(name);
+            if (!f) continue;
+            out += first ? " " : ", ";
+            out += name + ": " + stringify(*f, true, depth + 1);
+            first = false;
+        }
+        return out + (first ? "}" : " }");
+    }
+
+    if (auto* a = std::get_if<std::any>(&v.value)) {
+        if (!a->has_value()) return "None";
+        if (v.type == "function") return "<function>";
+        std::vector<RuntimeValue> elements;
+        if (arrayElements(v, elements)) {
+            std::string out = "[";
+            for (size_t i = 0; i < elements.size(); ++i) {
+                if (i > 0) out += ", ";
+                out += stringify(elements[i], true, depth + 1);
+            }
+            return out + "]";
+        }
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        if (mapEntries(v, entries)) {
+            std::string out = "{";
+            for (size_t i = 0; i < entries.size(); ++i) {
+                if (i > 0) out += ", ";
+                out += "\"" + entries[i].first + "\": " + stringify(entries[i].second, true, depth + 1);
+            }
+            return out + "}";
+        }
+        // A scalar or object stored untyped (type "any")
+        RuntimeValue unwrapped = anyToRuntimeValue(*a);
+        if (!std::holds_alternative<std::any>(unwrapped.value)) return stringify(unwrapped, nested, depth + 1);
+    }
+    return "[" + v.type + "]";
+}
+
+// `==`: numbers, strings, chars and bools by value; arrays, maps, structs, enum values
+// with a payload, Optional and Result by content; class instances by identity.
+bool Interpreter::valuesEqual(const RuntimeValue& a, const RuntimeValue& b, int depth) {
+    if (depth > 64) return false;
+    if (isWideInt(a) || isWideInt(b)) {
+        // A wide integer never equals an int (it would be an int if it fitted)
+        return isWideInt(a) && isWideInt(b) && wideIntOf(a) == wideIntOf(b);
+    }
     if (auto* ai = std::get_if<int>(&a.value)) {
         if (auto* bi = std::get_if<int>(&b.value)) return *ai == *bi;
         if (auto* bd = std::get_if<double>(&b.value)) return static_cast<double>(*ai) == *bd;
@@ -2972,11 +3328,168 @@ bool Interpreter::valuesEqual(const RuntimeValue& a, const RuntimeValue& b) {
         if (auto* bb = std::get_if<bool>(&b.value)) return *ab == *bb;
         return false;
     }
+    // None equals None, whether written as the literal or held as an empty Optional
+    if (a.type == "void" || b.type == "void") {
+        if (a.type == "module" || b.type == "module") return false;
+        return isNoneValue(a) && isNoneValue(b);
+    }
     if (auto* ao = std::get_if<std::shared_ptr<ClassInstance>>(&a.value)) {
-        if (auto* bo = std::get_if<std::shared_ptr<ClassInstance>>(&b.value)) return *ao == *bo;
-        return false;
+        auto* bo = std::get_if<std::shared_ptr<ClassInstance>>(&b.value);
+        if (!bo) return false;
+        if (*ao == *bo) return true;
+        if (!*ao || !*bo) return false;
+        if ((*ao)->className != (*bo)->className || !comparesByContent((*ao)->className)) return false;
+        const auto& fa = (*ao)->fields;
+        const auto& fb = (*bo)->fields;
+        if (fa.size() != fb.size()) return false;
+        for (const auto& entry : fa) {
+            auto other = fb.find(entry.first);
+            if (other == fb.end() || !valuesEqual(entry.second, other->second, depth + 1)) return false;
+        }
+        return true;
+    }
+    if (auto* aa = std::get_if<std::any>(&a.value)) {
+        auto* ba = std::get_if<std::any>(&b.value);
+        if (!ba) return false;
+        if (!aa->has_value() || !ba->has_value()) return aa->has_value() == ba->has_value();
+        std::vector<RuntimeValue> ea, eb;
+        if (arrayElements(a, ea)) {
+            if (!arrayElements(b, eb) || ea.size() != eb.size()) return false;
+            for (size_t i = 0; i < ea.size(); ++i) {
+                if (!valuesEqual(ea[i], eb[i], depth + 1)) return false;
+            }
+            return true;
+        }
+        std::vector<std::pair<std::string, RuntimeValue>> ma, mb;
+        if (mapEntries(a, ma)) {
+            if (!mapEntries(b, mb) || ma.size() != mb.size()) return false;
+            for (size_t i = 0; i < ma.size(); ++i) {
+                if (ma[i].first != mb[i].first || !valuesEqual(ma[i].second, mb[i].second, depth + 1)) return false;
+            }
+            return true;
+        }
+        if (auto* ca = std::any_cast<std::shared_ptr<Closure>>(aa)) {
+            auto* cb = std::any_cast<std::shared_ptr<Closure>>(ba);
+            return cb && *ca == *cb;
+        }
+        // Scalars and objects stored untyped (type "any")
+        RuntimeValue ua = anyToRuntimeValue(*aa);
+        RuntimeValue ub = anyToRuntimeValue(*ba);
+        if (!std::holds_alternative<std::any>(ua.value) && !std::holds_alternative<std::any>(ub.value)) {
+            return valuesEqual(ua, ub, depth + 1);
+        }
     }
     return false;
+}
+
+// Finds `methodName` in a class or the nearest ancestor that defines it (with a body).
+FunctionDecl* Interpreter::findMethod(const std::string& className, const std::string& methodName,
+                                      std::string* owner) {
+    std::string current = className;
+    for (int depth = 0; depth < 64 && !current.empty(); ++depth) {
+        auto cls = classes.find(current);
+        if (cls == classes.end()) return nullptr;
+        if (cls->second.methods) {
+            for (const auto& member : cls->second.methods->get()) {
+                auto* funcDecl = dynamic_cast<FunctionDecl*>(member.get());
+                if (funcDecl && funcDecl->body && funcDecl->name.lexeme == methodName) {
+                    if (owner) *owner = current;
+                    return funcDecl;
+                }
+            }
+        }
+        current = cls->second.superclassName;
+    }
+    return nullptr;
+}
+
+// Runs a method (or constructor) body with `this` bound to `instance`. `ownerClass` is
+// the class that declares the method, which is where `super` starts looking from.
+RuntimeValue Interpreter::callMethod(const std::shared_ptr<ClassInstance>& instance, FunctionDecl* method,
+                                     const std::string& ownerClass, const std::vector<RuntimeValue>& args) {
+    std::string previousModule = currentExecutingModule;
+    auto cls = classes.find(ownerClass);
+    if (cls != classes.end()) currentExecutingModule = cls->second.moduleName;
+
+    auto previousEnv = currentEnv;
+    enterScope();
+    currentEnv->define("this", RuntimeValue(instance));
+    currentEnv->define("__class", RuntimeValue(ownerClass));
+
+    std::vector<const Parameter*> parameters;
+    for (const auto& param : method->parameters) parameters.push_back(&param);
+
+    RuntimeValue result;
+    size_t deferBase = deferredStatements.size();
+    auto frameEnv = currentEnv;
+    try {
+        bindParameters(parameters, args,
+                       (method->name.lexeme == "constructor" ? "constructor of " + ownerClass
+                                                             : "method " + ownerClass + "." + method->name.lexeme));
+        try {
+            if (method->body) {
+                for (const auto& stmt : *method->body) {
+                    if (stmt) stmt->accept(*this);
+                }
+            }
+            result = RuntimeValue(std::any(), "void");
+        } catch (ReturnException& ret) {
+            result = ret.value;
+        }
+        runDeferred(deferBase, frameEnv);
+    } catch (...) {
+        currentEnv = previousEnv;
+        currentExecutingModule = previousModule;
+        throw;
+    }
+
+    currentEnv = previousEnv;
+    currentExecutingModule = previousModule;
+    return result;
+}
+
+// Binds call arguments to parameters in the current scope: positional arguments first,
+// then named ones (`f(a: 1)`), then defaults; a variadic last parameter takes the rest.
+void Interpreter::bindParameters(const std::vector<const Parameter*>& parameters,
+                                 const std::vector<RuntimeValue>& args, const std::string& what) {
+    std::vector<std::pair<std::string, RuntimeValue>> named;
+    named.swap(pendingNamedArgs);
+
+    bool variadic = !parameters.empty() && parameters.back()->isVariadic;
+    size_t fixed = variadic ? parameters.size() - 1 : parameters.size();
+    if (!variadic && args.size() > fixed) {
+        error("Too many arguments for " + what + ": expected " + std::to_string(fixed) +
+              ", got " + std::to_string(args.size()));
+    }
+
+    std::vector<bool> bound(parameters.size(), false);
+    for (size_t i = 0; i < fixed && i < args.size(); ++i) {
+        currentEnv->define(parameters[i]->name.lexeme, args[i]);
+        bound[i] = true;
+    }
+    for (auto& entry : named) {
+        size_t index = parameters.size();
+        for (size_t i = 0; i < fixed; ++i) {
+            if (parameters[i]->name.lexeme == entry.first) index = i;
+        }
+        if (index == parameters.size()) error("Unknown argument name '" + entry.first + "' for " + what);
+        if (bound[index]) error("Argument '" + entry.first + "' given more than once for " + what);
+        currentEnv->define(entry.first, entry.second);
+        bound[index] = true;
+    }
+    for (size_t i = 0; i < fixed; ++i) {
+        if (bound[i]) continue;
+        if (!parameters[i]->defaultValue) {
+            error("Missing argument for parameter '" + parameters[i]->name.lexeme + "' of " + what);
+        }
+        parameters[i]->defaultValue->accept(*this);
+        currentEnv->define(parameters[i]->name.lexeme, lastValue);
+    }
+    if (variadic) {
+        std::vector<RuntimeValue> rest;
+        for (size_t j = fixed; j < args.size(); ++j) rest.push_back(args[j]);
+        currentEnv->define(parameters.back()->name.lexeme, makeArray(rest, "array<" + parameters.back()->type + ">"));
+    }
 }
 
 // One `when` case condition against the subject:
@@ -3116,40 +3629,7 @@ bool Interpreter::whenConditionMatches(Expr* condExpr, const RuntimeValue& subje
         if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "is") {
             auto* typeExpr = dynamic_cast<VariableExpr*>(unary->right.get());
             if (!typeExpr || !hasSubject) return false;
-            std::string typeName = typeExpr->name.lexeme;
-            size_t generic = typeName.find('<');
-            std::string baseName = generic == std::string::npos ? typeName : typeName.substr(0, generic);
-            size_t dot = baseName.rfind('.');
-            std::string shortName = dot == std::string::npos ? baseName : baseName.substr(dot + 1);
-
-            if (baseName == "any") return true;
-            if (baseName == "int" || baseName == "i8" || baseName == "i16" || baseName == "i32" || baseName == "i64" ||
-                baseName == "u8" || baseName == "u16" || baseName == "u32" || baseName == "u64" ||
-                baseName == "usize" || baseName == "isize") return subject.type == "int";
-            if (baseName == "float" || baseName == "double" || baseName == "f32" || baseName == "f64") return subject.type == "double";
-            if (baseName == "string") return subject.type == "string";
-            if (baseName == "bool") return subject.type == "bool";
-            if (baseName == "char") return subject.type == "char";
-            if (baseName == "array" || baseName == "Array") return subject.type.starts_with("array");
-            if (baseName == "map" || baseName == "Map") return subject.type.starts_with("map");
-            if (baseName == "void" || baseName == "nil" || baseName == "null" || baseName == "None") return subject.type == "void";
-            if (baseName == "Function" || baseName == "function") return subject.type == "function";
-            if (auto* objPtr = std::get_if<std::shared_ptr<ClassInstance>>(&subject.value)) {
-                if (!*objPtr) return false;
-                const std::string& cls = (*objPtr)->className;
-                if (cls == baseName || cls == shortName) return true;
-                // Enum variant with payload: class name is "Enum.Variant"; `is Enum` matches too
-                if (cls.rfind(baseName + ".", 0) == 0) return true;
-                // Walk declared superclasses
-                std::string current = cls;
-                for (int depth = 0; depth < 64 && classes.count(current); ++depth) {
-                    const std::string& parent = classes[current].superclassName;
-                    if (parent.empty()) break;
-                    if (parent == baseName || parent == shortName) return true;
-                    current = parent;
-                }
-            }
-            return false;
+            return valueIsType(subject, typeExpr->name.lexeme);
         }
         if (unary->op.type == TokenType::IDENTIFIER && unary->op.lexeme == "in") {
             if (!hasSubject) return false;
@@ -3277,28 +3757,7 @@ void Interpreter::visit(InterpolatedStringExpr& expr) {
             // Evaluate the expression
             part.expression->accept(*this);
 
-            // Convert the result to string
-            if (lastValue.type == "string") {
-                result += lastValue.asString();
-            } else if (lastValue.type == "int") {
-                result += std::to_string(lastValue.asInt());
-            } else if (lastValue.type == "double") {
-                result += std::to_string(lastValue.asDouble());
-            } else if (lastValue.type == "bool") {
-                result += lastValue.asBool() ? "true" : "false";
-            } else if (lastValue.type == "char") {
-                result += lastValue.asChar();
-            } else if (lastValue.type == "object") {
-                // Try to get a string representation
-                auto* anyPtr = std::get_if<std::shared_ptr<ClassInstance>>(&lastValue.value);
-                if (anyPtr && *anyPtr) {
-                    result += "[" + (*anyPtr)->className + "]";
-                } else {
-                    result += "[object]";
-                }
-            } else {
-                result += displayString(lastValue);
-            }
+            result += stringify(lastValue);
         } else {
             // Literal string part
             result += part.literal;
@@ -3329,7 +3788,30 @@ void Interpreter::visit(VarDecl& stmt) {
        // std::cerr << "[DEBUG] VarDecl: evaluating initializer..." << std::endl;
         stmt.initializer->accept(*this);
         value = lastValue;
-       // std::cerr << "[DEBUG] VarDecl: initializer evaluated, type=" << value.type << std::endl;
+        // A sized integer type holds only values in its range (`val b: u8 = 300;` is an error)
+        if (value.type == "int" || value.type == "i64") {
+            static const std::unordered_map<std::string, std::pair<long long, long long>> ranges = {
+                {"i8", {-128, 127}}, {"i16", {-32768, 32767}},
+                {"i32", {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()}},
+                {"int", {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()}},
+                {"u8", {0, 255}}, {"u16", {0, 65535}}, {"u32", {0, 4294967295LL}},
+                {"u64", {0, std::numeric_limits<long long>::max()}},
+                {"usize", {0, std::numeric_limits<long long>::max()}}};
+            auto range = ranges.find(stmt.typeName);
+            if (range != ranges.end()) {
+                long long number = wideIntOf(value);
+                if (number < range->second.first || number > range->second.second) {
+                    error("Value " + std::to_string(number) + " does not fit in " + stmt.typeName + " (" +
+                          std::to_string(range->second.first) + ".." + std::to_string(range->second.second) +
+                          "), the declared type of '" + stmt.name.lexeme + "'");
+                }
+            }
+        }
+        // `val e: array<int> = [];` : the empty literal takes the declared element type
+        if ((stmt.typeName.starts_with("array<") || stmt.typeName.starts_with("Array<")) &&
+            value.type == "array<any>" && arraySize(value) == 0) {
+            value = makeArray({}, stmt.typeName);
+        }
     } else {
         //std::cerr << "[DEBUG] VarDecl: no initializer, using default" << std::endl;
         // Default initialization
@@ -3346,8 +3828,10 @@ void Interpreter::visit(VarDecl& stmt) {
         }
     }
 
-  //  std::cerr << "[DEBUG] VarDecl: defining variable with type=" << value.type << std::endl;
     currentEnv->define(stmt.name.lexeme, value);
+    if (!currentModuleName.empty() && currentEnv == globalEnv) {
+        moduleVariables[currentModuleName].insert(stmt.name.lexeme);
+    }
   //  std::cerr << "[DEBUG] VarDecl: variable defined successfully" << std::endl;
 }
 
@@ -3396,6 +3880,7 @@ void Interpreter::visit(ClassDecl& stmt) {
     cls.moduleName = currentModuleName;  // Track which module this class belongs to
     cls.methods = std::ref(stmt.methods);  // Safe reference instead of raw pointer
     if (stmt.superclass) cls.superclassName = stmt.superclass->name.lexeme;
+    cls.isStruct = stmt.isStruct;
     classes[stmt.name.lexeme] = cls;
 }
 
@@ -3472,6 +3957,16 @@ void Interpreter::visit(UseStmt& stmt) {
         searchPaths.push_back(projectRoot + "/deps/" + searchName + "/src");
         searchPaths.push_back(projectRoot + "/deps/" + searchName);
         searchPaths.push_back(projectRoot + "/std/" + searchName);
+    }
+
+    // STRATOS_STD names the directory that holds the std modules; it comes before the
+    // binary-relative and working-directory lookups
+    if (const char* stdDir = std::getenv("STRATOS_STD"); stdDir && *stdDir) {
+        std::string base(stdDir);
+        searchPaths.push_back(base + "/" + searchName);
+        searchPaths.push_back(base + "/encoding/" + searchName);
+        searchPaths.push_back(base + "/net/" + searchName);
+        searchPaths.push_back(base + "/db/" + searchName);
     }
 
     // Add binary-relative std path
@@ -3603,17 +4098,7 @@ void Interpreter::visit(PrintStmt& stmt) {
     stmt.expression->accept(*this);
     RuntimeValue value = lastValue;
 
-    if (value.type == "string") {
-        std::cout << value.asString() << std::endl;
-    } else if (value.type == "char") {
-        std::cout << value.asChar() << std::endl;
-    } else if (value.type == "int") {
-        std::cout << value.asInt() << std::endl;
-    } else if (value.type == "double") {
-        std::cout << value.asDouble() << std::endl;
-    } else if (value.type == "bool") {
-        std::cout << (value.asBool() ? "true" : "false") << std::endl;
-    }
+    std::cout << stringify(value) << std::endl;
 }
 
 void Interpreter::visit(IfStmt& stmt) {
@@ -3638,6 +4123,7 @@ void Interpreter::visit(IfStmt& stmt) {
 
 void Interpreter::visit(WhileStmt& stmt) {
     while (true) {
+        yieldInterpreter();
         stmt.condition->accept(*this);
         RuntimeValue condition = lastValue;
 
@@ -3659,235 +4145,66 @@ void Interpreter::visit(ForStmt& stmt) {
     stmt.iterable->accept(*this);
     RuntimeValue iterableValue = lastValue;
 
-    // Handle array iteration
-    if (iterableValue.type.starts_with("array")) {
-        if (!std::holds_alternative<std::any>(iterableValue.value)) {
-            error("Invalid array value in for loop");
+    // Runs the body once with the loop variable bound; false means `break`
+    auto savedEnv = currentEnv;
+    auto runBody = [&](const RuntimeValue& element) -> bool {
+        yieldInterpreter();
+        enterScope();
+        currentEnv->define(stmt.variable.lexeme, element);
+        try {
+            stmt.body->accept(*this);
+        } catch (BreakException&) {
+            currentEnv = savedEnv;
+            return false;
+        } catch (ContinueException&) {
+            currentEnv = savedEnv;
+            return true;
+        } catch (...) {
+            currentEnv = savedEnv;
+            throw;
         }
+        currentEnv = savedEnv;
+        return true;
+    };
 
-        auto& anyValue = std::get<std::any>(iterableValue.value);
-
-        // Handle array<string>
-        if (iterableValue.type == "array<string>") {
-            try {
-                auto& vec = std::any_cast<std::vector<std::string>&>(anyValue);
-
-                // Iterate over each element
-                for (const auto& element : vec) {
-                    // Create new scope for loop body
-                    enterScope();
-
-                    // Define loop variable with current element
-                    currentEnv->define(stmt.variable.lexeme, RuntimeValue(element));
-
-                    // Execute loop body
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-
-                    exitScope();
-                }
-            } catch (const std::bad_any_cast&) {
-                error("Failed to iterate over array in for loop");
+    if (iterableValue.type.starts_with("array") || iterableValue.type.starts_with("List<") ||
+        iterableValue.type.starts_with("Set<")) {
+        auto* anyPtr = std::get_if<std::any>(&iterableValue.value);
+        if (!anyPtr) error("Invalid array value in for loop");
+        // Ranges and string arrays are iterated in place; other element types are copied out
+        if (auto* ints = std::any_cast<std::vector<int>>(anyPtr)) {
+            for (int element : *ints) {
+                if (!runBody(RuntimeValue(element))) break;
             }
-        } 
-        // Handle array<int> (ranges)
-        else if (iterableValue.type == "array<int>") {
-            try {
-                auto& vec = std::any_cast<std::vector<int>&>(anyValue);
-
-                // Iterate over each element
-                for (int element : vec) {
-                    // Create new scope for loop body
-                    enterScope();
-
-                    // Define loop variable with current element
-                    currentEnv->define(stmt.variable.lexeme, RuntimeValue(element));
-
-                    // Execute loop body
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-
-                    exitScope();
-                }
-            } catch (const std::bad_any_cast&) {
-                error("Failed to iterate over int array in for loop");
-            }
-        }
-        // Handle array<any>
-        else if (iterableValue.type == "array<any>") {
-            try {
-                auto& vec = std::any_cast<std::vector<RuntimeValue>&>(anyValue);
-
-                // Iterate over each element
-                for (const auto& element : vec) {
-                    // Create new scope for loop body
-                    enterScope();
-
-                    // Define loop variable with current element
-                    // element is already RuntimeValue
-                    currentEnv->define(stmt.variable.lexeme, element);
-
-                    // Execute loop body
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-
-                    exitScope();
-                }
-            } catch (const std::bad_any_cast&) {
-                error("Failed to iterate over any array in for loop");
-            }
-        }
-        // Handle array of objects (e.g., array<FileInfo>, array<ClassInstance>)
-        else {
-            try {
-                auto& vec = std::any_cast<std::vector<std::shared_ptr<ClassInstance>>&>(anyValue);
-
-                // Iterate over each element
-                for (const auto& element : vec) {
-                    // Create new scope for loop body
-                    enterScope();
-
-                    // Define loop variable with current element as object
-                    currentEnv->define(stmt.variable.lexeme, RuntimeValue(element));
-
-                    // Execute loop body
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-
-                    exitScope();
-                }
-            } catch (const std::bad_any_cast&) {
-                // Any other element representation (nested arrays, doubles, bools, mixed
-                // values): materialise the elements and iterate over them.
-                std::vector<RuntimeValue> elements;
-                if (auto* values = std::any_cast<std::vector<RuntimeValue>>(&anyValue)) {
-                    elements = *values;
-                } else if (auto* doubles = std::any_cast<std::vector<double>>(&anyValue)) {
-                    for (double d : *doubles) elements.push_back(RuntimeValue(d));
-                } else if (auto* bools = std::any_cast<std::vector<bool>>(&anyValue)) {
-                    for (bool b : *bools) elements.push_back(RuntimeValue(b));
-                } else if (auto* anys = std::any_cast<std::vector<std::any>>(&anyValue)) {
-                    for (const auto& a : *anys) elements.push_back(anyToRuntimeValue(a));
-                } else {
-                    error("Unsupported array type in for loop: " + iterableValue.type);
-                }
-                for (const auto& element : elements) {
-                    enterScope();
-                    currentEnv->define(stmt.variable.lexeme, element);
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-                    exitScope();
-                }
-            }
-        }
-    }
-    // Handle map iteration (iterate over keys)
-    else if (iterableValue.type.starts_with("map")) {
-        if (!std::holds_alternative<std::any>(iterableValue.value)) {
-            error("Invalid map value in for loop");
-        }
-
-        auto& anyValue = std::get<std::any>(iterableValue.value);
-
-        if (iterableValue.type == "map<string,string>") {
-            try {
-                auto& map = std::any_cast<std::unordered_map<std::string, std::string>&>(anyValue);
-
-                // Iterate over each key
-                for (const auto& pair : map) {
-                    // Create new scope for loop body
-                    enterScope();
-
-                    // Define loop variable with current key
-                    currentEnv->define(stmt.variable.lexeme, RuntimeValue(pair.first));
-
-                    // Execute loop body
-                    try {
-                        stmt.body->accept(*this);
-                    } catch (BreakException&) {
-                        exitScope();
-                        break;
-                    } catch (ContinueException&) {
-                        exitScope();
-                        continue;
-                    }
-
-                    exitScope();
-                }
-            } catch (const std::bad_any_cast&) {
-                error("Failed to iterate over map in for loop");
+        } else if (auto* strs = std::any_cast<std::vector<std::string>>(anyPtr)) {
+            for (const auto& element : *strs) {
+                if (!runBody(RuntimeValue(element))) break;
             }
         } else {
+            std::vector<RuntimeValue> elements;
+            if (!arrayElements(iterableValue, elements)) {
+                error("Unsupported array type in for loop: " + iterableValue.type);
+            }
+            for (const auto& element : elements) {
+                if (!runBody(element)) break;
+            }
+        }
+    } else if (iterableValue.type.starts_with("map")) {
+        // A map iterates over its keys, in key order
+        std::vector<std::pair<std::string, RuntimeValue>> entries;
+        if (!mapEntries(iterableValue, entries)) {
             error("Unsupported map type in for loop: " + iterableValue.type);
         }
-    }
-    // Handle string iteration (iterate over characters)
-    else if (iterableValue.type == "string") {
-        if (!std::holds_alternative<std::string>(iterableValue.value)) {
-            error("Invalid string value in for loop");
+        for (const auto& entry : entries) {
+            if (!runBody(RuntimeValue(entry.first))) break;
         }
-
-        const std::string& str = std::get<std::string>(iterableValue.value);
-
-        // Iterate over each character
-        for (size_t i = 0; i < str.length(); ++i) {
-            // Create new scope for loop body
-            enterScope();
-
-            // Define loop variable with current character as a string
-            std::string charStr(1, str[i]);
-            currentEnv->define(stmt.variable.lexeme, RuntimeValue(charStr));
-
-            // Execute loop body
-            try {
-                stmt.body->accept(*this);
-            } catch (BreakException&) {
-                exitScope();
-                break;
-            } catch (ContinueException&) {
-                exitScope();
-                continue;
-            }
-
-            exitScope();
+    } else if (iterableValue.type == "string" && std::holds_alternative<std::string>(iterableValue.value)) {
+        // A string iterates over its characters (code points), each as a one-character string
+        const std::string& text = std::get<std::string>(iterableValue.value);
+        for (const auto& character : utf8Chars(text)) {
+            if (!runBody(RuntimeValue(character))) break;
         }
-    }
-    else {
+    } else {
         error("For loop requires an iterable (array, map, or string), got: " + iterableValue.type);
     }
 }
@@ -3920,7 +4237,7 @@ void Interpreter::visit(DeferStmt& stmt) {
     // Store the deferred statement for later execution
     // The deferred statement will be executed when the current function returns
     if (stmt.statement) {
-        deferredStatements.push_back(stmt.statement.get());
+        deferredStatements.push_back({stmt.statement.get(), currentEnv});
     }
 }
 
@@ -3928,12 +4245,14 @@ void Interpreter::visit(DeferStmt& stmt) {
 // the function that registered them.
 void Interpreter::runDeferred(size_t base, std::shared_ptr<Environment> frameEnv) {
     while (deferredStatements.size() > base) {
-        Stmt* deferred = deferredStatements.back();
+        auto [deferred, scope] = deferredStatements.back();
         deferredStatements.pop_back();
         if (!deferred) continue;
         auto saved = currentEnv;
         RuntimeValue savedLast = lastValue;
-        currentEnv = frameEnv;
+        // The scope the defer statement ran in, so it still sees loop variables and
+        // block-local names (`for i in 0..2 { defer println(i); }`)
+        currentEnv = scope ? scope : frameEnv;
         try {
             deferred->accept(*this);
         } catch (...) {
@@ -3974,21 +4293,38 @@ void Interpreter::visit(TryStmt& stmt) {
             lastValue = savedLast;
         }
     };
-    auto runCatch = [&](const RuntimeValue& caught) {
+    // The first clause whose type accepts the value. `catch (e)`, `catch (e: any)` and
+    // `catch (e: Error)` accept everything (every runtime error is an Error; thrown values
+    // of other types are caught by them too); `catch (e: T)` accepts a T or a subclass.
+    auto matchingClause = [&](const RuntimeValue& caught) -> CatchClause* {
+        for (auto& clause : stmt.catches) {
+            const std::string& type = clause.type;
+            if (type.empty() || type == "any" || type == "Error" || type == "io.Error" || type == "Exception" ||
+                valueIsType(caught, type)) {
+                return &clause;
+            }
+        }
+        return nullptr;
+    };
+    // Returns false if no clause takes the value (the caller rethrows)
+    auto runCatch = [&](const RuntimeValue& caught) -> bool {
+        CatchClause* clause = matchingClause(caught);
         unwind();
-        if (!stmt.catchBlock) return;
+        if (!clause) return false;
+        if (!clause->block) return true;
         enterScope();
-        if (!stmt.catchVar.lexeme.empty()) {
-            currentEnv->define(stmt.catchVar.lexeme, caught);
+        if (!clause->variable.lexeme.empty()) {
+            currentEnv->define(clause->variable.lexeme, caught);
         }
         try {
-            stmt.catchBlock->accept(*this);
+            clause->block->accept(*this);
         } catch (...) {
             currentEnv = savedEnv;
             runFinally();
             throw;
         }
         currentEnv = savedEnv;
+        return true;
     };
 
     try {
@@ -4007,14 +4343,14 @@ void Interpreter::visit(TryStmt& stmt) {
         runFinally();
         throw;
     } catch (ThrowException& thrown) {
-        if (!stmt.hasCatch) { unwind(); runFinally(); throw; }
+        if (stmt.catches.empty()) { unwind(); runFinally(); throw; }
         RuntimeValue caught = thrown.value;
-        runCatch(caught);
+        if (!runCatch(caught)) { runFinally(); throw; }
         runFinally();
         return;
     } catch (std::exception& e) {
-        if (!stmt.hasCatch) { unwind(); runFinally(); throw; }
-        runCatch(makeErrorObject(e.what()));
+        if (stmt.catches.empty()) { unwind(); runFinally(); throw; }
+        if (!runCatch(makeErrorObject(e.what()))) { runFinally(); throw; }
         runFinally();
         return;
     }
@@ -4240,6 +4576,7 @@ void Interpreter::visit(SelectStmt& stmt) {
                             try {
                                 auto& queue = std::any_cast<std::vector<RuntimeValue>&>(*queuePtr);
                                 queue.push_back(sendValue);
+                                interpreterChanged.notify_all();
 
                                 // Execute case body
                                 if (selectCase.body) {
@@ -4273,15 +4610,24 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
     if (!registry.isNative(moduleName, functionName)) {
         error("Native function not found: " + moduleName + "::" + functionName);
     }
+    if (!pendingNamedArgs.empty()) {
+        pendingNamedArgs.clear();
+        error("Named arguments are not supported when calling " + moduleName + "." + functionName + "()");
+    }
 
     // Convert RuntimeValue arguments to std::any for NativeRegistry
     // Extract actual values from variant before converting to std::any
     std::vector<std::any> nativeArgs;
+    const bool printsText = moduleName == "prelude" &&
+        (functionName == "print" || functionName == "println" || functionName == "printf" || functionName == "panic");
     // std::cout << "Calling native: " << moduleName << "::" << functionName << std::endl;
     for (const auto& arg : args) {
         // std::cout << "  Arg type: " << arg.type << " index: " << arg.value.index() << std::endl;
         std::any anyValue;
-        if (std::holds_alternative<int>(arg.value)) {
+        if (printsText) {
+            // print/println/printf/panic show every value in its one text form
+            anyValue = stringify(arg);
+        } else if (std::holds_alternative<int>(arg.value)) {
             anyValue = std::get<int>(arg.value);
         } else if (std::holds_alternative<double>(arg.value)) {
             anyValue = std::get<double>(arg.value);
@@ -4294,10 +4640,6 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
             anyValue = std::get<bool>(arg.value);
         } else if (std::holds_alternative<std::shared_ptr<ClassInstance>>(arg.value)) {
             anyValue = std::get<std::shared_ptr<ClassInstance>>(arg.value);
-        } else if (std::holds_alternative<std::any>(arg.value) && moduleName == "prelude" &&
-                   (arg.type.starts_with("array") || arg.type.starts_with("map"))) {
-            // print/println/printf show collections by content: [1, 2, 3], {"a": 1}
-            anyValue = displayString(arg);
         } else if (std::holds_alternative<std::any>(arg.value)) {
             // Handle arrays and maps (stored as std::any)
             anyValue = std::get<std::any>(arg.value);
@@ -4319,9 +4661,20 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
         }
     }
 
+    // Natives that sleep or wait on the network let other threads interpret meanwhile
+    // (they work on copies of their arguments and never touch interpreter state)
+    const bool sleeps = ((functionName == "sleep" || functionName == "delay") &&
+                         (moduleName == "concurrent" || moduleName == "async" || moduleName == "time")) ||
+                        moduleName == "websocket" || moduleName == "redis" || moduleName == "psql" ||
+                        moduleName == "mysql";
+
     std::any result;
     try {
-        result = nativeFunc(nativeArgs);
+        if (sleeps) {
+            runUnlocked([&]() { result = nativeFunc(nativeArgs); });
+        } else {
+            result = nativeFunc(nativeArgs);
+        }
     } catch (const std::bad_any_cast&) {
         // A native received an argument of a type it does not handle. Report it as an
         // ordinary runtime error instead of letting the process abort.
@@ -4383,6 +4736,11 @@ RuntimeValue Interpreter::evaluateNativeCall(const std::string& moduleName,
         else if (result.type() == typeid(std::string)) resultType = "string";
         else if (result.type() == typeid(bool)) resultType = "bool";
         else if (result.type() == typeid(float)) resultType = "double";
+    }
+
+    // Some natives answer a `bool` question with 1 or 0
+    if (resultType == "bool" && result.has_value() && result.type() == typeid(int)) {
+        result = std::any_cast<int>(result) != 0;
     }
 
     // Trust the value over the declaration for numbers: math.min(1, 2) yields an int even
@@ -4453,30 +4811,7 @@ RuntimeValue Interpreter::callFunction(const std::string& name,
     // Regular function call
     enterScope();
 
-    // Bind parameters
-    for (size_t i = 0; i < func.parameters.size(); ++i) {
-        const auto* param = func.parameters[i];
-        
-        if (param->isVariadic) {
-            // Collect all remaining arguments into an array
-            std::vector<RuntimeValue> varArgs;
-            for (size_t j = i; j < args.size(); ++j) {
-                varArgs.push_back(args[j]);
-            }
-            // Bind as array<any>
-            currentEnv->define(param->name.lexeme, RuntimeValue(std::any(varArgs), "array<any>"));
-            break; // Variadic is always last
-        } else if (i < args.size()) {
-            // Argument provided
-            currentEnv->define(param->name.lexeme, args[i]);
-        } else if (param->defaultValue) {
-            // Use default value
-            param->defaultValue->accept(*this);
-            currentEnv->define(param->name.lexeme, lastValue);
-        } else {
-            error("Missing argument for parameter: " + param->name.lexeme);
-        }
-    }
+    bindParameters(func.parameters, args, "function " + name);
 
     RuntimeValue result;
     size_t deferBase = deferredStatements.size();
@@ -4547,29 +4882,10 @@ RuntimeValue Interpreter::callModuleFunction(const std::string& moduleName,
     // Create new scope for function execution
     enterScope();
 
-    // Bind parameters
-    for (size_t i = 0; i < funcDecl->parameters.size(); ++i) {
-        const auto& param = funcDecl->parameters[i];
-        
-        if (param.isVariadic) {
-            // Collect all remaining arguments into an array
-            std::vector<RuntimeValue> varArgs;
-            for (size_t j = i; j < args.size(); ++j) {
-                varArgs.push_back(args[j]);
-            }
-            // Bind as array<any>
-            currentEnv->define(param.name.lexeme, RuntimeValue(std::any(varArgs), "array<any>"));
-            break; // Variadic is always last
-        } else if (i < args.size()) {
-            // Argument provided
-            currentEnv->define(param.name.lexeme, args[i]);
-        } else if (param.defaultValue) {
-            // Use default value
-            param.defaultValue->accept(*this);
-            currentEnv->define(param.name.lexeme, lastValue);
-        } else {
-            error("Missing argument for parameter: " + param.name.lexeme);
-        }
+    {
+        std::vector<const Parameter*> parameters;
+        for (const auto& param : funcDecl->parameters) parameters.push_back(&param);
+        bindParameters(parameters, args, "function " + moduleName + "." + functionName);
     }
 
     // Execute function body
@@ -4617,7 +4933,8 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
         error("Undefined class: " + className);
     }
 
-    Class& cls = classes[className];
+    std::vector<std::pair<std::string, RuntimeValue>> named;
+    named.swap(pendingNamedArgs);
 
     // Create a new class instance
     auto instance = std::make_shared<ClassInstance>();
@@ -4626,88 +4943,56 @@ RuntimeValue Interpreter::instantiateClass(const std::string& className,
     // Register with garbage collector for cycle detection
     gc.registerObject(instance);
 
-    // Process class members (fields and methods)
-    // Find constructor and field declarations
-    FunctionDecl* constructor = nullptr;
-
-    if (cls.methods) {
+    // Fields, inherited ones first: the declared initialiser, or the type's zero value
+    std::vector<std::string> chain;
+    for (std::string current = className; chain.size() < 64 && classes.count(current);) {
+        chain.push_back(current);
+        current = classes[current].superclassName;
+        if (current.empty()) break;
+    }
+    for (auto ancestor = chain.rbegin(); ancestor != chain.rend(); ++ancestor) {
+        const Class& cls = classes[*ancestor];
+        if (!cls.methods) continue;
         for (const auto& member : cls.methods->get()) {
-            if (auto* fieldDecl = dynamic_cast<VarDecl*>(member.get())) {
-            // Initialize field with default value
-            RuntimeValue defaultValue;
-            if (fieldDecl->typeName == "int") {
-                defaultValue = RuntimeValue(std::any(0), "int");
-            } else if (fieldDecl->typeName == "double") {
-                defaultValue = RuntimeValue(std::any(0.0), "double");
+            auto* fieldDecl = dynamic_cast<VarDecl*>(member.get());
+            if (!fieldDecl) continue;
+            RuntimeValue initial;
+            if (fieldDecl->initializer) {
+                // Initialisers may refer to earlier fields through `this`
+                auto savedEnv = currentEnv;
+                enterScope();
+                currentEnv->define("this", RuntimeValue(instance));
+                try {
+                    fieldDecl->initializer->accept(*this);
+                } catch (...) {
+                    currentEnv = savedEnv;
+                    throw;
+                }
+                currentEnv = savedEnv;
+                initial = lastValue;
+            } else if (fieldDecl->typeName == "int") {
+                initial = RuntimeValue(0);
+            } else if (fieldDecl->typeName == "double" || fieldDecl->typeName == "float") {
+                initial = RuntimeValue(0.0);
             } else if (fieldDecl->typeName == "string") {
-                defaultValue = RuntimeValue(std::any(std::string("")), "string");
+                initial = RuntimeValue(std::string(""));
             } else if (fieldDecl->typeName == "bool") {
-                defaultValue = RuntimeValue(std::any(false), "bool");
-            } else {
-                defaultValue = RuntimeValue(std::any(), "void");
+                initial = RuntimeValue(false);
             }
-            instance->fields[fieldDecl->name.lexeme] = defaultValue;
-        } else if (auto* funcDecl = dynamic_cast<FunctionDecl*>(member.get())) {
-            // Check if this is the constructor
-            if (funcDecl->name.lexeme == "constructor") {
-                constructor = funcDecl;
-            }
-        }
+            instance->fields[fieldDecl->name.lexeme] = initial;
         }
     }
 
-    // Call constructor if exists
-    if (constructor) {
-        // Create a temporary environment with 'this' bound to the instance
-        enterScope();
-
-        // Bind 'this' to the instance
-        RuntimeValue thisValue(std::any(instance), "object");
-        currentEnv->define("this", thisValue);
-
-        // Bind constructor parameters
-        for (size_t i = 0; i < constructor->parameters.size(); ++i) {
-            const auto& param = constructor->parameters[i];
-            
-            if (param.isVariadic) {
-                std::vector<RuntimeValue> varArgs;
-                for (size_t j = i; j < args.size(); ++j) {
-                    varArgs.push_back(args[j]);
-                }
-                currentEnv->define(param.name.lexeme, RuntimeValue(std::any(varArgs), "array<any>"));
-                break;
-            } else if (i < args.size()) {
-                currentEnv->define(param.name.lexeme, args[i]);
-            } else if (param.defaultValue) {
-                param.defaultValue->accept(*this);
-                currentEnv->define(param.name.lexeme, lastValue);
-            } else {
-                error("Missing argument for constructor parameter: " + param.name.lexeme);
-            }
-        }
-
-        // Execute constructor body
-        size_t deferBase = deferredStatements.size();
-        auto frameEnv = currentEnv;
-        try {
-            if (constructor->body) {
-                for (const auto& stmt : *constructor->body) {
-                    if (stmt) {
-                        stmt->accept(*this);
-                    }
-                }
-            }
-        } catch (ReturnException& ret) {
-            runDeferred(deferBase, frameEnv);
-            // Constructor shouldn't return, but handle it anyway
-        }
-        runDeferred(deferBase, frameEnv);
-
-        exitScope();
+    // The class's own constructor, or the nearest inherited one
+    std::string ownerClass;
+    if (FunctionDecl* constructor = findMethod(className, "constructor", &ownerClass)) {
+        pendingNamedArgs = std::move(named);
+        callMethod(instance, constructor, ownerClass, args);
+    } else if (!named.empty()) {
+        error("Class " + className + " has no constructor to take the named argument '" + named[0].first + "'");
     }
 
-    // Return the instance wrapped in a RuntimeValue
-    return RuntimeValue(std::any(instance), "object");
+    return RuntimeValue(instance);
 }
 
 bool Interpreter::isChannelValue(const RuntimeValue& value) {
@@ -4745,6 +5030,16 @@ void Interpreter::collectRoots(std::vector<RuntimeValue>& roots) {
     // Add lastValue as a root (it might be on the "stack")
     if (lastValue.type == "object") {
         roots.push_back(lastValue);
+    }
+
+    // Threads that are blocked or waiting for their turn
+    for (const ThreadState* parked : parkedStates) {
+        for (auto scope = parked->env; scope; scope = scope->parent) {
+            for (const auto& var : scope->variables) {
+                roots.push_back(var.second);
+            }
+        }
+        if (parked->lastValue.type == "object") roots.push_back(parked->lastValue);
     }
 }
 
@@ -4790,6 +5085,28 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     
     auto closure = std::any_cast<std::shared_ptr<Closure>>(*anyPtr);
 
+    // A method read off an instance (`val f = obj.method;`)
+    if (closure->method && closure->receiver) {
+        return callMethod(closure->receiver, closure->method, closure->moduleName, args);
+    }
+
+    // A declared function held as a value
+    if (!closure->functionName.empty()) {
+        if (!closure->moduleName.empty()) {
+            auto module = moduleFunctions.find(closure->moduleName);
+            if (module != moduleFunctions.end()) {
+                auto declared = module->second.find(closure->functionName);
+                if (declared != module->second.end() && declared->second.get().body) {
+                    return callModuleFunction(closure->moduleName, closure->functionName, args, &declared->second.get());
+                }
+            }
+        }
+        return callFunction(closure->functionName, args);
+    }
+
+    std::vector<std::pair<std::string, RuntimeValue>> named;
+    named.swap(pendingNamedArgs);
+
     // Save current environment (shared_ptr copy keeps it alive)
     auto previousEnv = currentEnv;
 
@@ -4799,9 +5116,18 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     // Enter new scope for parameters
     enterScope();
 
-    // Bind parameters
+    // Bind parameters: positional first, then any named arguments by parameter name
     for (size_t i = 0; i < closure->params.size() && i < args.size(); ++i) {
         currentEnv->define(closure->params[i].lexeme, args[i]);
+    }
+    for (auto& entry : named) {
+        bool known = false;
+        for (const auto& param : closure->params) known = known || param.lexeme == entry.first;
+        if (!known) {
+            currentEnv = previousEnv;
+            error("Unknown argument name '" + entry.first + "' for this function value");
+        }
+        currentEnv->define(entry.first, entry.second);
     }
 
     // Execute body
@@ -4826,7 +5152,29 @@ RuntimeValue Interpreter::executeCallback(const RuntimeValue& closureValue, cons
     return result;
 }
 
+// A callback made from code that runs with the interpreter released (the HTTP server
+// loop): takes the interpreter for the duration of the callback.
+Interpreter::ForeignTurn::ForeignTurn(Interpreter& i) : interp(i), took(!i.holdsInterpreterLock()) {
+    if (took) {
+        interp.lockInterpreter();
+        interp.currentEnv = interp.globalEnv;
+        interp.lastValue = RuntimeValue();
+    }
+}
+
+Interpreter::ForeignTurn::~ForeignTurn() {
+    if (took) {
+        interp.currentEnv = interp.globalEnv;
+        interp.lastValue = RuntimeValue();
+        interp.deferredStatements.clear();
+        interp.pendingNamedArgs.clear();
+        interp.unlockInterpreter();
+    }
+}
+
 void Interpreter::executeHttpHandler(const RuntimeValue& handler, HttpRequestInternal& req, HttpResponseInternal& res) {
+    ForeignTurn turn(*this);
+
     // Create Request object
     auto reqObj = std::make_shared<ClassInstance>();
     reqObj->className = "Request";
@@ -4916,6 +5264,8 @@ void Interpreter::executeHttpHandler(const RuntimeValue& handler, HttpRequestInt
 }
 
 bool Interpreter::executeHttpMiddleware(const RuntimeValue& middleware, HttpRequestInternal& req, HttpResponseInternal& res) {
+    ForeignTurn turn(*this);
+
     // Create Request object (same as handler)
     auto reqObj = std::make_shared<ClassInstance>();
     reqObj->className = "Request";
@@ -5056,70 +5406,282 @@ bool Interpreter::executeHttpMiddleware(const RuntimeValue& middleware, HttpRequ
     return nextCalled;
 }
 
-void Interpreter::spawnGoroutine(const RuntimeValue& closureValue) {
-    if (closureValue.type != "function") {
-        error("concurrent.go() requires a function argument");
+// --- Threads -----------------------------------------------------------------
+//
+// One thread interprets at a time: it holds interpreterMutex. The thread that created
+// the interpreter holds it from construction; a goroutine takes it when it first runs.
+// A thread gives it up only where it blocks (channel receive, WaitGroup.wait,
+// Mutex.lock, sleep, joining threads) and, when another thread is waiting, between loop
+// iterations. Whenever a thread gives the lock up it parks its execution state (scope,
+// pending defers, ...) and puts it back on return, so threads never see each other's.
+
+// Thrown inside a goroutine that is still blocked when the program ends
+struct GoroutineShutdown {};
+
+bool Interpreter::holdsInterpreterLock() const {
+    return lockHolder.load() == std::this_thread::get_id();
+}
+
+void Interpreter::lockInterpreter() {
+    lockWaiters.fetch_add(1);
+    interpreterMutex.lock();
+    lockWaiters.fetch_sub(1);
+    lockSwitches.fetch_add(1);
+    lockHolder.store(std::this_thread::get_id());
+}
+
+void Interpreter::unlockInterpreter() {
+    lockHolder.store(std::thread::id());
+    interpreterMutex.unlock();
+}
+
+void Interpreter::parkThreadState(ThreadState& state) {
+    state.env = std::move(currentEnv);
+    state.lastValue = std::move(lastValue);
+    state.deferred = std::move(deferredStatements);
+    state.executingModule = std::move(currentExecutingModule);
+    state.namedArgs = std::move(pendingNamedArgs);
+    deferredStatements.clear();
+    pendingNamedArgs.clear();
+    currentExecutingModule.clear();
+    lastValue = RuntimeValue();
+    currentEnv = globalEnv;
+    parkedStates.push_back(&state);
+}
+
+void Interpreter::resumeThreadState(ThreadState& state) {
+    parkedStates.erase(std::remove(parkedStates.begin(), parkedStates.end(), &state), parkedStates.end());
+    currentEnv = std::move(state.env);
+    lastValue = std::move(state.lastValue);
+    deferredStatements = std::move(state.deferred);
+    currentExecutingModule = std::move(state.executingModule);
+    pendingNamedArgs = std::move(state.namedArgs);
+}
+
+// Runs code that blocks without touching interpreter state (sleep, joining threads)
+// with the lock released, so other threads can interpret meanwhile.
+void Interpreter::runUnlocked(const std::function<void()>& blocking) {
+    if (!holdsInterpreterLock()) {
+        blocking();
         return;
     }
-
-    // Extract the closure
-    auto* anyPtr = std::get_if<std::any>(&closureValue.value);
-    if (!anyPtr) {
-        error("Internal error: Function value is not stored as std::any");
-        return;
+    ThreadState state;
+    parkThreadState(state);
+    unlockInterpreter();
+    try {
+        blocking();
+    } catch (...) {
+        lockInterpreter();
+        resumeThreadState(state);
+        throw;
     }
+    lockInterpreter();
+    resumeThreadState(state);
+}
 
-    auto closure = std::any_cast<std::shared_ptr<Closure>>(*anyPtr);
+// Lets a thread that is waiting for the lock run. Called between loop iterations, so a
+// loop that polls (`while !done { }`, `loop { select { ... } }`) cannot starve the others.
+void Interpreter::yieldInterpreter() {
+    if (lockWaiters.load(std::memory_order_relaxed) == 0 || !holdsInterpreterLock()) return;
+    ThreadState state;
+    parkThreadState(state);
+    unsigned long seen = lockSwitches.load();
+    unlockInterpreter();
+    // std::mutex is not fair: wait until a waiting thread has actually taken the lock
+    for (int spins = 0; spins < 1000 && lockSwitches.load() == seen && lockWaiters.load() > 0; ++spins) {
+        std::this_thread::yield();
+    }
+    lockInterpreter();
+    resumeThreadState(state);
+}
 
-    // Spawn a new thread that executes the closure
-    // We need to capture a copy of the closure and use a mutex to protect interpreter state
-    goroutines.emplace_back([this, closure]() {
-        // Acquire the interpreter mutex to execute the closure
-        std::lock_guard<std::mutex> lock(interpreterMutex);
+// Called when a thread is about to block or has ended. If every thread the interpreter
+// manages is now blocked and none of them can proceed, nothing will ever wake them:
+// during the program that is a deadlock (reported in the main thread); once main() has
+// returned, the goroutines still blocked are told to stop.
+void Interpreter::checkAllBlocked() {
+    if (unmanagedThreads.load() > 0) return; // worker pool and pipeline threads may still act
+    if (static_cast<int>(waiters.size()) < managedThreads) return;
+    for (const auto* ready : waiters) {
+        if ((*ready)()) return;
+    }
+    if (mainFinishing) {
+        shuttingDown = true;
+    } else {
+        deadlockDetected = true;
+    }
+    interpreterChanged.notify_all();
+}
 
-        if (shuttingDown) return;
-
-        // Save current environment (shared_ptr copy keeps it alive)
-        auto previousEnv = currentEnv;
-
-        // Switch to closure's captured environment
-        currentEnv = closure->env;
-
-        // Enter new scope for parameters (closures passed to go() typically have no params)
-        enterScope();
-
-        // Execute body
-        size_t deferBase = deferredStatements.size();
-        auto frameEnv = currentEnv;
-        try {
-            if (closure->body) {
-                closure->body->accept(*this);
-            }
-        } catch (ReturnException& ret) {
-            runDeferred(deferBase, frameEnv);
-            // Ignore return value from goroutine
-        } catch (std::exception& e) {
-            std::cerr << "Error in goroutine: " << e.what() << std::endl;
+// Blocks the calling thread until `ready()` holds. `ready` is evaluated with the lock
+// held; whoever changes what it reads calls interpreterChanged.notify_all().
+void Interpreter::waitUntil(const std::function<bool()>& ready, const std::string& what) {
+    if (ready()) return;
+    if (!holdsInterpreterLock()) {
+        // A thread the interpreter does not manage (an HTTP handler, a GUI callback)
+        while (!ready() && !shuttingDown) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        runDeferred(deferBase, frameEnv);
+        return;
+    }
+    bool isMain = std::this_thread::get_id() == mainThreadId;
+    ThreadState state;
+    parkThreadState(state);
+    waiters.push_back(&ready);
+    checkAllBlocked();
+    {
+        std::unique_lock<std::mutex> lock(interpreterMutex, std::adopt_lock);
+        lockHolder.store(std::thread::id());
+        interpreterChanged.wait(lock, [&]() {
+            return ready() || (isMain ? deadlockDetected : shuttingDown);
+        });
+        lockSwitches.fetch_add(1);
+        lockHolder.store(std::this_thread::get_id());
+        lock.release();
+    }
+    waiters.erase(std::remove(waiters.begin(), waiters.end(), &ready), waiters.end());
+    resumeThreadState(state);
+    if (ready()) return;
+    if (isMain) {
+        deadlockDetected = false;
+        error("Deadlock: " + what + " can never finish, because no goroutine is left that could make it");
+    }
+    throw GoroutineShutdown{};
+}
 
-        // Exit parameter scope
-        exitScope();
+// The queue of a channel object (created on first use)
+static std::vector<RuntimeValue>& channelQueue(const std::shared_ptr<ClassInstance>& channel) {
+    auto it = channel->fields.find("__queue");
+    if (it != channel->fields.end()) {
+        if (auto* anyPtr = std::get_if<std::any>(&it->second.value)) {
+            if (auto* queue = std::any_cast<std::vector<RuntimeValue>>(anyPtr)) return *queue;
+        }
+    }
+    channel->fields["__queue"] = RuntimeValue(std::any(std::vector<RuntimeValue>{}), "array<any>");
+    return *std::any_cast<std::vector<RuntimeValue>>(std::get_if<std::any>(&channel->fields["__queue"].value));
+}
 
-        // Restore original environment
-        currentEnv = previousEnv;
+static bool channelClosed(const std::shared_ptr<ClassInstance>& channel) {
+    auto it = channel->fields.find("closed");
+    return it != channel->fields.end() && std::holds_alternative<bool>(it->second.value) &&
+           std::get<bool>(it->second.value);
+}
+
+void Interpreter::channelSend(const std::shared_ptr<ClassInstance>& channel, const RuntimeValue& value) {
+    channelQueue(channel).push_back(value);
+    interpreterChanged.notify_all();
+}
+
+void Interpreter::channelClose(const std::shared_ptr<ClassInstance>& channel) {
+    channel->fields["closed"] = RuntimeValue(true);
+    interpreterChanged.notify_all();
+}
+
+// Takes the next value, waiting for one if the channel is empty. A channel that is
+// closed and empty gives None (as does the results channel of a worker pool that has
+// no job left to finish).
+RuntimeValue Interpreter::channelReceive(const std::shared_ptr<ClassInstance>& channel) {
+    std::shared_ptr<WorkerPool> pool;
+    auto poolIt = channel->fields.find("__poolId");
+    if (poolIt != channel->fields.end() && poolIt->second.type == "int") {
+        int id = poolIt->second.asInt();
+        if (id >= 0 && id < static_cast<int>(workerPools.size())) pool = workerPools[id];
+    }
+    auto drained = [&]() {
+        if (channelClosed(channel)) return true;
+        if (!pool) return false;
+        std::lock_guard<std::mutex> lock(pool->poolMutex);
+        return pool->jobQueue.empty() && pool->activeWorkers == 0;
+    };
+    waitUntil([&]() { return !channelQueue(channel).empty() || drained(); }, "receive()");
+    auto& queue = channelQueue(channel);
+    if (queue.empty()) return RuntimeValue();
+    RuntimeValue value = queue.front();
+    queue.erase(queue.begin());
+    interpreterChanged.notify_all();
+    return value;
+}
+
+void Interpreter::spawnGoroutine(const RuntimeValue& closureValue) {
+    if (closureValue.type != "function" || !std::holds_alternative<std::any>(closureValue.value)) {
+        error("'go' requires a function call or function value");
+        return;
+    }
+    std::string module = currentExecutingModule;
+    managedThreads++;
+    liveGoroutines++;
+    goroutines.emplace_back([this, closureValue, module]() {
+        lockInterpreter();
+        if (!shuttingDown) {
+            // This thread's own execution state
+            currentEnv = globalEnv;
+            lastValue = RuntimeValue();
+            deferredStatements.clear();
+            pendingNamedArgs.clear();
+            currentExecutingModule = module;
+            try {
+                executeCallback(closureValue, {});
+            } catch (GoroutineShutdown&) {
+            } catch (ReturnException&) {
+            } catch (ThrowException& thrown) {
+                std::string text;
+                try { text = stringify(thrown.value); } catch (...) { text = "<value>"; }
+                std::cerr << "Error in goroutine: uncaught " << text << std::endl;
+            } catch (std::exception& e) {
+                std::cerr << "Error in goroutine: " << e.what() << std::endl;
+            } catch (...) {
+            }
+            currentEnv = globalEnv;
+            lastValue = RuntimeValue();
+            deferredStatements.clear();
+            pendingNamedArgs.clear();
+            currentExecutingModule.clear();
+        }
+        liveGoroutines--;
+        managedThreads--;
+        checkAllBlocked();
+        interpreterChanged.notify_all();
+        unlockInterpreter();
     });
 }
 
-void Interpreter::joinAllGoroutines() {
-    shuttingDown = true;
-    for (auto& t : goroutines) {
-        if (t.joinable()) {
-            t.join();
+// A scope holding copies of every local visible now. `go worker(i, wg);` evaluates its
+// call there, so the goroutine sees the values the arguments had when it was spawned.
+std::shared_ptr<Interpreter::Environment> Interpreter::snapshotScope() {
+    auto snapshot = std::make_shared<Environment>();
+    snapshot->parent = globalEnv;
+    for (auto env = currentEnv; env && env != globalEnv; env = env->parent) {
+        for (const auto& variable : env->variables) {
+            if (!snapshot->variables.count(variable.first)) {
+                snapshot->variables.insert(variable);
+            }
         }
     }
-    goroutines.clear();
+    return snapshot;
+}
+
+// End of the program: lets goroutines that can still run finish, stops the rest, and
+// joins every thread.
+void Interpreter::joinAllGoroutines() {
+    if (holdsInterpreterLock()) {
+        mainFinishing = true;
+        try {
+            waitUntil([&]() { return liveGoroutines == 0; }, "program exit");
+        } catch (...) {
+        }
+        mainFinishing = false;
+    }
+    shuttingDown = true;
+    interpreterChanged.notify_all();
+    std::vector<std::thread> pending;
+    pending.swap(goroutines);
+    runUnlocked([&]() {
+        for (auto& t : pending) {
+            if (t.joinable()) t.join();
+        }
+    });
     shuttingDown = false;
+    deadlockDetected = false;
 }
 
 RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& workerFunc) {
@@ -5132,6 +5694,7 @@ RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& w
     resultsChannel->fields["closed"] = RuntimeValue(false);
     std::vector<RuntimeValue> emptyQueue;
     resultsChannel->fields["__queue"] = RuntimeValue(std::any(emptyQueue), "array<any>");
+    resultsChannel->fields["__poolId"] = RuntimeValue(static_cast<int>(workerPools.size()));
     pool->resultsChannel = resultsChannel;
 
     // Extract the worker function closure
@@ -5144,6 +5707,7 @@ RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& w
 
     // Spawn worker threads
     for (int i = 0; i < numWorkers; i++) {
+        unmanagedThreads.fetch_add(1);
         pool->workers.emplace_back([this, pool, workerClosure]() {
             while (true) {
                 RuntimeValue job;
@@ -5154,6 +5718,7 @@ RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& w
                     });
 
                     if (pool->closed && pool->jobQueue.empty()) {
+                        unmanagedThreads.fetch_sub(1);
                         return;
                     }
 
@@ -5162,25 +5727,25 @@ RuntimeValue Interpreter::createWorkerPool(int numWorkers, const RuntimeValue& w
                     pool->activeWorkers++;
                 }
 
-                // Execute the worker function with the job
+                // Run the worker function on the job and publish its result
+                lockInterpreter();
+                currentEnv = globalEnv;
                 RuntimeValue result;
-                {
-                    std::lock_guard<std::mutex> lock(interpreterMutex);
-                    std::vector<RuntimeValue> args = {job};
-                    result = executeCallback(RuntimeValue(std::any(workerClosure), "function"), args);
+                try {
+                    result = executeCallback(RuntimeValue(std::any(workerClosure), "function"), {job});
+                } catch (std::exception& e) {
+                    std::cerr << "Error in worker: " << e.what() << std::endl;
+                } catch (...) {
                 }
-
-                // Put result in results channel
                 {
                     std::lock_guard<std::mutex> lock(pool->poolMutex);
-                    if (auto* queuePtr = std::get_if<std::any>(&pool->resultsChannel->fields["__queue"].value)) {
-                        auto queue = std::any_cast<std::vector<RuntimeValue>>(*queuePtr);
-                        queue.push_back(result);
-                        pool->resultsChannel->fields["__queue"] = RuntimeValue(std::any(queue), "array<any>");
-                    }
                     pool->activeWorkers--;
                     pool->jobDone.notify_all();
                 }
+                channelSend(pool->resultsChannel, result);
+                currentEnv = globalEnv;
+                lastValue = RuntimeValue();
+                unlockInterpreter();
             }
         });
     }
@@ -5230,56 +5795,36 @@ RuntimeValue Interpreter::createPipeline(const RuntimeValue& inputChannel, const
         auto inChannel = channels[i];
         auto outChannel = channels[i + 1];
 
+        unmanagedThreads.fetch_add(1);
         goroutines.emplace_back([this, stageClosure, inChannel, outChannel]() {
             while (true) {
-                // Receive from input channel
-                RuntimeValue value;
-                bool hasValue = false;
-                {
-                    std::lock_guard<std::mutex> lock(interpreterMutex);
-                    if (inChannel->fields.find("__queue") != inChannel->fields.end()) {
-                        if (auto* queuePtr = std::get_if<std::any>(&inChannel->fields["__queue"].value)) {
-                            auto queue = std::any_cast<std::vector<RuntimeValue>>(*queuePtr);
-                            if (!queue.empty()) {
-                                value = queue.front();
-                                queue.erase(queue.begin());
-                                inChannel->fields["__queue"] = RuntimeValue(std::any(queue), "array<any>");
-                                hasValue = true;
-                            }
-                        }
+                lockInterpreter();
+                currentEnv = globalEnv;
+                auto& queue = channelQueue(inChannel);
+                if (!queue.empty()) {
+                    RuntimeValue value = queue.front();
+                    queue.erase(queue.begin());
+                    try {
+                        RuntimeValue result = executeCallback(RuntimeValue(std::any(stageClosure), "function"), {value});
+                        channelSend(outChannel, result);
+                    } catch (std::exception& e) {
+                        std::cerr << "Error in pipeline stage: " << e.what() << std::endl;
+                    } catch (...) {
                     }
-
-                    // Check if channel is closed and empty
-                    if (!hasValue && inChannel->fields["closed"].asBool()) {
-                        // Close output channel and exit
-                        outChannel->fields["closed"] = RuntimeValue(true);
-                        return;
-                    }
-                }
-
-                if (!hasValue) {
-                    // Wait a bit and try again
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    currentEnv = globalEnv;
+                    lastValue = RuntimeValue();
+                    unlockInterpreter();
                     continue;
                 }
-
-                // Process value through stage function
-                RuntimeValue result;
-                {
-                    std::lock_guard<std::mutex> lock(interpreterMutex);
-                    std::vector<RuntimeValue> args = {value};
-                    result = executeCallback(RuntimeValue(std::any(stageClosure), "function"), args);
+                // Input closed and empty (or the program is ending): close the output and stop
+                if (channelClosed(inChannel) || shuttingDown) {
+                    channelClose(outChannel);
+                    unmanagedThreads.fetch_sub(1);
+                    unlockInterpreter();
+                    return;
                 }
-
-                // Send result to output channel
-                {
-                    std::lock_guard<std::mutex> lock(interpreterMutex);
-                    if (auto* queuePtr = std::get_if<std::any>(&outChannel->fields["__queue"].value)) {
-                        auto queue = std::any_cast<std::vector<RuntimeValue>>(*queuePtr);
-                        queue.push_back(result);
-                        outChannel->fields["__queue"] = RuntimeValue(std::any(queue), "array<any>");
-                    }
-                }
+                unlockInterpreter();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         });
     }

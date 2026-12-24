@@ -10,7 +10,7 @@ fn handleClient(client: int) {
     websocket.sendToClient(client, "Welcome to Stratos WebSocket Server!");
 
     // Handle messages
-    val active: int = 1;
+    var active: int = 1;
     while active == 1 {
         val message: string = websocket.receiveFromClient(client);
 
@@ -69,13 +69,13 @@ fn main() {
 
     // Accept clients in a loop
     val running: int = 1;
-    val clientCount: int = 0;
+    var clientCount: int = 0;
 
     while running == 1 {
         println("[" + clientCount + "] Waiting for client...");
 
-        val client: int = -1;
-        val retries: int = 0;
+        var client: int = -1;
+        var retries: int = 0;
 
         // Poll for client connection
         while client == -1 {
@@ -83,7 +83,7 @@ fn main() {
             if client == -1 {
                 retries = retries + 1;
                 // Small delay
-                val i: int = 0;
+                var i: int = 0;
                 while i < 100000 {
                     i = i + 1;
                 }

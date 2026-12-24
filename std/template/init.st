@@ -23,7 +23,7 @@ fn __template_escape_html(str: string) string;
 
 // Context holds template data for rendering
 class Context {
-    var ctxId: int;
+    pub var ctxId: int;
 
     constructor() {
         this.ctxId = __template_create_context();

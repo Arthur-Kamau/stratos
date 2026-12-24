@@ -158,7 +158,7 @@ fn quickPost(urlStr: string, bodyData: string) async.Promise<Response> {
 fn postJSON(urlStr: string, data: json.JsonValue) async.Promise<Response> {
     val httpClient = newClient(30000);
     httpClient.headers.put("Content-Type", "application/json");
-    return httpClient.post(urlStr, json.stringify(data));
+    return httpClient.post(urlStr, json.jsonStringify(data));
 }
 
 // Middleware: Logger

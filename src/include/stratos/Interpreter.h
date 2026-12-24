@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
+#include <atomic>
+#include <functional>
+#include <condition_variable>
 #include <memory>
 #include <stdexcept>
 #include <thread>
@@ -279,6 +283,15 @@ public:
             throw std::runtime_error("Undefined variable: " + name);
         }
 
+        // The variable's slot in this scope or an enclosing one, or nullptr
+        RuntimeValue* find(const std::string& name) {
+            for (Environment* env = this; env; env = env->parent.get()) {
+                auto it = env->variables.find(name);
+                if (it != env->variables.end()) return &it->second;
+            }
+            return nullptr;
+        }
+
         void assign(const std::string& name, RuntimeValue value) {
             if (variables.count(name)) {
                 variables[name] = value;
@@ -297,6 +310,13 @@ public:
         std::vector<Token> params;
         Stmt* body; // Non-owning pointer to AST
         std::shared_ptr<Environment> env; // Captured environment (shared ownership)
+        // A declared function used as a value (`val t = twice;`): its name, and the module
+        // it was named in. For a bound method, moduleName holds the declaring class.
+        std::string functionName;
+        std::string moduleName;
+        // A method read off an instance (`val f = obj.method;`)
+        FunctionDecl* method = nullptr;
+        std::shared_ptr<ClassInstance> receiver;
     };
 
     // Execute a closure with arguments (public for GUI callback dispatch)
@@ -327,6 +347,7 @@ private:
         std::string name;
         std::string moduleName;  // Module this class belongs to (for native function resolution)
         std::string superclassName; // Declared superclass or interface ("" if none)
+        bool isStruct = false;      // Declared with `struct`: compared and printed by content
         // LIFETIME: Non-owning reference to ClassDecl::methods (stored in AST)
         // SAFETY: The AST in mainStatements/moduleStatements keeps the referenced methods alive
         // Valid as long as the owning ClassDecl exists in mainStatements or moduleStatements
@@ -348,6 +369,9 @@ private:
     // Uses std::reference_wrapper instead of raw pointers for safer semantics
     std::unordered_map<std::string, std::unordered_map<std::string, std::reference_wrapper<FunctionDecl>>> moduleFunctions;
 
+    // Names each module declares with val/var at its top level (module.NAME reads them)
+    std::unordered_map<std::string, std::unordered_set<std::string>> moduleVariables;
+
     // Track which module we're currently loading
     std::string currentModuleName;
 
@@ -365,7 +389,7 @@ private:
 
     // Deferred statements (Go-style defer). Each function call runs the entries it
     // added (those above the size recorded at entry) when it exits.
-    std::vector<Stmt*> deferredStatements;
+    std::vector<std::pair<Stmt*, std::shared_ptr<Environment>>> deferredStatements;
     void runDeferred(size_t base, std::shared_ptr<Environment> frameEnv);
 
     // Enum variants that carry a payload: "Color.Custom" -> field names
@@ -391,12 +415,75 @@ private:
     static RuntimeValue makeOptional(bool hasValue, const RuntimeValue& value);
     static RuntimeValue makeResult(bool isOk, const RuntimeValue& payload);
     static bool isNoneValue(const RuntimeValue& value);
-    bool valuesEqual(const RuntimeValue& a, const RuntimeValue& b);
+    bool valuesEqual(const RuntimeValue& a, const RuntimeValue& b, int depth = 0);
+    bool comparesByContent(const std::string& className);
+    bool valueIsType(const RuntimeValue& value, const std::string& typeName);
+    void storeReceiver(Expr* receiver, const RuntimeValue& value);
+    bool callArrayMethod(RuntimeValue& receiver, const std::string& method,
+                         const std::vector<RuntimeValue>& args, bool& mutated);
+    bool callMapMethod(RuntimeValue& receiver, const std::string& method,
+                       const std::vector<RuntimeValue>& args, bool& mutated);
+    std::vector<RuntimeValue> evaluateArguments(CallExpr& expr);
+    std::string stringify(const RuntimeValue& value, bool nested = false, int depth = 0);
+    static bool arrayElements(const RuntimeValue& value, std::vector<RuntimeValue>& out);
+    static int arraySize(const RuntimeValue& value);
+    static RuntimeValue makeArray(const std::vector<RuntimeValue>& elements, const std::string& typeHint = "");
+    static bool mapEntries(const RuntimeValue& value, std::vector<std::pair<std::string, RuntimeValue>>& out);
+    std::vector<std::string> declaredFields(const std::string& className);
+    FunctionDecl* findMethod(const std::string& className, const std::string& methodName,
+                             std::string* owner = nullptr);
+    RuntimeValue callMethod(const std::shared_ptr<ClassInstance>& instance, FunctionDecl* method,
+                            const std::string& ownerClass, const std::vector<RuntimeValue>& args);
+    void bindParameters(const std::vector<const Parameter*>& parameters,
+                        const std::vector<RuntimeValue>& args, const std::string& what);
+    // Named arguments of the call being dispatched (`f(a: 1)`), taken by bindParameters
+    std::vector<std::pair<std::string, RuntimeValue>> pendingNamedArgs;
 
-    // Thread management for concurrent.go()
+    // Thread management (see "Threads" in Interpreter.cpp). interpreterMutex is held by
+    // the one thread that is interpreting; everything below it is guarded by it.
     mutable std::mutex interpreterMutex;
+    std::condition_variable interpreterChanged;      // something a blocked thread waits for changed
+    std::atomic<std::thread::id> lockHolder{};
+    std::atomic<int> lockWaiters{0};                 // threads waiting in lockInterpreter()
+    std::atomic<unsigned long> lockSwitches{0};      // times the lock was taken
+    std::atomic<int> unmanagedThreads{0};            // worker pool and pipeline threads alive
     std::vector<std::thread> goroutines;
+    int managedThreads = 1;                          // main thread + goroutines not yet ended
+    int liveGoroutines = 0;
     bool shuttingDown = false;
+    bool mainFinishing = false;
+    bool deadlockDetected = false;
+
+    // What a thread sets aside while another one interprets
+    struct ThreadState {
+        std::shared_ptr<Environment> env;
+        RuntimeValue lastValue;
+        std::vector<std::pair<Stmt*, std::shared_ptr<Environment>>> deferred;
+        std::string executingModule;
+        std::vector<std::pair<std::string, RuntimeValue>> namedArgs;
+    };
+    std::vector<ThreadState*> parkedStates;                  // also GC roots
+    std::vector<const std::function<bool()>*> waiters;       // conditions of blocked threads
+
+    struct ForeignTurn {
+        Interpreter& interp;
+        bool took;
+        explicit ForeignTurn(Interpreter& interp);
+        ~ForeignTurn();
+    };
+    bool holdsInterpreterLock() const;
+    void lockInterpreter();
+    void unlockInterpreter();
+    void parkThreadState(ThreadState& state);
+    void resumeThreadState(ThreadState& state);
+    void runUnlocked(const std::function<void()>& blocking);
+    void yieldInterpreter();
+    void checkAllBlocked();
+    void waitUntil(const std::function<bool()>& ready, const std::string& what);
+    void channelSend(const std::shared_ptr<ClassInstance>& channel, const RuntimeValue& value);
+    void channelClose(const std::shared_ptr<ClassInstance>& channel);
+    RuntimeValue channelReceive(const std::shared_ptr<ClassInstance>& channel);
+    std::shared_ptr<Environment> snapshotScope();
 
     // Worker pool support
     struct WorkerPool {

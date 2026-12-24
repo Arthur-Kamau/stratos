@@ -256,7 +256,7 @@ fn isReachable(host: string, port: int, timeoutMs: int) bool {
 
 // Get local IP addresses
 fn getLocalIPs() Array<string> {
-    val hostname = os.getHostname();
+    val hostname = os.hostname();
     val ipsResult = lookupHost(hostname);
 
     if ipsResult.ok() {

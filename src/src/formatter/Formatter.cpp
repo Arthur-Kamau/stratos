@@ -549,14 +549,14 @@ void Formatter::visit(DestructuringDecl& stmt) {
 void Formatter::visit(TryStmt& stmt) {
     write("try ");
     if (stmt.tryBlock) stmt.tryBlock->accept(*this);
-    if (stmt.hasCatch) {
+    for (auto& clause : stmt.catches) {
         write(" catch ");
-        if (!stmt.catchVar.lexeme.empty()) {
-            write("(" + stmt.catchVar.lexeme);
-            if (!stmt.catchType.empty()) write(": " + stmt.catchType);
+        if (!clause.variable.lexeme.empty()) {
+            write("(" + clause.variable.lexeme);
+            if (!clause.type.empty()) write(": " + clause.type);
             write(") ");
         }
-        if (stmt.catchBlock) stmt.catchBlock->accept(*this);
+        if (clause.block) clause.block->accept(*this);
     }
     if (stmt.finallyBlock) {
         write(" finally ");

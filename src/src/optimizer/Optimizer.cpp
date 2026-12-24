@@ -132,7 +132,9 @@ void Optimizer::visit(ExpectExpr& expr) {
 
 void Optimizer::visit(TryStmt& stmt) {
     if (stmt.tryBlock) stmt.tryBlock->accept(*this);
-    if (stmt.catchBlock) stmt.catchBlock->accept(*this);
+    for (auto& clause : stmt.catches) {
+        if (clause.block) clause.block->accept(*this);
+    }
     if (stmt.finallyBlock) stmt.finallyBlock->accept(*this);
 }
 

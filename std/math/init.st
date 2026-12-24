@@ -155,24 +155,15 @@ fn average(numbers: Array<double>) double {
     return sum(numbers) / numbers.length();
 }
 
-// Sort array of doubles (Bubble sort) - Modifies input array
-fn sortDoubleArrayInPlace(arr: Array<double>) void {
-    val n = arr.length();
-    for val i in 0..(n - 1) {
-        for val j in 0..(n - i - 1) {
-             if arr[j] > arr[j + 1] {
-                 val temp = arr[j];
-                 arr[j] = arr[j + 1];
-                 arr[j + 1] = temp;
-             }
-        }
-    }
+// Sorted copy of an array of doubles, ascending. Arrays are values, so the caller's
+// array is left as it was.
+fn sortedDoubles(numbers: Array<double>) Array<double> {
+    return numbers.sort();
 }
 
 // Median of array
 fn median(numbers: Array<double>) double {
-    sortDoubleArrayInPlace(numbers);
-    val sorted = numbers;
+    val sorted = sortedDoubles(numbers);
     val len = sorted.length();
 
     if len == 0 {

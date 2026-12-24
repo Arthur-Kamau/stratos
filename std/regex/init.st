@@ -207,7 +207,7 @@ fn maskSensitive(text: string, pattern: string, maskChar: string) string {
 // Convert camelCase to snake_case
 fn camelToSnake(text: string) string {
     var result = regex.replaceAll("([A-Z])", text, "_$1");
-    return strings.toLowerCase(result);
+    return strings.toLower(result);
 }
 
 // Convert snake_case to camelCase

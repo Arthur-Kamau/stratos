@@ -29,6 +29,8 @@ fn replaceAll(s: string, old: string, new: string) string;
 fn repeat(s: string, count: int) string;
 
 // Conversion
+fn toInt(s: string) int;
+fn toDouble(s: string) double;
 fn toBytes(s: string) Array<byte>;
 fn fromBytes(bytes: Array<byte>) string;
 
@@ -187,8 +189,18 @@ fn wordCount(s: string) int {
         return 0;
     }
 
-    val words = split(trimmed, " ");
-    return words.length();
+    // A word is a run of characters between whitespace; several spaces are one gap
+    var count = 0;
+    var inWord = false;
+    for c in trimmed {
+        if c == " " || c == "\t" || c == "\n" || c == "\r" {
+            inWord = false;
+        } else if !inWord {
+            inWord = true;
+            count += 1;
+        }
+    }
+    return count;
 }
 
 // Lines

@@ -142,7 +142,7 @@ class Transaction {
 
 // Connection represents a connection to a MySQL/MariaDB database
 class Connection {
-    var handle: any;
+    pub var handle: any;
 
     constructor(dbHandle: any) {
         this.handle = dbHandle;

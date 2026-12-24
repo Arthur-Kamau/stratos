@@ -41,6 +41,8 @@ void SemanticAnalyzer::defineNativeFunctions() {
     symbolTable.define(Symbol::Function("__if_expr", {"bool", "any", "any"}, "any", true));
     symbolTable.define(Symbol::Function("__throw", {"any"}, "void", true));   // throw <expr>;
     symbolTable.define(Symbol::Function("__go", {"any"}, "void", true));      // go <call>;
+    symbolTable.define(Symbol::Function("__elvis", {"any", "any"}, "any", true));    // a ?: b
+    symbolTable.define(Symbol::Function("__safe_nav", {"any", "any"}, "any", true)); // a?.b
 
     // Built-in Error type: Error("message") with a public `message` field.
     // (std/io declares its own `class Error` with the same shape, which replaces these members.)
@@ -292,6 +294,10 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                         paramTypes.push_back(param.type);
                     }
                     Symbol funcSymbol = Symbol::Function(funcDecl->name.lexeme, paramTypes, funcDecl->returnType, funcDecl->isPublic, funcDecl->isAsync, funcDecl->name.line, funcDecl->name.column, funcDecl->name.file);
+                    funcSymbol.checkArguments = true;
+                    if (!noteFunctionBody(*funcDecl)) {
+                        error(funcDecl->name, "Function '" + funcDecl->name.lexeme + "' is already defined in this file.");
+                    }
                     if (!symbolTable.define(funcSymbol)) {
                         // Allow forward declaration (no body) to be replaced by implementation (has body)
                         if (funcDecl->body) {
@@ -340,6 +346,7 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                         }
                         error(classDecl->name, "Class '" + classDecl->name.lexeme + "' is already defined." + loc);
                     }
+                    noteClassShape(*classDecl);
                     // Register members
                     // std::cout << "DEBUG: Registering class " << classDecl->name.lexeme << " with " << classDecl->methods.size() << " members" << std::endl;
                     for (const auto& member : classDecl->methods) {
@@ -389,6 +396,10 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                 paramTypes.push_back(param.type);
             }
             Symbol funcSymbol = Symbol::Function(funcDecl->name.lexeme, paramTypes, funcDecl->returnType, funcDecl->isPublic, funcDecl->isAsync, funcDecl->name.line, funcDecl->name.column, funcDecl->name.file);
+            funcSymbol.checkArguments = true;
+            if (!noteFunctionBody(*funcDecl)) {
+                error(funcDecl->name, "Function '" + funcDecl->name.lexeme + "' is already defined in this file.");
+            }
             if (!symbolTable.define(funcSymbol)) {
                 // Allow forward declaration to be replaced by implementation
                 if (funcDecl->body) {
@@ -430,6 +441,7 @@ bool SemanticAnalyzer::analyze(const std::vector<std::unique_ptr<Stmt>>& stateme
                 }
                 error(classDecl->name, "Class '" + classDecl->name.lexeme + "' is already defined." + loc);
             }
+            noteClassShape(*classDecl);
             // Register members
             for (const auto& member : classDecl->methods) {
                     if (auto* func = dynamic_cast<FunctionDecl*>(member.get())) {
@@ -593,10 +605,8 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
                                       baseType == "Result" || baseType == "Optional" ||
                                       baseType == "WaitGroup" || baseType == "Mutex" || baseType == "Channel" ||
                                       baseType == "WorkerPool");
-                     // Members without `pub` are private to the file that declares the class:
-                     // usable from the class itself and from other code in the same source file.
-                     bool sameFile = !methodSym.file.empty() && methodSym.file == rightVar->name.file;
-                     bool isAccessible = isNative || methodSym.isPublic || (currentClassName == baseType) || sameFile;
+                     // Members without `pub` are private to the class: usable from its own methods only.
+                     bool isAccessible = isNative || methodSym.isPublic || (currentClassName == baseType);
                      
                      if (!isAccessible) {
                          error(rightVar->name, "Member '" + methodName + "' is private and cannot be accessed from outside class '" + leftType + "'.");
@@ -684,6 +694,22 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
     expr.left->accept(*this);
     expr.right->accept(*this);
 
+    // A name declared with `val` cannot be assigned again
+    switch (expr.op.type) {
+        case TokenType::EQUAL: case TokenType::PLUS_EQUAL: case TokenType::MINUS_EQUAL:
+        case TokenType::STAR_EQUAL: case TokenType::SLASH_EQUAL: case TokenType::PERCENT_EQUAL:
+            if (auto* target = dynamic_cast<VariableExpr*>(expr.left.get())) {
+                auto symbol = symbolTable.resolve(target->name.lexeme);
+                if (symbol && symbol->kind == SymbolKind::VARIABLE && symbol->isVal) {
+                    error(target->name, "Cannot assign to '" + target->name.lexeme +
+                          "': it is declared with 'val'. Declare it with 'var' to change it.");
+                }
+            }
+            break;
+        default:
+            break;
+    }
+
     // Operand type checking. Only operands whose type is known for certain take part;
     // anything dynamic (any, unknown, generics, call results) is left to the runtime.
     std::string lhsType = certainType(expr.left.get());
@@ -729,6 +755,126 @@ void SemanticAnalyzer::visit(BinaryExpr& expr) {
     }
 }
 
+// --- Declaration checks ---
+
+bool SemanticAnalyzer::noteFunctionBody(FunctionDecl& decl) {
+    if (!decl.body) return true;
+    return functionBodies.insert(decl.name.file + "\n" + decl.name.lexeme).second;
+}
+
+void SemanticAnalyzer::noteClassShape(ClassDecl& decl) {
+    ClassShape shape;
+    shape.isStruct = decl.isStruct;
+    shape.isInterface = decl.isInterface;
+    if (decl.superclass) shape.superclass = decl.superclass->name.lexeme;
+    for (const auto& member : decl.methods) {
+        if (auto* field = dynamic_cast<VarDecl*>(member.get())) {
+            shape.fields.push_back(field->name.lexeme);
+        } else if (auto* method = dynamic_cast<FunctionDecl*>(member.get())) {
+            (method->body ? shape.implemented : shape.required).push_back(method->name.lexeme);
+        }
+    }
+    auto existing = classShapes.find(decl.name.lexeme);
+    if (existing != classShapes.end() &&
+        (existing->second.fields != shape.fields || existing->second.isStruct != shape.isStruct ||
+         existing->second.required != shape.required)) {
+        // The same name declared differently in two modules: nothing certain can be said
+        existing->second.ambiguous = true;
+        return;
+    }
+    classShapes[decl.name.lexeme] = std::move(shape);
+}
+
+// True if `typeName` (as written in an annotation) names types that exist. Only names
+// that start with a capital letter are judged: a class, struct, enum, interface or
+// alias that was never declared. Generic parameters (T, K, V, TKey, ...) pass.
+bool SemanticAnalyzer::isKnownTypeName(const std::string& typeName) {
+    static const std::unordered_set<std::string> builtins = {
+        "Array", "Map", "List", "Set", "Queue", "Stack", "Optional", "Option", "Result", "Future",
+        "Promise", "Channel", "Function", "Error", "Exception", "Pair", "Tuple", "Any", "Self",
+        "WaitGroup", "Mutex", "WorkerPool", "File", "Duration", "Regex", "Match", "String", "Int",
+        "Float", "Double", "Bool", "Char", "Void", "Unit", "None", "Some", "Ok", "Err", "Object",
+        "Type", "Iterator", "Iterable", "Callable", "Task", "Timer", "Time", "Date", "Bytes", "Buffer"};
+    // Split into identifiers; everything else (<, >, ?, [, ], commas, fn(...)) separates them
+    size_t i = 0;
+    while (i < typeName.size()) {
+        if (!(std::isalpha(static_cast<unsigned char>(typeName[i])) || typeName[i] == '_')) { ++i; continue; }
+        size_t start = i;
+        while (i < typeName.size() && (std::isalnum(static_cast<unsigned char>(typeName[i])) || typeName[i] == '_')) ++i;
+        std::string name = typeName.substr(start, i - start);
+        bool qualified = (start > 0 && typeName[start - 1] == '.') || (i < typeName.size() && typeName[i] == '.');
+        if (qualified || !std::isupper(static_cast<unsigned char>(name[0]))) continue;
+        if (builtins.count(name) || classMembers.count(name) || classShapes.count(name)) continue;
+        if (symbolTable.resolve(name)) continue;
+        // Generic parameters: T, K, V, E, T1, TKey, TResult, or all capitals (IN, OUT)
+        bool allCaps = true;
+        for (char c : name) allCaps = allCaps && (std::isupper(static_cast<unsigned char>(c)) || std::isdigit(static_cast<unsigned char>(c)));
+        if (name.size() <= 2 || allCaps) continue;
+        if (name[0] == 'T' && name.size() > 1 && std::isupper(static_cast<unsigned char>(name[1]))) continue;
+        return false;
+    }
+    return true;
+}
+
+void SemanticAnalyzer::checkTypeName(const Token& at, const std::string& typeName) {
+    if (typeName.empty() || isKnownTypeName(typeName)) return;
+    error(at, "Unknown type '" + typeName + "': no class, struct, enum, interface or type alias with that name is declared.");
+}
+
+// True if control cannot run off the end of `stmt`: every path returns, throws or
+// loops forever. Errs on the side of "returns" for constructs it cannot judge.
+bool SemanticAnalyzer::definitelyReturns(Stmt* stmt) {
+    if (!stmt) return false;
+    if (dynamic_cast<ReturnStmt*>(stmt)) return true;
+    if (auto* block = dynamic_cast<BlockStmt*>(stmt)) {
+        for (const auto& inner : block->statements) {
+            if (definitelyReturns(inner.get())) return true;
+        }
+        return false;
+    }
+    if (auto* branch = dynamic_cast<IfStmt*>(stmt)) {
+        return branch->elseBranch && definitelyReturns(branch->thenBranch.get()) &&
+               definitelyReturns(branch->elseBranch.get());
+    }
+    if (auto* loop = dynamic_cast<WhileStmt*>(stmt)) {
+        // `loop { ... }` / `while true { ... }` only ends by return (or break, which
+        // is not followed here: the function is given the benefit of the doubt)
+        auto* literal = dynamic_cast<LiteralExpr*>(loop->condition.get());
+        return literal && literal->type == TokenType::TRUE;
+    }
+    if (auto* attempt = dynamic_cast<TryStmt*>(stmt)) {
+        if (definitelyReturns(attempt->finallyBlock.get())) return true;
+        if (!definitelyReturns(attempt->tryBlock.get())) return false;
+        for (const auto& clause : attempt->catches) {
+            if (!definitelyReturns(clause.block.get())) return false;
+        }
+        return true;
+    }
+    if (auto* expression = dynamic_cast<ExpressionStmt*>(stmt)) {
+        if (auto* call = dynamic_cast<CallExpr*>(expression->expression.get())) {
+            if (auto* callee = dynamic_cast<VariableExpr*>(call->callee.get())) {
+                const std::string& name = callee->name.lexeme;
+                return name == "__throw" || name == "panic" || name == "exit";
+            }
+            if (auto* member = dynamic_cast<BinaryExpr*>(call->callee.get())) {
+                auto* name = dynamic_cast<VariableExpr*>(member->right.get());
+                return name && (name->name.lexeme == "exit" || name->name.lexeme == "panic");
+            }
+            return false;
+        }
+        if (auto* when = dynamic_cast<WhenExpr*>(expression->expression.get())) {
+            bool hasElse = false;
+            for (const auto& c : when->cases) {
+                hasElse = hasElse || c.isElse;
+                if (!definitelyReturns(c.body.get())) return false;
+            }
+            return hasElse;
+        }
+        return false;
+    }
+    return false;
+}
+
 std::string SemanticAnalyzer::certainType(Expr* expr) {
     auto known = [](const std::string& t) {
         return t == "int" || t == "double" || t == "float" || t == "string" || t == "bool";
@@ -760,6 +906,11 @@ void SemanticAnalyzer::visit(LiteralExpr& expr) {
 }
 
 void SemanticAnalyzer::visit(VariableExpr& expr) {
+    // `super` is resolved at runtime against the enclosing class
+    if (expr.name.type == TokenType::SUPER) {
+        if (currentClassName.empty()) error(expr.name, "'super' can only be used inside a class.");
+        return;
+    }
     // 1. Resolution: Variable must exist
     if (!symbolTable.resolve(expr.name.lexeme)) {
         error(expr.name, "Undefined variable '" + expr.name.lexeme + "'.");
@@ -883,7 +1034,12 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
                         if (objectType == "module") {
                             bool isLoadedMod = std::find(loadedModules.begin(), loadedModules.end(), moduleName) != loadedModules.end();
                             if (isLoadedMod) {
-                                // Allow module function calls from loaded modules
+                                // The module has neither a native nor a declaration of that name
+                                // (a function, a class to construct, or a value holding a function)
+                                if (!incompleteModules.count(moduleName) && !symbolTable.resolve(functionName) &&
+                                    !classMembers.count(functionName)) {
+                                    error(rightVar->name, "Module '" + moduleName + "' has no function '" + functionName + "'.");
+                                }
                                 for (const auto& arg : expr.arguments) {
                                     arg->accept(*this);
                                 }
@@ -970,6 +1126,26 @@ void SemanticAnalyzer::visit(CallExpr& expr) {
 
     // Not a module call or prelude call, process as regular function call
     expr.callee->accept(*this); // Verify function exists (if it's a variable access)
+
+    // Arguments of a call to one of the program's functions: a value whose primitive type
+    // is certain must fit the parameter's primitive type (int, double, float interchange).
+    if (auto* calleeVar = dynamic_cast<VariableExpr*>(expr.callee.get()); calleeVar && expr.argNames.empty()) {
+        auto symbol = symbolTable.resolve(calleeVar->name.lexeme);
+        if (symbol && symbol->kind == SymbolKind::FUNCTION && symbol->checkArguments) {
+            auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+            for (size_t i = 0; i < expr.arguments.size() && i < symbol->paramTypes.size(); ++i) {
+                if (auto* spread = dynamic_cast<UnaryExpr*>(expr.arguments[i].get());
+                    spread && spread->op.type == TokenType::DOT_DOT_DOT) break;
+                const std::string& expected = symbol->paramTypes[i];
+                std::string actual = certainType(expr.arguments[i].get());
+                if (actual.empty() || !(expected == "string" || expected == "bool" || isNumeric(expected))) continue;
+                if (expected != actual && !(isNumeric(expected) && isNumeric(actual))) {
+                    error(calleeVar->name, "Argument " + std::to_string(i + 1) + " of '" + calleeVar->name.lexeme +
+                          "' must be of type '" + expected + "', found '" + actual + "'.");
+                }
+            }
+        }
+    }
 
     // The callee must be callable. A plain variable of a primitive type (or a literal) never
     // is; functions, classes, lambdas held in variables and dynamically typed values pass.
@@ -1181,22 +1357,22 @@ void SemanticAnalyzer::visit(ExpectExpr& expr) {
 
 void SemanticAnalyzer::visit(TryStmt& stmt) {
     if (stmt.tryBlock) stmt.tryBlock->accept(*this);
-    if (stmt.catchBlock) {
+    for (auto& clause : stmt.catches) {
         symbolTable.enterScope();
-        if (!stmt.catchVar.lexeme.empty()) {
+        if (!clause.variable.lexeme.empty()) {
             // Runtime errors are surfaced as Error objects; thrown values keep their own type,
             // so only trust the annotation when it names Error.
-            std::string type = (stmt.catchType == "Error" || stmt.catchType == "io.Error") ? "Error" : "any";
-            symbolTable.define(Symbol::Variable(stmt.catchVar.lexeme, type, false, false,
-                                                stmt.catchVar.line, stmt.catchVar.column, stmt.catchVar.file));
+            std::string type = (clause.type == "Error" || clause.type == "io.Error") ? "Error" : "any";
+            symbolTable.define(Symbol::Variable(clause.variable.lexeme, type, false, false,
+                                                clause.variable.line, clause.variable.column, clause.variable.file));
         }
         // Visit the statements directly: BlockStmt::visit would open a second scope
-        if (auto* block = dynamic_cast<BlockStmt*>(stmt.catchBlock.get())) {
+        if (auto* block = dynamic_cast<BlockStmt*>(clause.block.get())) {
             for (const auto& s : block->statements) {
                 if (s) s->accept(*this);
             }
-        } else {
-            stmt.catchBlock->accept(*this);
+        } else if (clause.block) {
+            clause.block->accept(*this);
         }
         symbolTable.exitScope();
     }
@@ -1230,7 +1406,24 @@ void SemanticAnalyzer::visit(VarDecl& stmt) {
             type = "any";
         }
     }
+    if (!stmt.typeName.empty()) {
+        checkTypeName(stmt.name, stmt.typeName);
+
+        // A literal (or a variable of known primitive type) of the wrong primitive type.
+        // int, double and float convert into each other.
+        auto isNumeric = [](const std::string& t) { return t == "int" || t == "double" || t == "float"; };
+        const std::string& declared = stmt.typeName;
+        std::string actual = stmt.initializer ? certainType(stmt.initializer.get()) : "";
+        if (!actual.empty() && (declared == "string" || declared == "bool" || isNumeric(declared)) &&
+            declared != actual && !(isNumeric(declared) && isNumeric(actual))) {
+            error(stmt.name, "Type mismatch: '" + stmt.name.lexeme + "' is declared as '" + declared +
+                  "' but its initialiser is of type '" + actual + "'.");
+        }
+    }
+
     Symbol symbol = Symbol::Variable(stmt.name.lexeme, type, stmt.isMutable, stmt.isPublic, stmt.name.line, stmt.name.column, stmt.name.file);
+    // Fields are assigned through `this` in constructors; only variables are tracked
+    symbol.isVal = !stmt.isMutable && (currentClassName.empty() || !currentFunctionName.empty());
 
     if (!symbolTable.define(symbol)) {
         error(stmt.name, "Variable '" + stmt.name.lexeme + "' is already defined in this scope.");
@@ -1253,9 +1446,27 @@ void SemanticAnalyzer::visit(FunctionDecl& stmt) {
         }
     }
 
+    for (const auto& param : stmt.parameters) {
+        checkTypeName(param.name, param.type);
+    }
+    checkTypeName(stmt.name, stmt.returnType);
+
     // Only analyze body if it exists (skip function declarations without bodies)
     if (!stmt.body) {
         return;
+    }
+
+    // A function that promises a primitive value must return on every path
+    if (stmt.returnType == "int" || stmt.returnType == "double" || stmt.returnType == "float" ||
+        stmt.returnType == "string" || stmt.returnType == "bool") {
+        bool returns = false;
+        for (const auto& s : *stmt.body) {
+            if (definitelyReturns(s.get())) { returns = true; break; }
+        }
+        if (!returns) {
+            error(stmt.name, "Missing return: '" + stmt.name.lexeme + "' is declared to return '" + stmt.returnType +
+                  "' but can reach the end of its body without returning a value.");
+        }
     }
 
     // Enter new scope for function body
@@ -1284,6 +1495,8 @@ void SemanticAnalyzer::visit(FunctionDecl& stmt) {
     currentFunctionIsAsync = stmt.isAsync;
     std::string previousReturnType = currentFunctionReturnType;
     currentFunctionReturnType = stmt.returnType;
+    std::string previousFunctionName = currentFunctionName;
+    currentFunctionName = stmt.name.lexeme;
 
     for (const auto& s : *stmt.body) {
         if (s) s->accept(*this);
@@ -1291,6 +1504,7 @@ void SemanticAnalyzer::visit(FunctionDecl& stmt) {
 
     currentFunctionIsAsync = previousAsync;
     currentFunctionReturnType = previousReturnType;
+    currentFunctionName = previousFunctionName;
 
     // Exit scope
     symbolTable.exitScope();
@@ -1299,6 +1513,33 @@ void SemanticAnalyzer::visit(FunctionDecl& stmt) {
 void SemanticAnalyzer::visit(ClassDecl& stmt) {
     // Try to define class (may already be defined from first pass)
     symbolTable.define(Symbol{stmt.name.lexeme, SymbolKind::CLASS, stmt.name.lexeme, false});
+
+    // A class must implement every method of the interface it names
+    auto own = classShapes.find(stmt.name.lexeme);
+    if (!stmt.isInterface && stmt.superclass && own != classShapes.end() && !own->second.ambiguous) {
+        // Methods the class has, its own and inherited
+        std::unordered_set<std::string> implemented;
+        std::vector<std::pair<std::string, std::string>> required; // method, interface
+        std::string current = stmt.name.lexeme;
+        bool certain = true;
+        for (int depth = 0; depth < 32 && !current.empty(); ++depth) {
+            auto shape = classShapes.find(current);
+            if (shape == classShapes.end() || shape->second.ambiguous) { certain = current.empty(); break; }
+            implemented.insert(shape->second.implemented.begin(), shape->second.implemented.end());
+            if (shape->second.isInterface) {
+                for (const auto& method : shape->second.required) required.emplace_back(method, current);
+            }
+            current = shape->second.superclass;
+        }
+        if (certain) {
+            for (const auto& [method, interfaceName] : required) {
+                if (!implemented.count(method)) {
+                    error(stmt.name, "Class '" + stmt.name.lexeme + "' does not implement method '" + method +
+                          "' of interface '" + interfaceName + "'.");
+                }
+            }
+        }
+    }
 
     // Set current class context
     std::string previousClassName = currentClassName;
@@ -1638,6 +1879,16 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
         searchPaths.insert(searchPaths.begin() + 6, exeStdDir + "/" + searchName + "/init.st");
     }
 
+    // STRATOS_STD names the directory that holds the std modules; it is tried before the
+    // binary-relative and working-directory lookups (project packages still come first)
+    if (const char* stdDir = std::getenv("STRATOS_STD"); stdDir && *stdDir) {
+        std::string base(stdDir);
+        std::vector<std::string> fromEnv = {
+            base + "/" + searchName + "/init.st", base + "/encoding/" + searchName + "/init.st",
+            base + "/net/" + searchName + "/init.st", base + "/db/" + searchName + "/init.st"};
+        searchPaths.insert(searchPaths.begin() + 6, fromEnv.begin(), fromEnv.end());
+    }
+
     std::string moduleFilePath;
     bool isUserModule = false;
 
@@ -1665,6 +1916,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
             std::cerr << "  - " << path << std::endl;
         }
         error("Could not find module '" + moduleName + "'. Searched in std directories.");
+        incompleteModules.insert(moduleName.substr(moduleName.rfind('/') + 1));
         return;
     }
 
@@ -1741,7 +1993,10 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
 
             Parser parser(tokens);
             std::vector<std::unique_ptr<Stmt>> statements = parser.parse();
-            // Debug statements removed Parsed " << statements.size() << " statements from " << filePath << std::endl;
+            if (parser.hadError()) {
+                // Its declarations are only partly known: do not judge calls into it
+                incompleteModules.insert(moduleName.substr(moduleName.rfind('/') + 1));
+            }
 
             // Two-pass processing like analyze() does:
             // First pass: Collect all function, class, and enum declarations
@@ -1762,6 +2017,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
                             }
                         } else if (auto* classDecl = dynamic_cast<ClassDecl*>(decl.get())) {
                             symbolTable.define(Symbol::Class(classDecl->name.lexeme, classDecl->name.lexeme, false, classDecl->name.line, classDecl->name.column, classDecl->name.file));
+                            noteClassShape(*classDecl);
                             // Register members
                             for (const auto& member : classDecl->methods) {
                                 if (auto* func = dynamic_cast<FunctionDecl*>(member.get())) {
@@ -1840,6 +2096,7 @@ void SemanticAnalyzer::loadModule(const std::string& moduleName) {
                     } else {
                         // Debug statements removed Successfully registered class '" << classDecl->name.lexeme << "'" << std::endl;
                     }
+                    noteClassShape(*classDecl);
                     // Register members
                     for (const auto& member : classDecl->methods) {
                         if (auto* func = dynamic_cast<FunctionDecl*>(member.get())) {
@@ -2178,6 +2435,24 @@ void SemanticAnalyzer::visit(StructInitExpr& expr) {
     for (const auto& field : expr.fields) {
         field.second->accept(*this);
         // lastExprType is set by visit
+    }
+
+    // 3. A struct literal names every field of the struct, and nothing else
+    auto shape = classShapes.find(expr.name.lexeme);
+    if (shape != classShapes.end() && shape->second.isStruct && !shape->second.ambiguous) {
+        const auto& declared = shape->second.fields;
+        for (const auto& field : expr.fields) {
+            if (std::find(declared.begin(), declared.end(), field.first) == declared.end()) {
+                error(expr.name, "Struct '" + expr.name.lexeme + "' has no field '" + field.first + "'.");
+            }
+        }
+        for (const auto& name : declared) {
+            bool given = false;
+            for (const auto& field : expr.fields) given = given || field.first == name;
+            if (!given) {
+                error(expr.name, "Missing field '" + name + "' in the initialiser of struct '" + expr.name.lexeme + "'.");
+            }
+        }
     }
 
     lastExprType = expr.name.lexeme; // Tentative type name

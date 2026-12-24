@@ -27,8 +27,8 @@ fn main() {
     println("");
 
     // Accept one client (poll with retry)
-    val client: int = -1;
-    val retries: int = 0;
+    var client: int = -1;
+    var retries: int = 0;
     val maxRetries: int = 20;  // Wait up to ~10 seconds (20 * 0.5s)
 
     while client == -1 {
@@ -41,7 +41,7 @@ fn main() {
                 return;
             }
             // Small delay before retry (simulated with loop - not ideal but works)
-            val i: int = 0;
+            var i: int = 0;
             while i < 100000 {
                 i = i + 1;
             }
@@ -58,7 +58,7 @@ fn main() {
     println("");
 
     // Receive and echo messages
-    val messageCount: int = 0;
+    var messageCount: int = 0;
     val maxMessages: int = 5;
 
     while messageCount < maxMessages {

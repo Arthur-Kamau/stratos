@@ -21,6 +21,7 @@ struct Symbol {
     bool isMutable;   // For variables (val vs var)
     bool isPublic;    // For visibility checks
     bool isAsync = false; // For async functions/lambdas
+    bool isVal = false;   // Declared with `val`: assigning to it is an error
 
     // Location info
     int line = 0;
@@ -30,6 +31,7 @@ struct Symbol {
     // For functions
     std::vector<std::string> paramTypes;
     std::string returnType;
+    bool checkArguments = false; // A function of the program whose calls are type-checked
 
     // Helper constructors
     static Symbol Variable(std::string name, std::string type, bool isMutable, bool isPublic = false, int line = 0, int column = 0, std::string file = "") {

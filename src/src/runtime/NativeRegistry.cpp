@@ -41,6 +41,54 @@
 
 namespace stratos {
 
+std::string formatDouble(double value) {
+    std::ostringstream out;
+    out << value;
+    return out.str();
+}
+
+// A byte that starts a character (anything but a UTF-8 continuation byte 10xxxxxx)
+static inline bool utf8Starts(char c) {
+    return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+}
+
+int utf8Length(const std::string& text) {
+    int count = 0;
+    for (char c : text) count += utf8Starts(c) ? 1 : 0;
+    return count;
+}
+
+size_t utf8Offset(const std::string& text, int index) {
+    if (index <= 0) return 0;
+    int seen = -1;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (utf8Starts(text[i]) && ++seen == index) return i;
+    }
+    return text.size();
+}
+
+std::vector<std::string> utf8Chars(const std::string& text) {
+    std::vector<std::string> chars;
+    for (size_t i = 0; i < text.size();) {
+        size_t next = i + 1;
+        while (next < text.size() && !utf8Starts(text[next])) next++;
+        chars.push_back(text.substr(i, next - i));
+        i = next;
+    }
+    return chars;
+}
+
+bool utf8CharAt(const std::string& text, int index, std::string& out) {
+    if (index < 0) return false;
+    size_t start = utf8Offset(text, index);
+    if (start >= text.size()) return false;
+    size_t next = start + 1;
+    while (next < text.size() && !utf8Starts(text[next])) next++;
+    out = text.substr(start, next - start);
+    return true;
+}
+
+
 NativeRegistry& NativeRegistry::getInstance() {
     static NativeRegistry instance;
     return instance;
@@ -115,6 +163,7 @@ void NativeRegistry::initializeStdlib() {
     initBase64();
     initCSV();
     initCrypto();
+    initOS();
     initZip();
     initFFI();
     initWebSocket();
@@ -241,7 +290,7 @@ void NativeRegistry::initPrelude() {
                     if (arg.type() == typeid(int)) {
                         replacement = std::to_string(std::any_cast<int>(arg));
                     } else if (arg.type() == typeid(double)) {
-                        replacement = std::to_string(std::any_cast<double>(arg));
+                        replacement = formatDouble(std::any_cast<double>(arg));
                     } else if (arg.type() == typeid(std::string)) {
                         replacement = std::any_cast<std::string>(arg);
                     } else if (arg.type() == typeid(bool)) {
@@ -317,7 +366,7 @@ void NativeRegistry::initPrelude() {
                 if (arg.type() == typeid(int)) {
                     replacement = std::to_string(std::any_cast<int>(arg));
                 } else if (arg.type() == typeid(double)) {
-                    replacement = std::to_string(std::any_cast<double>(arg));
+                    replacement = formatDouble(std::any_cast<double>(arg));
                 } else if (arg.type() == typeid(std::string)) {
                     replacement = std::any_cast<std::string>(arg);
                 } else if (arg.type() == typeid(bool)) {
@@ -379,7 +428,7 @@ void NativeRegistry::initPrelude() {
                 } else if (args[0].type() == typeid(int)) {
                     message = "panic: " + std::to_string(std::any_cast<int>(args[0]));
                 } else if (args[0].type() == typeid(double)) {
-                    message = "panic: " + std::to_string(std::any_cast<double>(args[0]));
+                    message = "panic: " + formatDouble(std::any_cast<double>(args[0]));
                 } else if (args[0].type() == typeid(bool)) {
                     message = "panic: " + std::string(std::any_cast<bool>(args[0]) ? "true" : "false");
                 }
@@ -688,6 +737,43 @@ void NativeRegistry::initStrings() {
         return s;
     });
 
+    // "42".toInt(), "2.5".toDouble(): the whole string must be a number
+    registerFunction("strings", "toInt", [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        size_t begin = s.find_first_not_of(" \t\r\n");
+        size_t end = s.find_last_not_of(" \t\r\n");
+        std::string trimmed = begin == std::string::npos ? "" : s.substr(begin, end - begin + 1);
+        size_t used = 0;
+        int value = 0;
+        try {
+            value = std::stoi(trimmed, &used);
+        } catch (const std::exception&) {
+            used = std::string::npos;
+        }
+        if (trimmed.empty() || used != trimmed.size()) {
+            throw std::runtime_error("Cannot convert \"" + s + "\" to int");
+        }
+        return value;
+    }, FunctionSignature{{"string"}, "int"});
+
+    registerFunction("strings", "toDouble", [](const std::vector<std::any>& args) -> std::any {
+        std::string s = std::any_cast<std::string>(args.at(0));
+        size_t begin = s.find_first_not_of(" \t\r\n");
+        size_t end = s.find_last_not_of(" \t\r\n");
+        std::string trimmed = begin == std::string::npos ? "" : s.substr(begin, end - begin + 1);
+        size_t used = 0;
+        double value = 0.0;
+        try {
+            value = std::stod(trimmed, &used);
+        } catch (const std::exception&) {
+            used = std::string::npos;
+        }
+        if (trimmed.empty() || used != trimmed.size()) {
+            throw std::runtime_error("Cannot convert \"" + s + "\" to double");
+        }
+        return value;
+    }, FunctionSignature{{"string"}, "double"});
+
     registerFunction("strings", "toTitle", [](const std::vector<std::any>& args) -> std::any {
         std::string s = std::any_cast<std::string>(args[0]);
         bool capitalizeNext = true;
@@ -786,14 +872,14 @@ void NativeRegistry::initStrings() {
         std::string s = std::any_cast<std::string>(args[0]);
         std::string substr = std::any_cast<std::string>(args[1]);
         size_t pos = s.find(substr);
-        return (pos == std::string::npos) ? -1 : static_cast<int>(pos);
+        return (pos == std::string::npos) ? -1 : utf8Length(s.substr(0, pos));
     });
 
     registerFunction("strings", "lastIndexOf", [](const std::vector<std::any>& args) -> std::any {
         std::string s = std::any_cast<std::string>(args[0]);
         std::string substr = std::any_cast<std::string>(args[1]);
         size_t pos = s.rfind(substr);
-        return (pos == std::string::npos) ? -1 : static_cast<int>(pos);
+        return (pos == std::string::npos) ? -1 : utf8Length(s.substr(0, pos));
     });
 
     registerFunction("strings", "startsWith", [](const std::vector<std::any>& args) -> std::any {
@@ -847,16 +933,27 @@ void NativeRegistry::initStrings() {
 
     // Extraction
     registerFunction("strings", "substring", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        int start = std::any_cast<int>(args[1]);
-        int end = std::any_cast<int>(args[2]);
-        return s.substr(start, end - start);
+        // substring(start[, end]): characters from start up to, not including, end
+        std::string s = std::any_cast<std::string>(args.at(0));
+        int length = utf8Length(s);
+        int start = std::any_cast<int>(args.at(1));
+        int end = args.size() > 2 ? std::any_cast<int>(args[2]) : length;
+        if (start < 0) start = 0;
+        if (end > length) end = length;
+        if (start >= end) return std::string("");
+        size_t from = utf8Offset(s, start);
+        size_t to = utf8Offset(s, end);
+        return s.substr(from, to - from);
     });
 
     registerFunction("strings", "charAt", [](const std::vector<std::any>& args) -> std::any {
-        std::string s = std::any_cast<std::string>(args[0]);
-        int index = std::any_cast<int>(args[1]);
-        return std::string(1, s[index]);
+        std::string s = std::any_cast<std::string>(args.at(0));
+        int index = std::any_cast<int>(args.at(1));
+        std::string character;
+        if (!utf8CharAt(s, index, character)) {
+            throw std::runtime_error("String index out of bounds: " + std::to_string(index));
+        }
+        return character;
     });
 
     // Alias for charAt - used when string[index] or string.get(index) is called
@@ -941,7 +1038,7 @@ void NativeRegistry::initStrings() {
     // Utility
     registerFunction("strings", "length", [](const std::vector<std::any>& args) -> std::any {
         std::string s = std::any_cast<std::string>(args[0]);
-        return static_cast<int>(s.length());
+        return utf8Length(s);
     });
 
     registerFunction("strings", "isEmpty", [](const std::vector<std::any>& args) -> std::any {
@@ -956,8 +1053,11 @@ void NativeRegistry::initStrings() {
 
     registerFunction("strings", "reverse", [](const std::vector<std::any>& args) -> std::any {
         std::string s = std::any_cast<std::string>(args[0]);
-        std::reverse(s.begin(), s.end());
-        return s;
+        std::vector<std::string> chars = utf8Chars(s);
+        std::string reversed;
+        reversed.reserve(s.size());
+        for (auto it = chars.rbegin(); it != chars.rend(); ++it) reversed += *it;
+        return reversed;
     });
 }
 
@@ -1010,7 +1110,7 @@ void NativeRegistry::initConvert() {
             } else if (args[0].type() == typeid(int)) {
                 return std::to_string(std::any_cast<int>(args[0]));
             } else if (args[0].type() == typeid(double)) {
-                return std::to_string(std::any_cast<double>(args[0]));
+                return formatDouble(std::any_cast<double>(args[0]));
             } else if (args[0].type() == typeid(bool)) {
                 return std::any_cast<bool>(args[0]) ? std::string("true") : std::string("false");
             } else if (args[0].type() == typeid(char)) {
@@ -1643,14 +1743,16 @@ void NativeRegistry::initIO() {
     }, FunctionSignature{{"string"}, "Result<Array<FileInfo>, Error>"});
 
     // Path operations
-    registerFunction("io", "join", [](const std::vector<std::any>& args) -> std::any {
-        auto parts = std::any_cast<std::vector<std::string>>(args[0]);
+    auto joinPath = [](const std::vector<std::any>& args) -> std::any {
+        auto parts = std::any_cast<std::vector<std::string>>(args.at(0));
         fs::path result;
         for (const auto& part : parts) {
             result /= part;
         }
         return result.string();
-    });
+    };
+    registerFunction("io", "join", joinPath);
+    registerFunction("io", "pathJoin", joinPath, FunctionSignature{{"Array<string>"}, "string"});
 
     registerFunction("io", "basename", [](const std::vector<std::any>& args) -> std::any {
         std::string path = std::any_cast<std::string>(args[0]);
@@ -1991,7 +2093,7 @@ std::string serializeRuntimeValue(const RuntimeValue& val) {
         }
         ss << "}";
         return ss.str();
-    } else if (val.type.starts_with("array")) {
+    } else if (val.type.starts_with("array") || val.type.starts_with("map")) {
          if (std::holds_alternative<std::any>(val.value)) {
              return serializeAny(std::get<std::any>(val.value));
          }
@@ -2069,11 +2171,150 @@ std::string serializeAny(const std::any& val) {
         return ss.str();
     }
     
+    // Arrays of mixed or nested values
+    else if (val.type() == typeid(std::vector<RuntimeValue>)) {
+        const auto& vec = std::any_cast<const std::vector<RuntimeValue>&>(val);
+        std::stringstream ss;
+        ss << "[";
+        for (size_t i = 0; i < vec.size(); ++i) {
+            if (i > 0) ss << ", ";
+            ss << serializeRuntimeValue(vec[i]);
+        }
+        ss << "]";
+        return ss.str();
+    } else if (val.type() == typeid(std::vector<std::any>)) {
+        const auto& vec = std::any_cast<const std::vector<std::any>&>(val);
+        std::stringstream ss;
+        ss << "[";
+        for (size_t i = 0; i < vec.size(); ++i) {
+            if (i > 0) ss << ", ";
+            ss << serializeAny(vec[i]);
+        }
+        ss << "]";
+        return ss.str();
+    }
+    // Maps become objects, keys in sorted order
+    else if (val.type() == typeid(std::unordered_map<std::string, std::any>) ||
+             val.type() == typeid(std::unordered_map<std::string, std::string>) ||
+             val.type() == typeid(std::unordered_map<std::string, int>)) {
+        std::map<std::string, std::string> members;
+        if (auto* anyMap = std::any_cast<std::unordered_map<std::string, std::any>>(&val)) {
+            for (const auto& [key, value] : *anyMap) members[key] = serializeAny(value);
+        } else if (auto* stringMap = std::any_cast<std::unordered_map<std::string, std::string>>(&val)) {
+            for (const auto& [key, value] : *stringMap) members[key] = serializeRuntimeValue(RuntimeValue(value));
+        } else if (auto* intMap = std::any_cast<std::unordered_map<std::string, int>>(&val)) {
+            for (const auto& [key, value] : *intMap) members[key] = std::to_string(value);
+        }
+        std::stringstream ss;
+        ss << "{";
+        bool first = true;
+        for (const auto& [key, text] : members) {
+            if (!first) ss << ", ";
+            ss << serializeRuntimeValue(RuntimeValue(key)) << ": " << text;
+            first = false;
+        }
+        ss << "}";
+        return ss.str();
+    } else if (val.type() == typeid(RuntimeValue)) {
+        return serializeRuntimeValue(std::any_cast<const RuntimeValue&>(val));
+    }
+
     return "null"; // Unknown type
 }
 
 void NativeRegistry::initJSON() {
     // JSON parsing using SimpleJsonParser
+    // json.jsonValid(text): strict RFC 8259 syntax check (jsonParse itself is lenient)
+    registerFunction("json", "jsonValid", [](const std::vector<std::any>& args) -> std::any {
+        const std::string text = std::any_cast<std::string>(args.at(0));
+        size_t pos = 0;
+        auto skipSpace = [&]() {
+            while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n' || text[pos] == '\r')) pos++;
+        };
+        std::function<bool(int)> value = [&](int depth) -> bool {
+            if (depth > 512) return false;
+            skipSpace();
+            if (pos >= text.size()) return false;
+            char c = text[pos];
+            if (c == '{') {
+                pos++;
+                skipSpace();
+                if (pos < text.size() && text[pos] == '}') { pos++; return true; }
+                while (true) {
+                    skipSpace();
+                    if (pos >= text.size() || text[pos] != '"' || !value(depth + 1)) return false;
+                    skipSpace();
+                    if (pos >= text.size() || text[pos] != ':') return false;
+                    pos++;
+                    if (!value(depth + 1)) return false;
+                    skipSpace();
+                    if (pos < text.size() && text[pos] == ',') { pos++; continue; }
+                    if (pos < text.size() && text[pos] == '}') { pos++; return true; }
+                    return false;
+                }
+            }
+            if (c == '[') {
+                pos++;
+                skipSpace();
+                if (pos < text.size() && text[pos] == ']') { pos++; return true; }
+                while (true) {
+                    if (!value(depth + 1)) return false;
+                    skipSpace();
+                    if (pos < text.size() && text[pos] == ',') { pos++; continue; }
+                    if (pos < text.size() && text[pos] == ']') { pos++; return true; }
+                    return false;
+                }
+            }
+            if (c == '"') {
+                pos++;
+                while (pos < text.size() && text[pos] != '"') {
+                    if (static_cast<unsigned char>(text[pos]) < 0x20) return false;
+                    if (text[pos] == '\\') {
+                        pos++;
+                        if (pos >= text.size()) return false;
+                        if (text[pos] == 'u') {
+                            for (int i = 0; i < 4; ++i) {
+                                pos++;
+                                if (pos >= text.size() || !std::isxdigit(static_cast<unsigned char>(text[pos]))) return false;
+                            }
+                        } else if (std::string("\"\\/bfnrt").find(text[pos]) == std::string::npos) {
+                            return false;
+                        }
+                    }
+                    pos++;
+                }
+                if (pos >= text.size()) return false;
+                pos++;
+                return true;
+            }
+            if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
+                auto digits = [&]() {
+                    size_t start = pos;
+                    while (pos < text.size() && std::isdigit(static_cast<unsigned char>(text[pos]))) pos++;
+                    return pos > start;
+                };
+                if (c == '-') pos++;
+                if (pos < text.size() && text[pos] == '0') pos++;
+                else if (!digits()) return false;
+                if (pos < text.size() && text[pos] == '.') { pos++; if (!digits()) return false; }
+                if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+                    pos++;
+                    if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) pos++;
+                    if (!digits()) return false;
+                }
+                return true;
+            }
+            for (const char* word : {"true", "false", "null"}) {
+                size_t length = std::strlen(word);
+                if (text.compare(pos, length, word) == 0) { pos += length; return true; }
+            }
+            return false;
+        };
+        if (!value(0)) return false;
+        skipSpace();
+        return pos == text.size();
+    }, FunctionSignature{{"string"}, "bool"});
+
     registerFunction("json", "jsonParse", [](const std::vector<std::any>& args) -> std::any {
         std::string jsonStr = std::any_cast<std::string>(args[0]);
 
@@ -2577,38 +2818,53 @@ void NativeRegistry::initBase64() {
 // ============================================================================
 
 void NativeRegistry::initCSV() {
+    // csv.parse(text): Ok(rows), each row an array of its (trimmed) cells
     registerFunction("csv", "parse", [](const std::vector<std::any>& args) -> std::any {
-        std::string csvContent = std::any_cast<std::string>(args[0]);
-        std::vector<std::vector<std::string>> result;
+        std::string csvContent = std::any_cast<std::string>(args.at(0));
+        std::vector<RuntimeValue> rows;
 
         std::stringstream ss(csvContent);
         std::string line;
-
         while (std::getline(ss, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
             std::vector<std::string> row;
             std::stringstream lineStream(line);
             std::string cell;
-
             while (std::getline(lineStream, cell, ',')) {
-                // Trim whitespace
                 size_t start = cell.find_first_not_of(" \t");
                 size_t end = cell.find_last_not_of(" \t");
-                if (start != std::string::npos) {
-                    cell = cell.substr(start, end - start + 1);
-                }
+                cell = start == std::string::npos ? "" : cell.substr(start, end - start + 1);
                 row.push_back(cell);
             }
-
             if (!row.empty()) {
-                result.push_back(row);
+                rows.push_back(RuntimeValue(std::any(row), "array<string>"));
             }
         }
 
+        auto result = std::make_shared<ClassInstance>();
+        result->className = "Result";
+        result->fields["isOk"] = RuntimeValue(true);
+        result->fields["value"] = RuntimeValue(std::any(rows), "array<any>");
+        auto noError = std::make_shared<ClassInstance>();
+        noError->className = "Error";
+        noError->fields["message"] = RuntimeValue(std::string(""));
+        result->fields["error"] = RuntimeValue(noError);
         return result;
     });
 
     registerFunction("csv", "stringify", [](const std::vector<std::any>& args) -> std::any {
-        auto records = std::any_cast<std::vector<std::vector<std::string>>>(args[0]);
+        // Rows arrive as an array of string arrays
+        std::vector<std::vector<std::string>> records;
+        if (auto* rows = std::any_cast<std::vector<RuntimeValue>>(&args.at(0))) {
+            for (const auto& row : *rows) {
+                const auto* held = std::get_if<std::any>(&row.value);
+                const auto* cells = held ? std::any_cast<std::vector<std::string>>(held) : nullptr;
+                if (!cells) throw std::runtime_error("csv.stringify expects an array of string arrays");
+                records.push_back(*cells);
+            }
+        } else {
+            records = std::any_cast<std::vector<std::vector<std::string>>>(args.at(0));
+        }
         std::stringstream result;
 
         for (size_t i = 0; i < records.size(); i++) {
@@ -2630,6 +2886,130 @@ void NativeRegistry::initCSV() {
 // ============================================================================
 // Crypto Module Native Functions
 // ============================================================================
+
+// ============================================================================
+// OS Module: environment and process information
+// ============================================================================
+
+void NativeRegistry::initOS() {
+    registerFunction("os", "getenv", [](const std::vector<std::any>& args) -> std::any {
+        std::string key = std::any_cast<std::string>(args.at(0));
+        const char* value = std::getenv(key.c_str());
+        return std::string(value ? value : "");
+    }, FunctionSignature{{"string"}, "string"});
+
+    registerFunction("os", "setenv", [](const std::vector<std::any>& args) -> std::any {
+        std::string key = std::any_cast<std::string>(args.at(0));
+        std::string value = std::any_cast<std::string>(args.at(1));
+        if (key.empty() || key.find('=') != std::string::npos) {
+            throw std::runtime_error("os.setenv: invalid variable name \"" + key + "\"");
+        }
+#ifdef _WIN32
+        _putenv_s(key.c_str(), value.c_str());
+#else
+        ::setenv(key.c_str(), value.c_str(), 1);
+#endif
+        return std::any();
+    }, FunctionSignature{{"string", "string"}, "void"});
+
+    registerFunction("os", "unsetenv", [](const std::vector<std::any>& args) -> std::any {
+        std::string key = std::any_cast<std::string>(args.at(0));
+#ifdef _WIN32
+        _putenv_s(key.c_str(), "");
+#else
+        ::unsetenv(key.c_str());
+#endif
+        return std::any();
+    }, FunctionSignature{{"string"}, "void"});
+
+#ifndef _WIN32
+    registerFunction("os", "environ", [](const std::vector<std::any>&) -> std::any {
+        std::unordered_map<std::string, std::string> all;
+        for (char** entry = ::environ; entry && *entry; ++entry) {
+            std::string pair(*entry);
+            size_t eq = pair.find('=');
+            if (eq != std::string::npos) all[pair.substr(0, eq)] = pair.substr(eq + 1);
+        }
+        return all;
+    }, FunctionSignature{{}, "map<string,string>"});
+
+    registerFunction("os", "getpid", [](const std::vector<std::any>&) -> std::any {
+        return static_cast<int>(::getpid());
+    }, FunctionSignature{{}, "int"});
+
+    registerFunction("os", "getuid", [](const std::vector<std::any>&) -> std::any {
+#ifdef _WIN32
+        return 0; // no such notion on Windows
+#else
+        return static_cast<int>(::getuid());
+#endif
+    }, FunctionSignature{{}, "int"});
+
+    registerFunction("os", "getgid", [](const std::vector<std::any>&) -> std::any {
+#ifdef _WIN32
+        return 0; // no such notion on Windows
+#else
+        return static_cast<int>(::getgid());
+#endif
+    }, FunctionSignature{{}, "int"});
+
+    registerFunction("os", "getUsername", [](const std::vector<std::any>&) -> std::any {
+        const char* user = std::getenv("USER");
+        if (!user || !*user) user = std::getenv("LOGNAME");
+        return std::string(user ? user : "");
+    }, FunctionSignature{{}, "string"});
+
+    registerFunction("os", "getUserHome", [](const std::vector<std::any>&) -> std::any {
+        const char* home = std::getenv("HOME");
+        return std::string(home ? home : "");
+    }, FunctionSignature{{}, "string"});
+
+    // os.exit(code): ends the program at once (deferred statements do not run)
+    registerFunction("os", "exit", [](const std::vector<std::any>& args) -> std::any {
+        int code = args.empty() ? 0 : std::any_cast<int>(args[0]);
+        std::cout.flush();
+        std::_Exit(code);
+        return std::any();
+    }, FunctionSignature{{"int"}, "void"});
+
+    registerFunction("os", "getppid", [](const std::vector<std::any>&) -> std::any {
+#ifdef _WIN32
+        return 0; // no such notion on Windows
+#else
+        return static_cast<int>(::getppid());
+#endif
+    }, FunctionSignature{{}, "int"});
+
+    registerFunction("os", "hostname", [](const std::vector<std::any>&) -> std::any {
+        char name[256] = {0};
+        if (::gethostname(name, sizeof(name) - 1) != 0) return std::string("");
+        return std::string(name);
+    }, FunctionSignature{{}, "string"});
+#endif
+
+    registerFunction("os", "homedir", [](const std::vector<std::any>&) -> std::any {
+        const char* home = std::getenv("HOME");
+        if (!home) home = std::getenv("USERPROFILE");
+        return std::string(home ? home : "");
+    }, FunctionSignature{{}, "string"});
+
+    registerFunction("os", "tmpdir", [](const std::vector<std::any>&) -> std::any {
+        std::error_code ec;
+        std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
+        return ec ? std::string("/tmp") : dir.string();
+    }, FunctionSignature{{}, "string"});
+
+    registerFunction("os", "getcwd", [](const std::vector<std::any>&) -> std::any {
+        std::error_code ec;
+        std::filesystem::path dir = std::filesystem::current_path(ec);
+        return ec ? std::string("") : dir.string();
+    }, FunctionSignature{{}, "string"});
+
+    registerFunction("os", "cpuCount", [](const std::vector<std::any>&) -> std::any {
+        unsigned int count = std::thread::hardware_concurrency();
+        return static_cast<int>(count == 0 ? 1 : count);
+    }, FunctionSignature{{}, "int"});
+}
 
 void NativeRegistry::initCrypto() {
     // Message digests via OpenSSL EVP. Returns the lowercase hex digest, or "" if the
@@ -2679,6 +3059,31 @@ void NativeRegistry::initCrypto() {
         return digestOrThrow("sha512", std::any_cast<std::string>(args[0]));
     }, FunctionSignature{{"string"}, "string"});
 
+    // crypto.md5(x), sha1, sha256, sha512: a string gives the lowercase hex digest; an
+    // array of bytes gives the digest as an array of bytes.
+    for (const char* algorithm : {"md5", "sha1", "sha256", "sha512"}) {
+        registerFunction("crypto", algorithm, [algorithm](const std::vector<std::any>& args) -> std::any {
+            const std::any& input = args.at(0);
+            if (input.type() == typeid(std::string)) {
+                return digestOrThrow(algorithm, std::any_cast<std::string>(input));
+            }
+            std::string data;
+            if (auto* ints = std::any_cast<std::vector<int>>(&input)) {
+                for (int b : *ints) data += static_cast<char>(b & 0xff);
+            } else if (auto* bytes = std::any_cast<std::vector<uint8_t>>(&input)) {
+                data.assign(bytes->begin(), bytes->end());
+            } else {
+                throw std::runtime_error(std::string("crypto.") + algorithm + "() takes a string or an array of bytes");
+            }
+            std::string hex = digestOrThrow(algorithm, data);
+            std::vector<int> digest;
+            for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+                digest.push_back(std::stoi(hex.substr(i, 2), nullptr, 16));
+            }
+            return digest;
+        });
+    }
+
     // Random bytes
     registerFunction("crypto", "randomBytes", [](const std::vector<std::any>& args) -> std::any {
         int length = std::any_cast<int>(args[0]);
@@ -2696,6 +3101,27 @@ void NativeRegistry::initCrypto() {
     });
 
     // Random hex string
+    // crypto.randomBase64(n): n random bytes, base64-encoded
+    registerFunction("crypto", "randomBase64", [](const std::vector<std::any>& args) -> std::any {
+        int length = std::any_cast<int>(args.at(0));
+        if (length < 0) throw std::runtime_error("crypto.randomBase64: length must not be negative");
+        static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::random_device rd;
+        std::vector<unsigned char> bytes(static_cast<size_t>(length));
+        for (auto& b : bytes) b = static_cast<unsigned char>(rd() & 0xFF);
+        std::string out;
+        for (size_t i = 0; i < bytes.size(); i += 3) {
+            unsigned int chunk = bytes[i] << 16;
+            if (i + 1 < bytes.size()) chunk |= bytes[i + 1] << 8;
+            if (i + 2 < bytes.size()) chunk |= bytes[i + 2];
+            out += alphabet[(chunk >> 18) & 63];
+            out += alphabet[(chunk >> 12) & 63];
+            out += i + 1 < bytes.size() ? alphabet[(chunk >> 6) & 63] : '=';
+            out += i + 2 < bytes.size() ? alphabet[chunk & 63] : '=';
+        }
+        return out;
+    }, FunctionSignature{{"int"}, "string"});
+
     registerFunction("crypto", "randomHex", [](const std::vector<std::any>& args) -> std::any {
         int length = std::any_cast<int>(args[0]);
         std::string hex = "0123456789abcdef";
@@ -3731,9 +4157,9 @@ void NativeRegistry::initRegex() {
         try {
             std::regex re(pattern);
             bool result = std::regex_match(text, re);
-            return std::any(result ? 1 : 0);
+            return std::any(result);
         } catch (const std::regex_error& e) {
-            return std::any(0);  // Return false on error
+            return std::any(false);
         }
     }, FunctionSignature{{"string", "string"}, "bool"});
 
@@ -3745,7 +4171,7 @@ void NativeRegistry::initRegex() {
         try {
             std::regex re(pattern);
             bool result = std::regex_search(text, re);
-            return std::any(result ? 1 : 0);
+            return std::any(result);
         } catch (const std::regex_error& e) {
             return std::any(0);
         }

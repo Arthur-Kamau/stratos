@@ -48,11 +48,11 @@ class TerminalSize {
 }
 
 class Key {
-    var char: string;
-    var code: int;
-    var ctrl: bool;
-    var alt: bool;
-    var shift: bool;
+    pub var char: string;
+    pub var code: int;
+    pub var ctrl: bool;
+    pub var alt: bool;
+    pub var shift: bool;
 }
 
 // Key codes for special keys

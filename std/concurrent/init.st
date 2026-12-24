@@ -67,9 +67,9 @@ class Semaphore {
 }
 
 class Future<T> {
-    var result: Optional<Result<T, Error>>;
-    var done: bool;
-    var channel: Channel<Result<T, Error>>;
+    pub var result: Optional<Result<T, Error>>;
+    pub var done: bool;
+    pub var channel: Channel<Result<T, Error>>;
 
     pub fn get() Result<T, Error>;
     pub fn getWithTimeout(timeout: Duration) Result<T, Error>;

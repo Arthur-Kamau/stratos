@@ -4,6 +4,8 @@
 #include "AST.h"
 #include "SymbolTable.h"
 #include <vector>
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
 
 namespace stratos {
@@ -70,6 +72,7 @@ private:
     // Declared return type of the function being analyzed; empty inside lambdas and for
     // functions without a declared type (return values are not checked there).
     std::string currentFunctionReturnType;
+    std::string currentFunctionName; // "" outside any function body
     // Type of an expression when it is known for certain to be int, double, float, string or
     // bool; empty otherwise (any, unknown, generics, calls, member access...).
     std::string certainType(Expr* expr);
@@ -84,6 +87,25 @@ private:
     void error(Token token, const std::string& message); // With loc
     void errorWithSuggestion(Token token, const std::string& message, const std::string& suggestion); // With suggestion (Rust-style)
     void defineNativeFunctions(); // define print, etc.
+
+    // What the checks on classes, interfaces and struct literals need to know
+    struct ClassShape {
+        bool isStruct = false;
+        bool isInterface = false;
+        bool ambiguous = false;                 // Two declarations share the name
+        std::string superclass;
+        std::vector<std::string> fields;        // In declaration order
+        std::vector<std::string> implemented;   // Methods with a body
+        std::vector<std::string> required;      // Methods without one
+    };
+    std::unordered_map<std::string, ClassShape> classShapes;
+    void noteClassShape(ClassDecl& decl);
+    std::unordered_set<std::string> incompleteModules; // Not found, or did not parse
+    std::unordered_set<std::string> functionBodies; // "file\nname" of functions with a body
+    bool noteFunctionBody(FunctionDecl& decl);      // false if it was already defined
+    bool isKnownTypeName(const std::string& typeName);
+    void checkTypeName(const Token& at, const std::string& typeName);
+    static bool definitelyReturns(Stmt* stmt);
     void loadModule(const std::string& moduleName); // Load module definitions
     std::string inferType(Expr* expr); // Infer the type of an expression
     void checkGCSyntax(Token token, const std::string& className); // Check for GC syntax when GC is disabled

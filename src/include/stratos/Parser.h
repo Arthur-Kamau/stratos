@@ -4,6 +4,7 @@
 #include "stratos/Token.h"
 #include "stratos/AST.h"
 #include <vector>
+#include <unordered_map>
 #include <memory>
 #include <stdexcept>
 
@@ -27,6 +28,11 @@ private:
     // Set while parsing the head of if/while/for/when/expect: '{' starts the body there,
     // not a struct initializer.
     bool noStructInit = false;
+    // `use math as m;` (alias -> module) and `use math.{sqrt};` (name -> module) of this file
+    std::unordered_map<std::string, std::string> moduleAliases;
+    std::unordered_map<std::string, std::string> importedNames;
+    void skipTypeParameters();
+    std::unique_ptr<Expr> elvis();
     // Number of '>' still owed to an enclosing type-argument list after parseType()
     // consumed a '>>' token.
     int pendingTypeClose = 0;
