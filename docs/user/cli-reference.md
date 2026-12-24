@@ -49,7 +49,7 @@ stratos <file.st> [options]              # Shorthand
 stratos compile hello.st
 
 # Compile with custom output
-stratos compile hello.st -o bin/hello.ll
+stratos compile hello.st -o bin/hello
 
 # Compile and run
 stratos compile hello.st --run
@@ -60,13 +60,10 @@ stratos compile src/
 
 **Output:**
 ```
-Compiling: hello.st
-  [Lexer]     OK (45 tokens)
-  [Parser]    OK (3 statements)
-  [Semantics] OK
-  [Optimizer] Finished
-  [CodeGen]   Generated hello.st.ll
+✓ Built /path/to/build/hello (34 files bundled with the interpreter)
 ```
+
+The output is one executable that contains the interpreter, the program and the standard library modules it uses. Use `stratos generate-ir hello.st` to get the LLVM IR (`build/hello.ll`) instead.
 
 ### run
 
@@ -356,9 +353,7 @@ my-project/
 **Output:**
 ```
 Building project: my-app v1.0.0
-Compiling 3 file(s)...
-✓ Build successful in 245ms
-Output: ./build/my-app.ll
+✓ Built /path/to/my-app/build/my-app (37 files bundled with the interpreter)
 ```
 
 ### new
@@ -522,7 +517,7 @@ stratos run src/main.st
 stratos build
 
 # 6. Compile specific file
-stratos compile src/utils.st -o build/utils.ll
+stratos compile src/utils.st -o build/utils
 ```
 
 ### CI/CD Pipeline

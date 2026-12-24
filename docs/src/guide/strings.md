@@ -91,10 +91,25 @@ val fruits = strings.split(csv, ",");
 
 ```stratos
 val text = "Hello World";
-strings.replace(text, "World", "Stratos");     // "Hello Stratos"
+strings.replace(text, "World", "Stratos");       // "Hello Stratos"
 
+// replace and replaceAll change every occurrence
 val repeated = "foo bar foo baz foo";
-strings.replaceAll(repeated, "foo", "qux");    // "qux bar qux baz qux"
+strings.replace(repeated, "foo", "qux");         // "qux bar qux baz qux"
+strings.replaceAll(repeated, "foo", "qux");      // "qux bar qux baz qux"
+
+// replaceFirst changes only the first one
+strings.replaceFirst(repeated, "foo", "qux");    // "qux bar foo baz foo"
+```
+
+The same operations exist as methods: `repeated.replace("foo", "qux")` and `repeated.replaceFirst("foo", "qux")`.
+
+### Bytes
+
+```stratos
+val bytes = strings.toBytes("Hi!");
+println(bytes);                      // [72, 105, 33]
+println(strings.fromBytes(bytes));   // Hi!
 ```
 
 ### Repetition
@@ -161,12 +176,12 @@ When sprintf processes arguments, it looks for format specifiers in this order:
 Each argument is matched to the first available specifier found.
 :::
 
-::: warning Type Conversion
-Since array literals require all elements to be the same type, you must convert non-string values to strings:
+::: tip Arguments of different types
+The argument array may hold values of different types, so numbers can be passed as they are:
 
 ```stratos
 val age = 25;
-strings.sprintf("Age: %d", ["" + age]);  // Convert int to string
+strings.sprintf("Age: %d", [age]);  // "Age: 25"
 ```
 :::
 

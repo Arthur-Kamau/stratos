@@ -4,105 +4,14 @@ title: json
 
 # Package: json
 
+## Dependencies
+
+- io
+- strings
+
 ## Functions
 
-### `isNull() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:27](std/encoding/json/init.st#L27)
-
----
-
-### `isBool() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:28](std/encoding/json/init.st#L28)
-
----
-
-### `isNumber() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:29](std/encoding/json/init.st#L29)
-
----
-
-### `isString() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:30](std/encoding/json/init.st#L30)
-
----
-
-### `isArray() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:31](std/encoding/json/init.st#L31)
-
----
-
-### `isObject() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:32](std/encoding/json/init.st#L32)
-
----
-
-### `asBool() bool`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:34](std/encoding/json/init.st#L34)
-
----
-
-### `asNumber() double`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:35](std/encoding/json/init.st#L35)
-
----
-
-### `asString() string`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:36](std/encoding/json/init.st#L36)
-
----
-
-### `get(key: string) JsonValue`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:40](std/encoding/json/init.st#L40)
-
----
-
-### `getAt(index: int) JsonValue`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:41](std/encoding/json/init.st#L41)
-
----
-
-### `stringify(value: JsonValue) string`
-
-*Native function*
-
-**Source:** [std/encoding/json/init.st:69](std/encoding/json/init.st#L69)
-
----
-
-### `stringifyPretty(value: JsonValue, indent: string) string`
+### `jsonParse(json: string) Result<JsonValue,Error>`
 
 *Native function*
 
@@ -110,15 +19,23 @@ title: json
 
 ---
 
-### `jsonNull() JsonValue`
+### `jsonValid(json: string) bool`
 
 *Native function*
 
-**Source:** [std/encoding/json/init.st:74](std/encoding/json/init.st#L74)
+**Source:** [std/encoding/json/init.st:71](std/encoding/json/init.st#L71)
 
 ---
 
-### `jsonBool(value: bool) JsonValue`
+### `parseFile(path: string) Result<JsonValue,Error>`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:72](std/encoding/json/init.st#L72)
+
+---
+
+### `jsonStringify(value: any) string`
 
 *Native function*
 
@@ -126,7 +43,7 @@ title: json
 
 ---
 
-### `jsonNumber(value: double) JsonValue`
+### `jsonStringifyPretty(value: any, indent: string) string`
 
 *Native function*
 
@@ -134,7 +51,7 @@ title: json
 
 ---
 
-### `jsonString(value: string) JsonValue`
+### `jsonUnmarshal(json: string, prototype: any) any`
 
 *Native function*
 
@@ -142,7 +59,23 @@ title: json
 
 ---
 
-### `newEncoder(indent: string, sortKeys: bool) JsonEncoder`
+### `writeToFile(value: JsonValue, path: string) Result<void,Error>`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:78](std/encoding/json/init.st#L78)
+
+---
+
+### `jsonNull() JsonValue`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:81](std/encoding/json/init.st#L81)
+
+---
+
+### `jsonBool(value: bool) JsonValue`
 
 *Native function*
 
@@ -150,7 +83,7 @@ title: json
 
 ---
 
-### `newDecoder(allowComments: bool, allowTrailingCommas: bool) JsonDecoder`
+### `jsonNumber(value: double) JsonValue`
 
 *Native function*
 
@@ -158,65 +91,189 @@ title: json
 
 ---
 
+### `jsonNumberInt(value: int) JsonValue`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:84](std/encoding/json/init.st#L84)
+
+---
+
+### `jsonString(value: string) JsonValue`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:85](std/encoding/json/init.st#L85)
+
+---
+
+### `jsonArray(values: Array<JsonValue>) JsonValue`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:86](std/encoding/json/init.st#L86)
+
+---
+
+### `jsonObject(entries: any) JsonValue`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:87](std/encoding/json/init.st#L87)
+
+---
+
+### `newEncoder(indent: string, sortKeys: bool) JsonEncoder`
+
+*Native function*
+
+::: warning Not implemented yet
+`json.newEncoder` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/encoding/json/init.st:90](std/encoding/json/init.st#L90)
+
+---
+
+### `newDecoder(allowComments: bool, allowTrailingCommas: bool) JsonDecoder`
+
+*Native function*
+
+::: warning Not implemented yet
+`json.newDecoder` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/encoding/json/init.st:91](std/encoding/json/init.st#L91)
+
+---
+
+### `quickParse(json: string) Result<JsonValue,Error>`
+
+**Source:** [std/encoding/json/init.st:98](std/encoding/json/init.st#L98)
+
+---
+
 ### `quickStringify(value: JsonValue) string`
 
-**Source:** [std/encoding/json/init.st:95](std/encoding/json/init.st#L95)
+**Source:** [std/encoding/json/init.st:103](std/encoding/json/init.st#L103)
 
 ---
 
-### `marshal(obj: any) string`
+### `jsonMarshal(obj: any) string`
 
-**Source:** [std/encoding/json/init.st:100](std/encoding/json/init.st#L100)
-
----
-
-### `getPath(json: JsonValue, path: string) JsonValue`
-
-**Source:** [std/encoding/json/init.st:112](std/encoding/json/init.st#L112)
-
----
-
-### `getStringPath(json: JsonValue, path: string) string`
-
-**Source:** [std/encoding/json/init.st:132](std/encoding/json/init.st#L132)
-
----
-
-### `getNumberPath(json: JsonValue, path: string) double`
-
-**Source:** [std/encoding/json/init.st:141](std/encoding/json/init.st#L141)
-
----
-
-### `getBoolPath(json: JsonValue, path: string) bool`
-
-**Source:** [std/encoding/json/init.st:150](std/encoding/json/init.st#L150)
-
----
-
-### `merge(a: JsonValue, b: JsonValue) JsonValue`
-
-**Source:** [std/encoding/json/init.st:185](std/encoding/json/init.st#L185)
+**Source:** [std/encoding/json/init.st:108](std/encoding/json/init.st#L108)
 
 ---
 
 ### `validate(json: string) bool`
 
-**Source:** [std/encoding/json/init.st:242](std/encoding/json/init.st#L242)
+**Source:** [std/encoding/json/init.st:140](std/encoding/json/init.st#L140)
 
 ---
 
 ### `pretty(json: JsonValue) string`
 
-**Source:** [std/encoding/json/init.st:248](std/encoding/json/init.st#L248)
+**Source:** [std/encoding/json/init.st:145](std/encoding/json/init.st#L145)
 
 ---
 
 ### `minify(json: string) string`
 
-**Source:** [std/encoding/json/init.st:253](std/encoding/json/init.st#L253)
+**Source:** [std/encoding/json/init.st:150](std/encoding/json/init.st#L150)
 
 ---
 
+## Classes
+
+### Class: `JsonValue`
+
+**Properties:**
+
+- `type: JsonType`
+- `boolValue: bool`
+- `numberValue: double`
+- `stringValue: string`
+- `arrayValue: Array<JsonValue>`
+- `objectValue: Map<string,JsonValue>`
+
+**Methods:**
+
+#### `isNull() bool`
+
+#### `isBool() bool`
+
+#### `isNumber() bool`
+
+#### `isString() bool`
+
+#### `isArray() bool`
+
+#### `isObject() bool`
+
+#### `asBool() bool`
+
+#### `asNumber() double`
+
+#### `asString() string`
+
+#### `asArray() Array<JsonValue>`
+
+#### `asObject() Map<string,JsonValue>`
+
+#### `get(key: string) JsonValue?`
+
+#### `getAt(index: int) JsonValue?`
+
+**Source:** [std/encoding/json/init.st:22](std/encoding/json/init.st#L22)
+
+---
+
+### Class: `JsonEncoder`
+
+**Properties:**
+
+- `indent: string`
+- `sortKeys: bool`
+
+**Methods:**
+
+#### `encode(value: JsonValue) string`
+
+#### `encodeToFile(value: JsonValue, path: string) Result<void,Error>`
+
+**Source:** [std/encoding/json/init.st:47](std/encoding/json/init.st#L47)
+
+---
+
+### Class: `JsonDecoder`
+
+**Properties:**
+
+- `allowComments: bool`
+- `allowTrailingCommas: bool`
+
+**Methods:**
+
+#### `decode(json: string) Result<JsonValue,Error>`
+
+#### `decodeFromFile(path: string) Result<JsonValue,Error>`
+
+**Source:** [std/encoding/json/init.st:55](std/encoding/json/init.st#L55)
+
+---
+
+## Enums
+
+### Enum: `JsonType`
+
+**Variants:**
+
+- `NULL`
+- `BOOLEAN`
+- `NUMBER`
+- `STRING`
+- `ARRAY`
+- `OBJECT`
 
 
+---

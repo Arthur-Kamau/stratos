@@ -4,25 +4,13 @@ title: time
 
 # Package: time
 
+## Dependencies
+
+- io
+
 ## Functions
 
 ### `now() Time`
-
-*Native function*
-
-**Source:** [std/time/init.st:62](std/time/init.st#L62)
-
----
-
-### `unix(seconds: int) Time`
-
-*Native function*
-
-**Source:** [std/time/init.st:63](std/time/init.st#L63)
-
----
-
-### `fromMillis(millis: int) Time`
 
 *Native function*
 
@@ -30,23 +18,31 @@ title: time
 
 ---
 
+### `unix(seconds: int) Time`
+
+*Native function*
+
+**Source:** [std/time/init.st:65](std/time/init.st#L65)
+
+---
+
+### `fromMillis(millis: int) Time`
+
+*Native function*
+
+**Source:** [std/time/init.st:66](std/time/init.st#L66)
+
+---
+
+### `parse(value: string, layout: string) Result<Time,Error>`
+
+*Native function*
+
+**Source:** [std/time/init.st:69](std/time/init.st#L69)
+
+---
+
 ### `milliseconds(ms: int) Duration`
-
-*Native function*
-
-**Source:** [std/time/init.st:70](std/time/init.st#L70)
-
----
-
-### `seconds(s: int) Duration`
-
-*Native function*
-
-**Source:** [std/time/init.st:71](std/time/init.st#L71)
-
----
-
-### `minutes(m: int) Duration`
 
 *Native function*
 
@@ -54,7 +50,7 @@ title: time
 
 ---
 
-### `hours(h: int) Duration`
+### `seconds(s: int) Duration`
 
 *Native function*
 
@@ -62,7 +58,7 @@ title: time
 
 ---
 
-### `days(d: int) Duration`
+### `minutes(m: int) Duration`
 
 *Native function*
 
@@ -70,15 +66,39 @@ title: time
 
 ---
 
-### `tick(interval: Duration) Ticker`
+### `hours(h: int) Duration`
 
 *Native function*
 
-**Source:** [std/time/init.st:82](std/time/init.st#L82)
+**Source:** [std/time/init.st:75](std/time/init.st#L75)
 
 ---
 
-### `newTimer(duration: Duration) Timer`
+### `days(d: int) Duration`
+
+*Native function*
+
+**Source:** [std/time/init.st:76](std/time/init.st#L76)
+
+---
+
+### `sleep(duration: Duration) void`
+
+*Native function*
+
+**Source:** [std/time/init.st:79](std/time/init.st#L79)
+
+---
+
+### `sleepUntil(time: Time) void`
+
+*Native function*
+
+**Source:** [std/time/init.st:80](std/time/init.st#L80)
+
+---
+
+### `after(duration: Duration) Channel<Time>`
 
 *Native function*
 
@@ -86,7 +106,7 @@ title: time
 
 ---
 
-### `newTicker(interval: Duration) Ticker`
+### `tick(interval: Duration) Ticker`
 
 *Native function*
 
@@ -94,11 +114,27 @@ title: time
 
 ---
 
+### `newTimer(duration: Duration) Timer`
+
+*Native function*
+
+**Source:** [std/time/init.st:85](std/time/init.st#L85)
+
+---
+
+### `newTicker(interval: Duration) Ticker`
+
+*Native function*
+
+**Source:** [std/time/init.st:86](std/time/init.st#L86)
+
+---
+
 ### `date(year: int, month: int, day: int) Time`
 
 *Native function*
 
-**Source:** [std/time/init.st:87](std/time/init.st#L87)
+**Source:** [std/time/init.st:89](std/time/init.st#L89)
 
 ---
 
@@ -106,85 +142,97 @@ title: time
 
 *Native function*
 
-**Source:** [std/time/init.st:88](std/time/init.st#L88)
+**Source:** [std/time/init.st:90](std/time/init.st#L90)
 
 ---
 
 ### `isLeapYear(year: int) bool`
 
-**Source:** [std/time/init.st:108](std/time/init.st#L108)
+**Source:** [std/time/init.st:110](std/time/init.st#L110)
 
 ---
 
 ### `daysInMonth(year: int, month: int) int`
 
-**Source:** [std/time/init.st:119](std/time/init.st#L119)
+**Source:** [std/time/init.st:121](std/time/init.st#L121)
 
 ---
 
 ### `addDays(t: Time, numDays: int) Time`
 
-**Source:** [std/time/init.st:138](std/time/init.st#L138)
+**Source:** [std/time/init.st:140](std/time/init.st#L140)
 
 ---
 
 ### `addWeeks(t: Time, weeks: int) Time`
 
-**Source:** [std/time/init.st:143](std/time/init.st#L143)
+**Source:** [std/time/init.st:145](std/time/init.st#L145)
 
 ---
 
 ### `addMonths(t: Time, months: int) Time`
 
-**Source:** [std/time/init.st:148](std/time/init.st#L148)
+**Source:** [std/time/init.st:150](std/time/init.st#L150)
 
 ---
 
 ### `addYears(t: Time, years: int) Time`
 
-**Source:** [std/time/init.st:153](std/time/init.st#L153)
+**Source:** [std/time/init.st:155](std/time/init.st#L155)
 
 ---
 
 ### `startOfDay(t: Time) Time`
 
-**Source:** [std/time/init.st:158](std/time/init.st#L158)
+**Source:** [std/time/init.st:160](std/time/init.st#L160)
 
 ---
 
 ### `endOfDay(t: Time) Time`
 
-**Source:** [std/time/init.st:163](std/time/init.st#L163)
+**Source:** [std/time/init.st:165](std/time/init.st#L165)
 
 ---
 
 ### `startOfMonth(t: Time) Time`
 
-**Source:** [std/time/init.st:168](std/time/init.st#L168)
+**Source:** [std/time/init.st:170](std/time/init.st#L170)
 
 ---
 
 ### `endOfMonth(t: Time) Time`
 
-**Source:** [std/time/init.st:173](std/time/init.st#L173)
+**Source:** [std/time/init.st:175](std/time/init.st#L175)
 
 ---
 
 ### `ageInYears(birthDate: Time) int`
 
-**Source:** [std/time/init.st:179](std/time/init.st#L179)
+**Source:** [std/time/init.st:181](std/time/init.st#L181)
 
 ---
 
 ### `daysBetween(start: Time, end: Time) int`
 
-**Source:** [std/time/init.st:193](std/time/init.st#L193)
+**Source:** [std/time/init.st:195](std/time/init.st#L195)
 
 ---
 
 ### `humanizeDuration(d: Duration) string`
 
-**Source:** [std/time/init.st:199](std/time/init.st#L199)
+**Source:** [std/time/init.st:201](std/time/init.st#L201)
+
+---
+
+### `measure(callback: Function) Duration`
+
+**Source:** [std/time/init.st:223](std/time/init.st#L223)
+
+---
+
+### `retry(callback: Function<Result>, timeout: Duration, interval: Duration) Result`
+
+**Source:** [std/time/init.st:231](std/time/init.st#L231)
 
 ---
 
@@ -226,7 +274,7 @@ title: time
 
 #### `unix() int`
 
-**Source:** [std/time/init.st:10](std/time/init.st#L10)
+**Source:** [std/time/init.st:12](std/time/init.st#L12)
 
 ---
 
@@ -234,25 +282,70 @@ title: time
 
 **Properties:**
 
-- `milliseconds: int`
+- `value: int`
 
 **Methods:**
 
-#### `hours() double`
+#### `getHours() double`
 
-#### `minutes() double`
+#### `getMinutes() double`
 
-#### `seconds() double`
+#### `getSeconds() double`
 
-#### `milliseconds() int`
+#### `getMilliseconds() int`
 
 #### `add(other: Duration) Duration`
 
 #### `sub(other: Duration) Duration`
 
-**Source:** [std/time/init.st:30](std/time/init.st#L30)
+**Source:** [std/time/init.st:32](std/time/init.st#L32)
 
 ---
 
+### Class: `Ticker`
 
+**Properties:**
 
+- `channel: Channel<Time>`
+- `interval: Duration`
+
+**Methods:**
+
+#### `stop() void`
+
+**Source:** [std/time/init.st:44](std/time/init.st#L44)
+
+---
+
+### Class: `Timer`
+
+**Properties:**
+
+- `channel: Channel<Time>`
+- `duration: Duration`
+
+**Methods:**
+
+#### `stop() void`
+
+#### `reset(duration: Duration) void`
+
+**Source:** [std/time/init.st:51](std/time/init.st#L51)
+
+---
+
+## Variables
+
+- `ANSIC: `
+
+- `UnixDate: `
+
+- `RFC3339: `
+
+- `Kitchen: `
+
+- `DateTime: `
+
+- `DateOnly: `
+
+- `TimeOnly: `

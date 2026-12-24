@@ -6,7 +6,7 @@ title: strings
 
 ## Functions
 
-### `toUpper(s: string) string`
+### `length(s: string) int`
 
 *Native function*
 
@@ -14,7 +14,7 @@ title: strings
 
 ---
 
-### `toLower(s: string) string`
+### `isEmpty(s: string) bool`
 
 *Native function*
 
@@ -22,7 +22,7 @@ title: strings
 
 ---
 
-### `toTitle(s: string) string`
+### `contains(haystack: string, needle: string) bool`
 
 *Native function*
 
@@ -30,75 +30,11 @@ title: strings
 
 ---
 
-### `trim(s: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:16](std/strings/init.st#L16)
-
----
-
-### `trimLeft(s: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:17](std/strings/init.st#L17)
-
----
-
-### `trimRight(s: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:18](std/strings/init.st#L18)
-
----
-
-### `trimPrefix(s: string, prefix: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:19](std/strings/init.st#L19)
-
----
-
-### `trimSuffix(s: string, suffix: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:20](std/strings/init.st#L20)
-
----
-
-### `contains(s: string, substr: string) bool`
-
-*Native function*
-
-**Source:** [std/strings/init.st:27](std/strings/init.st#L27)
-
----
-
-### `indexOf(s: string, substr: string) int`
-
-*Native function*
-
-**Source:** [std/strings/init.st:28](std/strings/init.st#L28)
-
----
-
-### `lastIndexOf(s: string, substr: string) int`
-
-*Native function*
-
-**Source:** [std/strings/init.st:29](std/strings/init.st#L29)
-
----
-
 ### `startsWith(s: string, prefix: string) bool`
 
 *Native function*
 
-**Source:** [std/strings/init.st:30](std/strings/init.st#L30)
+**Source:** [std/strings/init.st:14](std/strings/init.st#L14)
 
 ---
 
@@ -106,31 +42,15 @@ title: strings
 
 *Native function*
 
-**Source:** [std/strings/init.st:31](std/strings/init.st#L31)
+**Source:** [std/strings/init.st:15](std/strings/init.st#L15)
 
 ---
 
-### `count(s: string, substr: string) int`
+### `indexOf(s: string, substr: string) int`
 
 *Native function*
 
-**Source:** [std/strings/init.st:32](std/strings/init.st#L32)
-
----
-
-### `replace(s: string, old: string, new: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:35](std/strings/init.st#L35)
-
----
-
-### `replaceAll(s: string, old: string, new: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:36](std/strings/init.st#L36)
+**Source:** [std/strings/init.st:16](std/strings/init.st#L16)
 
 ---
 
@@ -138,7 +58,7 @@ title: strings
 
 *Native function*
 
-**Source:** [std/strings/init.st:39](std/strings/init.st#L39)
+**Source:** [std/strings/init.st:17](std/strings/init.st#L17)
 
 ---
 
@@ -146,7 +66,79 @@ title: strings
 
 *Native function*
 
-**Source:** [std/strings/init.st:40](std/strings/init.st#L40)
+**Source:** [std/strings/init.st:18](std/strings/init.st#L18)
+
+---
+
+### `toUpper(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:21](std/strings/init.st#L21)
+
+---
+
+### `toLower(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:22](std/strings/init.st#L22)
+
+---
+
+### `trim(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:25](std/strings/init.st#L25)
+
+---
+
+### `split(s: string, delimiter: string) Array<string>`
+
+*Native function*
+
+**Source:** [std/strings/init.st:26](std/strings/init.st#L26)
+
+---
+
+### `replace(s: string, old: string, new: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:27](std/strings/init.st#L27)
+
+---
+
+### `replaceFirst(s: string, old: string, new: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:28](std/strings/init.st#L28)
+
+---
+
+### `charCodeAt(s: string, index: int) int`
+
+*Native function*
+
+**Source:** [std/strings/init.st:29](std/strings/init.st#L29)
+
+---
+
+### `codePointAt(s: string, index: int) int`
+
+*Native function*
+
+**Source:** [std/strings/init.st:30](std/strings/init.st#L30)
+
+---
+
+### `replaceAll(s: string, old: string, new: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:31](std/strings/init.st#L31)
 
 ---
 
@@ -154,165 +146,140 @@ title: strings
 
 *Native function*
 
-**Source:** [std/strings/init.st:43](std/strings/init.st#L43)
+**Source:** [std/strings/init.st:32](std/strings/init.st#L32)
 
 ---
 
-### `padLeft(s: string, length: int, pad: string) string`
+### `toInt(s: string) int`
 
 *Native function*
 
-**Source:** [std/strings/init.st:44](std/strings/init.st#L44)
+**Source:** [std/strings/init.st:35](std/strings/init.st#L35)
 
 ---
 
-### `padRight(s: string, length: int, pad: string) string`
+### `toDouble(s: string) double`
 
 *Native function*
 
-**Source:** [std/strings/init.st:45](std/strings/init.st#L45)
+**Source:** [std/strings/init.st:36](std/strings/init.st#L36)
 
 ---
 
-### `compare(a: string, b: string) int`
+### `toBytes(s: string) Array<byte>`
 
 *Native function*
 
-**Source:** [std/strings/init.st:48](std/strings/init.st#L48)
+**Source:** [std/strings/init.st:37](std/strings/init.st#L37)
 
 ---
 
-### `equals(a: string, b: string) bool`
+### `fromBytes(bytes: Array<byte>) string`
 
 *Native function*
 
-**Source:** [std/strings/init.st:49](std/strings/init.st#L49)
-
----
-
-### `equalsIgnoreCase(a: string, b: string) bool`
-
-*Native function*
-
-**Source:** [std/strings/init.st:50](std/strings/init.st#L50)
-
----
-
-### `length(s: string) int`
-
-*Native function*
-
-**Source:** [std/strings/init.st:53](std/strings/init.st#L53)
-
----
-
-### `isEmpty(s: string) bool`
-
-*Native function*
-
-**Source:** [std/strings/init.st:54](std/strings/init.st#L54)
-
----
-
-### `isBlank(s: string) bool`
-
-*Native function*
-
-**Source:** [std/strings/init.st:55](std/strings/init.st#L55)
-
----
-
-### `reverse(s: string) string`
-
-*Native function*
-
-**Source:** [std/strings/init.st:56](std/strings/init.st#L56)
+**Source:** [std/strings/init.st:38](std/strings/init.st#L38)
 
 ---
 
 ### `isDigit(s: string) bool`
 
-**Source:** [std/strings/init.st:63](std/strings/init.st#L63)
+**Source:** [std/strings/init.st:45](std/strings/init.st#L45)
 
 ---
 
 ### `isAlpha(s: string) bool`
 
-**Source:** [std/strings/init.st:78](std/strings/init.st#L78)
+**Source:** [std/strings/init.st:61](std/strings/init.st#L61)
 
 ---
 
 ### `isAlphaNumeric(s: string) bool`
 
-**Source:** [std/strings/init.st:95](std/strings/init.st#L95)
+**Source:** [std/strings/init.st:78](std/strings/init.st#L78)
 
 ---
 
 ### `capitalize(s: string) string`
 
-**Source:** [std/strings/init.st:109](std/strings/init.st#L109)
+**Source:** [std/strings/init.st:92](std/strings/init.st#L92)
 
 ---
 
 ### `uncapitalize(s: string) string`
 
-**Source:** [std/strings/init.st:120](std/strings/init.st#L120)
+**Source:** [std/strings/init.st:103](std/strings/init.st#L103)
 
 ---
 
 ### `toCamelCase(s: string) string`
 
-**Source:** [std/strings/init.st:131](std/strings/init.st#L131)
+**Source:** [std/strings/init.st:114](std/strings/init.st#L114)
 
 ---
 
 ### `toPascalCase(s: string) string`
 
-**Source:** [std/strings/init.st:147](std/strings/init.st#L147)
+**Source:** [std/strings/init.st:130](std/strings/init.st#L130)
 
 ---
 
 ### `toSnakeCase(s: string) string`
 
-**Source:** [std/strings/init.st:159](std/strings/init.st#L159)
+**Source:** [std/strings/init.st:142](std/strings/init.st#L142)
 
 ---
 
 ### `toKebabCase(s: string) string`
 
-**Source:** [std/strings/init.st:175](std/strings/init.st#L175)
+**Source:** [std/strings/init.st:158](std/strings/init.st#L158)
 
 ---
 
 ### `truncate(s: string, maxLength: int, suffix: string) string`
 
-**Source:** [std/strings/init.st:191](std/strings/init.st#L191)
+**Source:** [std/strings/init.st:174](std/strings/init.st#L174)
 
 ---
 
 ### `removeWhitespace(s: string) string`
 
-**Source:** [std/strings/init.st:201](std/strings/init.st#L201)
+**Source:** [std/strings/init.st:184](std/strings/init.st#L184)
 
 ---
 
 ### `wordCount(s: string) int`
 
-**Source:** [std/strings/init.st:206](std/strings/init.st#L206)
+**Source:** [std/strings/init.st:189](std/strings/init.st#L189)
+
+---
+
+### `lines(s: string) Array<string>`
+
+**Source:** [std/strings/init.st:210](std/strings/init.st#L210)
 
 ---
 
 ### `indent(s: string, spaces: int) string`
 
-**Source:** [std/strings/init.st:222](std/strings/init.st#L222)
+**Source:** [std/strings/init.st:215](std/strings/init.st#L215)
 
 ---
 
 ### `center(s: string, width: int, fill: string) string`
 
-**Source:** [std/strings/init.st:238](std/strings/init.st#L238)
+**Source:** [std/strings/init.st:231](std/strings/init.st#L231)
 
 ---
 
+### `commonPrefix(strings_array: Array<string>) string`
 
+**Source:** [std/strings/init.st:245](std/strings/init.st#L245)
 
+---
+
+### `sprintf(format: string, args: Array<string>) string`
+
+**Source:** [std/strings/init.st:285](std/strings/init.st#L285)
+
+---

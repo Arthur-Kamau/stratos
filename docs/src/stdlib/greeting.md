@@ -23,5 +23,3 @@ title: greeting
 **Source:** [std/greeting/init.st:12](std/greeting/init.st#L12)
 
 ---
-
-

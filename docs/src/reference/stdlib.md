@@ -65,8 +65,11 @@ strings.count(s: string, substr: string) int
 ### Replacement
 
 ```stratos
-strings.replace(s: string, old: string, new: string) string
-strings.replaceAll(s: string, old: string, new: string) string
+strings.replace(s: string, old: string, new: string) string       // every occurrence
+strings.replaceAll(s: string, old: string, new: string) string    // every occurrence
+strings.replaceFirst(s: string, old: string, new: string) string  // the first occurrence only
+strings.toBytes(s: string) Array<byte>
+strings.fromBytes(bytes: Array<byte>) string
 ```
 
 ### Extraction
@@ -154,7 +157,53 @@ io.exists(path: string) bool
 io.remove(path: string) Result<bool, Error>
 ```
 
-Functions that can fail return a `Result`. Handle it with `when`, or call `unwrap()` when a failure should stop the program.
+Functions that can fail return a `Result`. Handle it with `when`, test it with `isOk()` / `isErr()`, take a fallback with `unwrapOr(default)`, or call `unwrap()` when a failure should stop the program.
+
+### File Handles, Temporary Files and File Information
+
+```stratos
+io.open(path: string, mode: string) Result<File, Error>   // mode "r", "w" or "a"
+io.create(path: string) Result<File, Error>
+io.tempFile(prefix: string) Result<File, Error>
+io.tempDir(prefix: string) Result<string, Error>          // path of a new directory
+io.stat(path: string) Result<FileInfo, Error>             // fileName, size, isDir, ...
+io.pathJoin(parts: Array<string>) string
+io.removeDirAll(path: string)
+```
+
+```stratos
+package main;
+
+use io;
+
+fn main() {
+    val dir = io.tempDir("stratos-demo").unwrap();   // a new, empty directory
+    val path = io.pathJoin([dir, "notes.txt"]);
+
+    // Write through a File handle
+    val file = io.open(path, "w").unwrap();
+    file.write("first\n");
+    file.writeLine("second");
+    file.close();
+
+    // Read it back line by line; readLine() gives None at the end
+    val reader = io.open(path, "r").unwrap();
+    println(reader.readLine());           // first
+    println(reader.readLine());           // second
+    println(reader.readLine() == None);   // true
+    reader.close();
+
+    val info = io.stat(path).unwrap();
+    println(info.fileName);               // notes.txt
+    println(info.size);                   // 13
+    println(info.isDir);                  // false
+
+    // Opening a file that does not exist gives an Err
+    println(io.open(io.pathJoin([dir, "missing.txt"]), "r").isErr());  // true
+
+    io.removeDirAll(dir);
+}
+```
 
 ### Example
 
@@ -226,8 +275,44 @@ fn main() {
 }
 ```
 
+`json.jsonParse` builds a tree of `JsonValue` nodes with accessors for reading it:
+
+```stratos
+package main;
+
+use json;
+
+fn main() {
+    val doc = json.jsonParse("{\"name\": \"Ada\", \"tags\": [\"a\", \"b\"], \"address\": {\"city\": \"London\", \"zip\": 123}}");
+
+    println(doc.isObject());                           // true
+    println(doc.keys());                               // ["address", "name", "tags"]
+    println(doc.get("name").unwrap().asString());      // Ada
+
+    val tags = doc.get("tags").unwrap();
+    println(tags.length());                            // 2
+    println(tags.getAt(1).unwrap().asString());        // b
+
+    // get() returns an Optional, so ?. chains through nested objects
+    println(doc.get("address")?.get("zip")?.asInt());  // 123
+    println(doc.get("missing") == None);               // true
+
+    // Back to text (keys are written in sorted order)
+    println(json.jsonStringify(doc));
+
+    // Invalid JSON is an error you can catch
+    try {
+        json.jsonParse("{\"a\": [1, 2");
+    } catch (e) {
+        println(e.message);  // Invalid JSON at position 11: expected ',' or ']'
+    }
+}
+```
+
+`json.parseFile(path)` and `json.writeToFile(value, path)` read and write JSON files and return a `Result`.
+
 ::: warning JSON limits
-There is no `json.encode` / `json.decode`; a call to either is a compile error. `json.jsonStringify` works for class instances, maps, arrays, strings and numbers. `json.jsonParse` returns a `JsonValue` that can be passed back to `json.jsonStringify`, but its accessors are not usable yet; to read fields out of JSON text use `json.jsonUnmarshal` with a prototype object.
+There is no `json.encode` / `json.decode`; a call to either is a compile error. `json.newEncoder` and `json.newDecoder` are declared but not implemented.
 :::
 
 ### encoding/base64
@@ -236,6 +321,7 @@ Base64 encoding and decoding.
 
 ```stratos
 use base64;
+use strings;
 
 fn main() {
     val original = "Hello, Stratos!";
@@ -247,6 +333,11 @@ fn main() {
     // Decode (returns a Result)
     val decoded = base64.decodeString(encoded);
     println(decoded.unwrap());  // Hello, Stratos!
+
+    // URL-safe alphabet and unpadded output work on bytes
+    println(base64.encodeURL(strings.toBytes("??>>")));                 // Pz8-Pg==
+    println(strings.fromBytes(base64.decodeURL("Pz8-Pg==").unwrap()));  // ??>>
+    println(base64.encodeNoPad(strings.toBytes("a")));                  // YQ
 }
 ```
 
@@ -270,8 +361,15 @@ fn main() {
 
     // Turn rows back into CSV text
     println(csv.stringify(rows));
+
+    // Fields with commas, quotes or line breaks are quoted (RFC 4180)
+    println(csv.stringify([["ada", "a, b"], ["bob", "said \"hi\""]]));
+    // ada,"a, b"
+    // bob,"said ""hi"""
 }
 ```
+
+`csv.parseFile(path)` and `csv.writeFile(path, rows)` do the same with files and return a `Result`. `csv.newReader` and `csv.newWriter` are declared but not implemented.
 
 ---
 ---
@@ -317,9 +415,18 @@ async.retryWithBackoff(task: Function, maxAttempts: int, initialDelayMs: int) Fu
 async.withMinDuration(task: Function, minMs: int) Future<bool>
 ```
 
-::: warning Not yet implemented
-`async.all`, `async.race`, `async.timeout` and the `.then()` / `.catch()` / `.finally()` methods do not exist. Async calls run one after another, not concurrently. See the [async guide](/guide/async).
-:::
+Calling an `async` function returns a `Future`; tasks interleave while they wait.
+
+```stratos
+async.all(futures: Array<Future<T>>) Future<Array<T>>   // every result, in order
+async.race(futures: Array<Future<T>>) Future<T>         // the first result
+async.timeout(future: Future<T>, ms: int) Future<T>     // error "Timed out after N ms"
+future.then(fn) Future        // transform the result
+future.catch(fn) Future       // recover from an error
+future.isDone() bool
+```
+
+See the [async guide](/guide/async) for examples.
 
 ### Example
 
@@ -385,11 +492,51 @@ crypto.randomBase64(length: int) string     // Base64 text encoding `length` ran
 crypto.uuid() string                       // Generate UUID v4
 ```
 
-### Encryption (Symmetric)
+### Incremental Hashing and HMAC
+
+```stratos
+crypto.newHash(algorithm: string) Hash                    // "md5", "sha1", "sha256", "sha512"
+crypto.newHMAC(algorithm: string, key: Array<byte>) Hash
+hash.update(bytes: Array<byte>) Hash
+hash.updateString(s: string) Hash
+hash.digest() Array<byte>
+hash.digestHex() string
+```
+
+### Encryption (Symmetric) and Key Derivation
 
 ```stratos
 crypto.aesEncrypt(plaintext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>
 crypto.aesDecrypt(ciphertext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>
+crypto.pbkdf2(password: string, salt: Array<byte>, iterations: int, keyLength: int, algorithm: string) Array<byte>
+```
+
+```stratos
+package main;
+
+use crypto;
+use strings;
+
+fn main() {
+    // Incremental hashing
+    val h = crypto.newHash("sha256");
+    h.updateString("hello ");
+    h.updateString("world");
+    println(h.digestHex() == crypto.sha256String("hello world"));  // true
+
+    // HMAC
+    val mac = crypto.newHMAC("sha256", strings.toBytes("key"));
+    mac.update(strings.toBytes("message"));
+    println(mac.digestHex().length());   // 64
+
+    // Derive a 32-byte key from a password, then encrypt with AES
+    val key = crypto.pbkdf2("password", strings.toBytes("salt"), 1000, 32, "sha256");
+    val iv = strings.toBytes("0123456789abcdef");   // 16 bytes
+
+    val secret = crypto.aesEncrypt(strings.toBytes("attack at dawn"), key, iv);
+    println(secret.length());                                        // 16
+    println(strings.fromBytes(crypto.aesDecrypt(secret, key, iv)));  // attack at dawn
+}
 ```
 
 ### Password Hashing
@@ -422,7 +569,7 @@ fn main() {
 ```
 
 ::: warning Not available in every build
-`crypto.hashPassword`, `crypto.verifyPassword` and `crypto.bcrypt` stop with `crypto.bcrypt is not implemented in this build (no bcrypt library linked)` unless the interpreter was built with a bcrypt library. The AES and RSA functions are declared but have no implementation yet. The hashing functions (`md5String`, `sha1String`, `sha256String`, `sha512String`), `uuid`, `randomHex` and `randomBase64` work.
+`crypto.hashPassword`, `crypto.verifyPassword` and `crypto.bcrypt` stop with `crypto.bcrypt is not implemented in this build (no bcrypt library linked)` unless the interpreter was built with a bcrypt library. `crypto.newCipher` and the RSA functions (`generateRSAKeyPair`, `rsaEncrypt`, `rsaDecrypt`, `rsaSign`, `rsaVerify`) are declared but not implemented; calling one is a compile error.
 :::
 
 ---
@@ -432,8 +579,8 @@ fn main() {
 
 Operating system interface for file system, processes, and environment.
 
-::: warning Process execution is not implemented
-The environment, directory and process-information functions work. `os.exec`, `os.execWithOutput`, `os.spawn` and `os.system` stop with `Function 'os::exec' is declared but not implemented`, and so do `os.platform` and `os.arch`.
+::: tip Turning process execution off
+Set `STRATOS_NO_EXEC=1` in the environment to stop a program from starting other programs. `os.exec`, `os.execWithOutput`, `os.spawn`, `os.system` and `os.signal` then fail with `os.exec is disabled: running other programs is turned off (STRATOS_NO_EXEC=1)`.
 :::
 
 ### Import
@@ -466,8 +613,12 @@ io.copy(src: string, dest: string) Result<bool, Error>
 os.exec(command: string, args: Array<string>) Result<int, Error>
 os.execWithOutput(command: string, args: Array<string>) Result<string, Error>
 os.spawn(command: string, args: Array<string>) Result<Process, Error>
+os.system(command: string) int            // run a shell command line, gives its exit status
 os.exit(code: int) void
+os.abort() void
 os.getpid() int
+os.args() Array<string>                   // arguments given after `--`: stratos run app.st -- a b
+os.signal(sig: int, handler: Function) void
 ```
 
 ### Environment
@@ -487,9 +638,11 @@ os.tmpdir() string
 ### Platform Info
 
 ```stratos
-os.platform() Platform
-os.arch() Arch
+os.platform() Platform     // compare with os.Platform.LINUX, DARWIN, WINDOWS, BSD, UNKNOWN
+os.arch() Arch             // compare with os.Arch.AMD64, ARM64, X86, ARM, UNKNOWN
 os.hostname() string
+os.totalMemory() int
+os.freeMemory() int
 ```
 
 ### Example
@@ -508,12 +661,136 @@ fn main() {
     println(os.getpid() > 0);                    // true
     println(os.getcwd().length() > 0);           // true
     println(os.hostname().length() > 0);         // true
+    println(os.platform() == os.Platform.LINUX); // true on Linux
+    println(os.totalMemory() > 0);               // true
 
     os.exit(0);                                  // End the program with a status code
 }
 ```
 
+Running other programs:
+
+```stratos
+package main;
+
+use os;
+
+fn main() {
+    println(os.args());   // ["one", "two"] for: stratos run app.st -- one two
+
+    // Run a program and wait for its exit status
+    println(os.exec("true", []).unwrap());                                    // 0
+
+    // Capture what it prints
+    println(os.execWithOutput("echo", ["hello", "world"]).unwrap().trim());   // hello world
+
+    // A program that cannot be started gives an Err
+    println(os.exec("no-such-program", []).isErr());                          // true
+
+    // Run a shell command line; the result is its exit status
+    println(os.system("exit 3"));                                             // 3
+
+    // Start a child process and wait for it later
+    val child = os.spawn("sleep", ["0"]).unwrap();
+    println(child.wait());                                                    // 0
+}
+```
+
 ---
+
+## time
+
+Dates, times, durations and timers.
+
+```stratos
+use time;
+```
+
+```stratos
+time.now() Time
+time.date(year: int, month: int, day: int) Time
+time.dateTime(year: int, month: int, day: int, hour: int, minute: int, second: int) Time
+time.unix(seconds: int) Time
+time.parse(value: string, layout: string) Result<Time, Error>
+time.milliseconds(n), time.seconds(n), time.minutes(n), time.hours(n), time.days(n)   // Duration
+time.sleep(ms or Duration) void
+time.after(ms or Duration) Channel<Time>      // for select timeouts
+time.newTimer(duration: Duration) Timer       // timer.channel receives once; stop(), reset()
+time.isLeapYear(year: int) bool
+time.daysInMonth(year: int, month: int) int
+```
+
+A `Time` has `year()`, `month()`, `day()`, `hour()`, `minute()`, `second()`, `unix()`, `format(layout)`, `add(duration)`, `sub(time)`, `before(time)` and `after(time)`. A `Duration` has `getHours()`, `getMinutes()`, `getSeconds()` and `getMilliseconds()`. Layouts are the constants `time.DateTime`, `time.DateOnly`, `time.RFC3339`, or a Go-style reference layout such as `"Mon Jan _2 2006 03:04PM"`.
+
+```stratos
+package main;
+
+use time;
+
+fn main() {
+    val t = time.dateTime(2024, 2, 29, 13, 5, 9);
+    println(t.year());                      // 2024
+    println(t.format(time.DateTime));       // 2024-02-29 13:05:09
+    println(t.format(time.RFC3339));        // 2024-02-29T13:05:09Z
+    println(t.unix());                      // 1709211909
+
+    // Durations and arithmetic
+    val later = t.add(time.hours(12));
+    println(later.format(time.DateOnly));   // 2024-03-01
+    println(later.after(t));                // true
+    println(later.sub(t).getHours());       // 12
+    println(time.seconds(90).getMinutes()); // 1.5
+
+    // Parsing returns a Result
+    val parsed = time.parse("2023-07-04 08:30:00", time.DateTime);
+    println(parsed.unwrap().format(time.DateOnly));           // 2023-07-04
+    println(time.parse("not a date", time.DateOnly).isErr()); // true
+
+    // Calendar helpers
+    println(time.isLeapYear(2024));         // true
+    println(time.daysInMonth(2023, 2));     // 28
+
+    // Measuring elapsed time
+    val start = time.now();
+    time.sleep(20);                         // milliseconds, or a Duration
+    println(time.now().sub(start).getMilliseconds() >= 20);   // true
+}
+```
+
+::: warning Tickers
+`time.newTicker` and `time.tick` return a `Ticker`, but its channel cannot be read from a program yet (the field is private and `select` does not accept a Ticker). Use a loop with `time.sleep` or a `Timer` for repeated work.
+:::
+
+---
+
+## zip
+
+Compression.
+
+```stratos
+zip.compress(data: string) Array<byte>
+zip.decompress(compressed: Array<byte>) string
+zip.compressFile(inputPath: string, outputPath: string) Result<void, Error>
+zip.decompressFile(inputPath: string, outputPath: string) Result<void, Error>
+```
+
+```stratos
+use zip;
+use strings;
+
+fn main() {
+    val text = strings.repeat("stratos compresses repeated text. ", 200);
+
+    val packed = zip.compress(text);
+    println(packed.length() < text.length() / 10);   // true
+    println(zip.decompress(packed) == text);         // true
+}
+```
+
+::: warning Archives are not implemented yet
+`zip.createArchive`, `zip.extractArchive`, `zip.listArchive`, `zip.addToArchive` and `zip.removeFromArchive` are declared but have no implementation. Calling one is a compile error (`'zip.createArchive' is not implemented`).
+:::
+
 ---
 
 ## testing

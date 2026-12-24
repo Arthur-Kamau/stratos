@@ -2,14 +2,10 @@
 
 Stratos has `async`/`await` syntax for code that waits on slow operations such as timers, network calls and file access.
 
-::: warning Current state of the async runtime
-`async fn`, `await` and the helpers in the `async` module shown on this page work. Three things described in earlier versions of this page are not implemented yet:
+Calling an `async` function starts it as a task and returns a `Future` straight away. `await` waits for a Future and gives its value. Tasks interleave: while one is waiting (in `async.delay`, for example) the others run. Like goroutines, they take turns on one thread rather than running on several CPU cores.
 
-- **Calls are not concurrent.** An `async` function runs to completion when it is called, so two calls made one after the other take the sum of their times, whether or not you `await` them later.
-- **`async.all`, `async.race` and `async.timeout` do not exist** (a call to one is a compile error: `Module 'async' has no function 'all'`), and a Future has no `.then()` method.
-- **There is no `net.get` / `net.post`.** The `net` module provides TCP and UDP sockets; see the [standard library reference](/reference/stdlib).
-
-For work that must run at the same time today, use the `concurrent` module: see [Concurrency](/guide/concurrency).
+::: info HTTP
+There is no `net.get` / `net.post`. The examples on this page use `async.delay` to stand in for slow work; see the [standard library reference](/reference/stdlib) for the networking modules.
 :::
 
 ## Understanding Async Functions
@@ -89,7 +85,7 @@ async fn main() {
 
 ## Running Several Operations
 
-Call each function and `await` its result. The calls run one after another:
+`await`ing each call as you make it runs them one after another:
 
 ```stratos
 package main;
@@ -121,7 +117,112 @@ async fn main() {
 }
 ```
 
-The `async` module has helpers that run two or three callbacks and wait for all of them:
+To overlap them, start the calls first and `await` the Futures afterwards:
+
+```stratos
+package main;
+
+use async;
+
+async fn work(name: string, ms: int) string {
+    println("start " + name);
+    await async.delay(ms);
+    println("end " + name);
+    return name;
+}
+
+async fn main() {
+    // Both are running before either is awaited: about 120ms in total, not 140
+    val slow = work("slow", 120);
+    val fast = work("fast", 20);
+
+    val a = await slow;
+    val b = await fast;
+    println("${a} ${b}");
+}
+```
+
+Output:
+```
+start slow
+start fast
+end fast
+end slow
+slow fast
+```
+
+An async call written as a statement on its own (`work("x", 10);`) is awaited: the next statement runs after it has finished.
+
+### all, race and timeout
+
+```stratos
+package main;
+
+use async;
+
+async fn after(ms: int, value: int) int {
+    await async.delay(ms);
+    return value;
+}
+
+async fn main() {
+    // all: wait for every Future; results come back in the order given
+    val results = await async.all([after(60, 1), after(10, 2), after(30, 3)]);
+    println(results);  // [1, 2, 3]
+
+    // race: the value of whichever finishes first
+    val first = await async.race([after(150, 1), after(10, 2)]);
+    println(first);    // 2
+
+    // timeout: the value, or an error if it takes longer than the limit
+    val quick = await async.timeout(after(10, 7), 500);
+    println(quick);    // 7
+
+    try {
+        await async.timeout(after(400, 7), 30);
+    } catch (e) {
+        println("timeout: " + e.message);  // timeout: Timed out after 30 ms
+    }
+}
+```
+
+If any task given to `async.all` throws, `await async.all(...)` throws that error. The tasks that lose a `race` or exceed a `timeout` are not cancelled: they keep running to their end, and the program waits for them before it exits.
+
+### then and catch
+
+A Future has `then` and `catch` methods that return a new Future, for transforming a result or recovering from an error without `await`ing in between:
+
+```stratos
+package main;
+
+use async;
+
+async fn value(n: int) int {
+    await async.delay(10);
+    return n;
+}
+
+async fn broken() int {
+    throw "broken";
+}
+
+async fn main() {
+    val doubled = value(4).then((n) => n * 2).then((n) => n + 1);
+    println(await doubled);   // 9
+
+    val rescued = broken().catch((e) => -1);
+    println(await rescued);   // -1
+
+    val f = value(9);
+    println(f.isDone());      // false
+    println(await f);         // 9
+    println(f.isDone());      // true
+}
+```
+
+An error thrown inside an async function surfaces at the `await`, where `try`/`catch` handles it as usual.
+
+The `async` module also has helpers that run two or three callbacks and wait for all of them:
 
 ```stratos
 package main;
@@ -358,8 +459,8 @@ Prefer `async`/`await` over nested callbacks. The code reads top to bottom.
 Return `Result<T, E>` from async functions that can fail in expected ways, and handle both cases with `when`.
 :::
 
-::: warning Blocking operations
-`async.delay` blocks the program for its duration, because async calls are not yet concurrent. Use the `concurrent` module for work that must overlap.
+::: tip Start first, await later
+`await f()` on each call runs the calls in sequence. To overlap work, start the calls, keep the Futures, and `await` them afterwards or pass them to `async.all`.
 :::
 
 ## Async Quick Reference
@@ -372,7 +473,11 @@ Return `Result<T, E>` from async functions that can fail in expected ways, and h
 | Delay | `await async.delay(ms)` | Wait (milliseconds) |
 | Result | `Result<T, E>` | Success or error |
 | Optional | `Optional<T>` | Value or None |
-| `async.all`, `async.race`, `async.timeout` | | Planned, not yet implemented |
+| Start without waiting | `val f = call()` | A `Future` for a running task |
+| All | `await async.all([f1, f2])` | Array of every result |
+| Race | `await async.race([f1, f2])` | First result |
+| Timeout | `await async.timeout(f, ms)` | Result, or an error after `ms` |
+| Chain | `f.then((v) => ...)`, `f.catch((e) => ...)` | New Future from the result or the error |
 
 ## Next Steps
 

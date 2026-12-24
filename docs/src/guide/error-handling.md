@@ -42,12 +42,12 @@ throw Error("Something went wrong");
 ```stratos
 use strings;
 
-class ValidationError {
-    pub var message: string;
+// Extend the built-in Error and pass the message to it with super(...)
+class ValidationError : Error {
     pub var field: string;
 
     constructor(message: string, field: string) {
-        this.message = message;
+        super(message);
         this.field = field;
     }
 }
@@ -121,9 +121,7 @@ fn main() {
 }
 ```
 
-::: warning Extending Error
-A class cannot extend the built-in `Error` class with `super(message)` yet (`Class Error has no constructor that takes arguments`). Give a custom error class its own `message` field, as `ValidationError` does above.
-:::
+A class that extends `Error` is caught both by a clause for its own type and by `catch (e: Error)`, so list the more specific clause first. A class that does not extend `Error` (like `NotFound` above) is only caught by its own type or by an untyped `catch (e)`.
 
 ## Finally Block
 
@@ -218,6 +216,24 @@ Output:
 ```
 Result: 5
 Error: Division by zero
+```
+
+A Result can also be tested and unwrapped without `when`:
+
+```stratos
+fn half(n: int) Result<int, string> {
+    if (n % 2 != 0) {
+        return Err("odd number");
+    }
+    return Ok(n / 2);
+}
+
+fn main() {
+    println(half(10).isOk());        // true
+    println(half(7).isErr());        // true
+    println(half(10).unwrap());      // 5
+    println(half(7).unwrapOr(0));    // 0 (the fallback, because the Result is an Err)
+}
 ```
 
 ## Error Propagation
@@ -387,6 +403,8 @@ async fn main() {
     }
 }
 ```
+
+An error thrown inside an async function surfaces where its Future is awaited, so `try { await task(); } catch (e) { ... }` works, and `future.catch((e) => fallback)` recovers without a `try`. See [Asynchronous Programming](/guide/async).
 
 ## Panic
 

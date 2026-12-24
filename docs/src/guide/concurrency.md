@@ -417,7 +417,7 @@ Value: 25
 
 ## Select Statement
 
-Select picks the first case whose channel has a value ready. The `else` branch runs when no channel is ready:
+Select picks the first case whose channel has a value ready. With an `else` branch it never waits: `else` runs when no channel is ready. Without `else` it blocks until one of the cases can proceed.
 
 ```stratos
 package main;
@@ -452,8 +452,96 @@ No channel ready
 Received string: hello
 ```
 
-::: warning Select with a timeout
-`time.after(ms)` is declared but not implemented, so `select` cannot wait with a timeout yet. Use an `else` branch to avoid blocking.
+### Select with a Timeout
+
+`time.after(ms)` returns a channel that receives a value after `ms` milliseconds. Use it as a case to stop waiting:
+
+```stratos
+package main;
+
+use concurrent;
+use time;
+
+fn main() {
+    val results = Channel<string>();
+
+    go fn() {
+        concurrent.sleep(50);
+        results.send("done");
+    };
+
+    // No case is ready yet: select waits for the first one
+    select {
+        case r <- results:
+            println("Result: " + r);
+        case t <- time.after(1000):
+            println("Timed out");
+    }
+
+    val never = Channel<int>();
+    select {
+        case v <- never:
+            println("Value: " + v);
+        case t <- time.after(30):
+            println("Timed out");
+    }
+}
+```
+
+Output:
+```
+Result: done
+Timed out
+```
+
+## Semaphore, Once and RWMutex
+
+```stratos
+package main;
+
+use concurrent;
+
+fn main() {
+    // A semaphore limits how many goroutines are in a section at once
+    val slots = concurrent.newSemaphore(2);
+    val wg = concurrent.newWaitGroup();
+
+    for i in 1..=4 {
+        wg.add(1);
+        go fn() {
+            slots.acquire();
+            concurrent.sleep(10);   // at most two goroutines are here together
+            slots.release();
+            wg.done();
+        };
+    }
+    wg.wait();
+    println(slots.tryAcquire());    // true (a slot is free again)
+
+    // Once runs its function a single time, however often do() is called
+    val once = concurrent.newOnce();
+    var calls = 0;
+    for i in 0..3 {
+        once.do(fn() { calls = calls + 1; });
+    }
+    println(calls);                 // 1
+
+    // RWMutex: many readers or one writer
+    val rw = concurrent.newRWMutex();
+    rw.rLock();
+    rw.rUnlock();
+    rw.lock();
+    rw.unlock();
+
+    // goWithArgs starts a function with its arguments in an array
+    val sums = concurrent.newBufferedChannel(4);
+    concurrent.goWithArgs(fn(a: int, b: int) { sums.send(a + b); }, [2, 3]);
+    println(sums.receive());        // 5
+}
+```
+
+::: warning Not implemented yet
+`concurrent.select`, `concurrent.setMaxThreads` and the atomic functions (`atomicAdd`, `atomicLoad`, `atomicStore`, `atomicCompareAndSwap`) are declared but have no implementation; calling one is a compile error. Use the `select` statement and a `Mutex` instead.
 :::
 
 ## Thread Utilities
@@ -648,6 +736,10 @@ fn main() {
 |-----------|---------|---------|
 | `go` | Launch goroutine | `go work(1);` or `go fn() { ... };` |
 | `concurrent.go()` | Launch goroutine from a lambda | `concurrent.go(() => work())` |
+| `time.after(ms)` | Channel that fires after a delay | `case t <- time.after(500):` |
+| `concurrent.newSemaphore(n)` | Limit concurrent access | `sem.acquire(); ... sem.release();` |
+| `concurrent.newOnce()` | Run a function once | `once.do(fn() { ... })` |
+| `concurrent.newRWMutex()` | Reader/writer lock | `rw.rLock(); rw.rUnlock();` |
 | `Channel<T>(n)` | Create channel | `val ch = Channel<int>(5)` |
 | `ch.send(v)` | Send to channel | `ch.send(42)` |
 | `ch.receive()` | Receive from channel | `val v = ch.receive()` |

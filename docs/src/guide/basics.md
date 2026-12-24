@@ -59,9 +59,12 @@ Stratos checks types before a program runs. `stratos check` and `stratos run` bo
 | Unknown type name | `val u: Usr = ...` | `Unknown type 'Usr': no class, struct, enum, interface or type alias with that name is declared.` |
 | Two functions with the same name | `fn f() {}` twice | `Function 'f' is already defined in this file.` |
 | Call to a function a module does not have | `math.cube(2.0)` | `Module 'math' has no function 'cube'.` |
+| Call to a declared but unimplemented library function | `zip.createArchive(...)` | `'zip.createArchive' is not implemented: ...` |
 | Using a private class member from outside | `account.balance` | `Member 'balance' is private ...` |
 
 Classes are also checked against the interfaces they implement, and struct literals against the struct's fields. See [Object-Oriented Programming](/guide/oop).
+
+The missing-return check understands code that always returns: an `if`/`else` chain or an exhaustive `when` whose every branch returns, and a `throw`, count as returning. A `loop` that contains a `break` does not, because the function can continue after it.
 
 ::: info Naming Convention
 Use `val` by default for immutable values. Only use `var` when you need to reassign the variable. Immutable values lead to fewer bugs and more predictable code.
@@ -151,6 +154,7 @@ fn main() {
     val x = 10.0;
     val y = 3.0;
     val result = x / y;      // 3.33333
+    val rest = 5.5 % 2.0;    // 1.5 (modulo works on doubles too)
 
     // Compound assignment
     var count = 10;
@@ -266,6 +270,24 @@ written.
 val poem = """Roses are red,
 Violets are blue.""";
 println(poem);
+```
+
+### Escape Sequences
+
+| Escape | Meaning |
+|--------|---------|
+| `\n`, `\t`, `\r` | Newline, tab, carriage return |
+| `\\`, `\"` | Backslash, double quote |
+| `\$` | A literal dollar sign (no interpolation) |
+| `\0`, `\b`, `\f` | NUL, backspace, form feed |
+| `\e` | Escape character (for terminal colour codes) |
+| `\xHH` | One byte given as two hex digits |
+| `\uXXXX`, `\u{X...}` | A Unicode code point, stored as UTF-8 |
+
+```stratos
+println("name\tvalue");          // name	value
+println("caf\u00e9 \x41");       // café A
+println("Price: \$100");         // Price: $100
 ```
 
 ### Indexing
@@ -400,13 +422,13 @@ fn main() {
 
 ### Safe Cast (`as?`)
 
-Use `as?` when the conversion might fail (e.g., parsing user input). If the cast fails, the result is `None` instead of a runtime error. Supply a fallback with `?:`, compare with `None`, or match it in a `when`. When the cast succeeds the result is the plain converted value (`123`), not `Some(123)`, so match it with `None` and `else` as shown below, not with `Some(n)`.
+Use `as?` when the conversion might fail (e.g., parsing user input). The result is an Optional: `Some(value)` when the cast succeeds and `None` when it fails. Supply a fallback with `?:`, compare with `None`, or match it in a `when`.
 
 ```stratos
 package main;
 
 fn main() {
-    val valid = "123" as? int;       // 123
+    val valid = "123" as? int;       // Some(123)
     val invalid = "abc" as? int;     // None
 
     println(invalid == None);        // true
@@ -414,13 +436,13 @@ fn main() {
 
     // Check the result with `when` before using it
     when (valid) {
+        Some(n) -> println("Valid number: ${n}");     // Valid number: 123
         None -> println("Invalid number format");
-        else -> println("Valid number: ${valid}");    // Valid number: 123
     }
 
     when (invalid) {
+        Some(n) -> println("Valid number: ${n}");
         None -> println("Invalid number format");     // Invalid number format
-        else -> println("Valid number: ${invalid}");
     }
 }
 ```
@@ -431,8 +453,8 @@ fn main() {
 |--------|--------|----------|
 | `int` | `double` | Promotion (1 -> 1.0) |
 | `double` | `int` | Truncation (3.14 -> 3) |
-| `string` | `int` | Parses integer, `as` raises a runtime error on failure, `as?` gives `None` |
-| `string` | `double` | Parses float, `as` raises a runtime error on failure, `as?` gives `None` |
+| `string` | `int` | Parses integer, `as` raises a runtime error on failure, `as?` gives `Some(n)` or `None` |
+| `string` | `double` | Parses float, `as` raises a runtime error on failure, `as?` gives `Some(x)` or `None` |
 | `bool` | `int` | true -> 1, false -> 0 |
 | `int` | `bool` | 0 -> false, non-zero -> true |
 | `any` | `string` | String representation |
@@ -485,8 +507,8 @@ fn main() {
 }
 ```
 
-::: warning Array Type Consistency
-All elements in an array literal must be of the same type. The type is inferred from the first element. For clarity, it's recommended to use explicit type annotations:
+::: tip Element types
+An array literal may mix types (`[1, "two", 3.5]`), but an array of one element type is easier to work with. Say what you mean with a type annotation:
 
 ```stratos
 val items: Array<string> = ["apple", "banana", "orange"];
@@ -649,8 +671,8 @@ Integers are 64-bit: `val big: i64 = 5000000000;` works, and so does arithmetic 
 Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
 ```
 
-::: warning Very large literals
-An integer literal of 19 digits or more (1000000000000000000 and above) is rejected with `Number literal out of range`, although it would fit in an `i64`. Literals up to 999999999999999999 work.
+::: warning Largest literal
+Integer literals cover the full signed 64-bit range, -9223372036854775808 to 9223372036854775807. A larger literal is rejected with `Number literal out of range`, so the upper half of the `u64` range cannot be written as a literal.
 :::
 
 ## Operator Precedence

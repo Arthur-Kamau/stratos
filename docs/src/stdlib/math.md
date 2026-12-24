@@ -94,7 +94,7 @@ title: math
 
 ---
 
-### `log(x: double) double`
+### `ln(x: double) double`
 
 *Native function*
 
@@ -222,6 +222,14 @@ title: math
 
 ---
 
+### `randomSeed(seed: int) void`
+
+*Native function*
+
+**Source:** [std/math/init.st:55](std/math/init.st#L55)
+
+---
+
 ### `toRadians(degrees: double) double`
 
 **Source:** [std/math/init.st:62](std/math/init.st#L62)
@@ -282,5 +290,34 @@ title: math
 
 ---
 
+### `sum(numbers: Array<double>) double`
 
+**Source:** [std/math/init.st:142](std/math/init.st#L142)
 
+---
+
+### `average(numbers: Array<double>) double`
+
+**Source:** [std/math/init.st:151](std/math/init.st#L151)
+
+---
+
+### `sortedDoubles(numbers: Array<double>) Array<double>`
+
+**Source:** [std/math/init.st:160](std/math/init.st#L160)
+
+---
+
+### `median(numbers: Array<double>) double`
+
+**Source:** [std/math/init.st:165](std/math/init.st#L165)
+
+---
+
+## Variables
+
+- `PI: `
+
+- `E: `
+
+- `PHI: `

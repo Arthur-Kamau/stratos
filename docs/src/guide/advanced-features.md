@@ -497,8 +497,8 @@ Sized types are range-checked. A value that does not fit stops the program:
 Runtime error: Value 300 does not fit in u8 (0..255), the declared type of 'b'
 ```
 
-::: warning Very large literals
-An integer literal of 19 digits or more (1000000000000000000 and above) is rejected with `Number literal out of range`, so the top of the `i64` and `u64` ranges cannot be written as a literal. Literals up to 999999999999999999 work.
+::: warning Largest literal
+Integer literals cover the signed 64-bit range (up to 9223372036854775807). A `u64` literal above that is rejected with `Number literal out of range`.
 :::
 
 ## Safe Navigation and Elvis Operators
@@ -699,10 +699,11 @@ fn main() {
     ex.visibleField = "hi";   // OK
     ex.publicMethod();        // Called 1 time(s)
     // ex.hiddenField = 10;   // Compile error: Member 'hiddenField' is private ...
+    // ex.helper();           // Compile error: Member 'helper' is private ...
 }
 ```
 
-Access to a private field from outside the class is rejected at compile time. See [Encapsulation](/guide/oop#encapsulation) for the details, including the current gap for methods.
+Using a private field or method from outside the class is rejected at compile time. See [Encapsulation](/guide/oop#encapsulation) for the details.
 
 ## Complete Example
 

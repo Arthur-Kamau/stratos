@@ -185,6 +185,34 @@ println(display);  // Alice
 println(name.unwrapOr("Guest"));  // Guest
 ```
 
+The right side may also leave the current function or loop: `return`, `throw`, `break` and `continue` are all allowed there. This gives an early exit without nesting:
+
+```stratos
+package main;
+
+fn firstOrMinusOne(numbers: Array<int>) int {
+    val first = numbers.first() ?: return -1;   // first() gives None for an empty array
+    return first;
+}
+
+fn parsePort(text: string) int {
+    return (text as? int) ?: throw Error("not a number: " + text);
+}
+
+fn main() {
+    println(firstOrMinusOne([]));        // -1
+    println(firstOrMinusOne([7, 8]));    // 7
+    println(parsePort("8080"));          // 8080
+
+    var total = 0;
+    for val text in ["1", "x", "3"] {
+        val n = (text as? int) ?: continue;   // skip what is not a number
+        total += n;
+    }
+    println(total);                      // 4
+}
+```
+
 ::: info
 There is no `??` operator: write `?:`. An `isSome()` check does not change the type of the variable, so use `?.`, `?:`, `when` or `unwrap()` to get at the value.
 :::
@@ -520,7 +548,8 @@ fn main() {
 | Pattern matching | `when (opt) { Some(v) -> ...; None -> ...; }` | Match on Optional, `v` is the unwrapped value |
 | Safe navigation | `obj?.member`, `obj?.method()` | Member of the value, or `None` if `obj` is `None` |
 | Default operator | `value ?: default` | The value, or the default if empty |
-| Safe cast | `x as? Type` | The converted value, or `None` if the cast fails |
+| Safe cast | `x as? Type` | `Some(value)`, or `None` if the cast fails |
+| Early exit | `a ?: return x` | Also `throw`, `break`, `continue` |
 
 ## Summary
 

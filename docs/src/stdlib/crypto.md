@@ -4,57 +4,16 @@ title: crypto
 
 # Package: crypto
 
+## Dependencies
+
+- io
+- strings
+- base64
+- json
+
 ## Functions
 
-### `updateString(s: string) Hash`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:15](std/crypto/init.st#L15)
-
----
-
-### `digestHex() string`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:17](std/crypto/init.st#L17)
-
----
-
-### `digestBase64() string`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:18](std/crypto/init.st#L18)
-
----
-
-### `encryptString(plaintext: string) string`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:28](std/crypto/init.st#L28)
-
----
-
-### `decryptString(ciphertext: string) string`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:29](std/crypto/init.st#L29)
-
----
-
-### `digestHex() string`
-
-*Native function*
-
-**Source:** [std/crypto/init.st:38](std/crypto/init.st#L38)
-
----
-
-### `md5String(s: string) string`
+### `md5(data: any) any`
 
 *Native function*
 
@@ -62,7 +21,7 @@ title: crypto
 
 ---
 
-### `sha1String(s: string) string`
+### `sha1(data: any) any`
 
 *Native function*
 
@@ -70,7 +29,7 @@ title: crypto
 
 ---
 
-### `sha256String(s: string) string`
+### `sha256(data: any) any`
 
 *Native function*
 
@@ -78,7 +37,7 @@ title: crypto
 
 ---
 
-### `sha512String(s: string) string`
+### `sha512(data: any) any`
 
 *Native function*
 
@@ -86,7 +45,7 @@ title: crypto
 
 ---
 
-### `newHash(algorithm: string) Hash`
+### `md5String(s: string) string`
 
 *Native function*
 
@@ -94,23 +53,75 @@ title: crypto
 
 ---
 
-### `randomHex(length: int) string`
+### `sha1String(s: string) string`
 
 *Native function*
 
-**Source:** [std/crypto/init.st:75](std/crypto/init.st#L75)
+**Source:** [std/crypto/init.st:64](std/crypto/init.st#L64)
 
 ---
 
-### `randomBase64(length: int) string`
+### `sha256String(s: string) string`
 
 *Native function*
 
-**Source:** [std/crypto/init.st:76](std/crypto/init.st#L76)
+**Source:** [std/crypto/init.st:65](std/crypto/init.st#L65)
 
 ---
 
-### `bcrypt(password: string, rounds: int) string`
+### `sha512String(s: string) string`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:66](std/crypto/init.st#L66)
+
+---
+
+### `newHash(algorithm: string) Hash`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:69](std/crypto/init.st#L69)
+
+---
+
+### `newHMAC(algorithm: string, key: Array<byte>) HMAC`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:70](std/crypto/init.st#L70)
+
+---
+
+### `aesEncrypt(plaintext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:73](std/crypto/init.st#L73)
+
+---
+
+### `aesDecrypt(ciphertext: Array<byte>, key: Array<byte>, iv: Array<byte>) Array<byte>`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:74](std/crypto/init.st#L74)
+
+---
+
+### `newCipher(algorithm: string, key: Array<byte>, iv: Array<byte>) Cipher`
+
+*Native function*
+
+::: warning Not implemented yet
+`crypto.newCipher` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:77](std/crypto/init.st#L77)
+
+---
+
+### `randomBytes(length: int) Array<byte>`
 
 *Native function*
 
@@ -118,7 +129,7 @@ title: crypto
 
 ---
 
-### `bcryptVerify(password: string, hash: string) bool`
+### `randomHex(length: int) string`
 
 *Native function*
 
@@ -126,81 +137,246 @@ title: crypto
 
 ---
 
+### `randomBase64(length: int) string`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:82](std/crypto/init.st#L82)
+
+---
+
+### `pbkdf2(password: string, salt: Array<byte>, iterations: int, keyLength: int, algorithm: string) Array<byte>`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:85](std/crypto/init.st#L85)
+
+---
+
+### `bcrypt(password: string, rounds: int) string`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:86](std/crypto/init.st#L86)
+
+---
+
+### `bcryptVerify(password: string, hash: string) bool`
+
+*Native function*
+
+**Source:** [std/crypto/init.st:87](std/crypto/init.st#L87)
+
+---
+
 ### `generateRSAKeyPair(bits: int) KeyPair`
 
 *Native function*
 
-**Source:** [std/crypto/init.st:84](std/crypto/init.st#L84)
+::: warning Not implemented yet
+`crypto.generateRSAKeyPair` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:90](std/crypto/init.st#L90)
+
+---
+
+### `rsaEncrypt(plaintext: Array<byte>, publicKey: Array<byte>) Array<byte>`
+
+*Native function*
+
+::: warning Not implemented yet
+`crypto.rsaEncrypt` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:91](std/crypto/init.st#L91)
+
+---
+
+### `rsaDecrypt(ciphertext: Array<byte>, privateKey: Array<byte>) Array<byte>`
+
+*Native function*
+
+::: warning Not implemented yet
+`crypto.rsaDecrypt` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:92](std/crypto/init.st#L92)
+
+---
+
+### `rsaSign(data: Array<byte>, privateKey: Array<byte>) Array<byte>`
+
+*Native function*
+
+::: warning Not implemented yet
+`crypto.rsaSign` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:93](std/crypto/init.st#L93)
+
+---
+
+### `rsaVerify(data: Array<byte>, signature: Array<byte>, publicKey: Array<byte>) bool`
+
+*Native function*
+
+::: warning Not implemented yet
+`crypto.rsaVerify` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/crypto/init.st:94](std/crypto/init.st#L94)
 
 ---
 
 ### `quickMD5(s: string) string`
 
-**Source:** [std/crypto/init.st:95](std/crypto/init.st#L95)
+**Source:** [std/crypto/init.st:101](std/crypto/init.st#L101)
 
 ---
 
 ### `quickSHA256(s: string) string`
 
-**Source:** [std/crypto/init.st:99](std/crypto/init.st#L99)
+**Source:** [std/crypto/init.st:105](std/crypto/init.st#L105)
+
+---
+
+### `hashFile(path: string, algorithm: string) Result<string,Error>`
+
+**Source:** [std/crypto/init.st:112](std/crypto/init.st#L112)
+
+---
+
+### `verifyChecksum(path: string, expectedHash: string, algorithm: string) Result<bool,Error>`
+
+**Source:** [std/crypto/init.st:138](std/crypto/init.st#L138)
 
 ---
 
 ### `hashPassword(password: string) string`
 
-**Source:** [std/crypto/init.st:147](std/crypto/init.st#L147)
+**Source:** [std/crypto/init.st:150](std/crypto/init.st#L150)
 
 ---
 
 ### `verifyPassword(password: string, hash: string) bool`
 
-**Source:** [std/crypto/init.st:151](std/crypto/init.st#L151)
+**Source:** [std/crypto/init.st:154](std/crypto/init.st#L154)
 
 ---
 
 ### `generateToken(length: int) string`
 
-**Source:** [std/crypto/init.st:156](std/crypto/init.st#L156)
+**Source:** [std/crypto/init.st:159](std/crypto/init.st#L159)
 
 ---
 
 ### `byteToHex(b: int) string`
 
-**Source:** [std/crypto/init.st:161](std/crypto/init.st#L161)
+**Source:** [std/crypto/init.st:164](std/crypto/init.st#L164)
 
 ---
 
 ### `uuid() string`
 
-**Source:** [std/crypto/init.st:169](std/crypto/init.st#L169)
+**Source:** [std/crypto/init.st:172](std/crypto/init.st#L172)
 
 ---
 
 ### `secureCompare(a: string, b: string) bool`
 
-**Source:** [std/crypto/init.st:191](std/crypto/init.st#L191)
+**Source:** [std/crypto/init.st:194](std/crypto/init.st#L194)
 
 ---
 
 ### `newAuthToken(secret: string) AuthToken`
 
-**Source:** [std/crypto/init.st:226](std/crypto/init.st#L226)
+**Source:** [std/crypto/init.st:233](std/crypto/init.st#L233)
 
 ---
 
 ### `newJWT(secret: string) JWTToken`
 
-**Source:** [std/crypto/init.st:300](std/crypto/init.st#L300)
-
----
-
-### `encryptString(plaintext: string, password: string) string`
-
-**Source:** [std/crypto/init.st:305](std/crypto/init.st#L305)
+**Source:** [std/crypto/init.st:309](std/crypto/init.st#L309)
 
 ---
 
 ## Classes
+
+### Class: `Hash`
+
+**Properties:**
+
+- `algorithm: string`
+- `data: Array<byte>`
+
+**Methods:**
+
+#### `update(data: Array<byte>) Hash`
+
+#### `updateString(s: string) Hash`
+
+#### `digest() Array<byte>`
+
+#### `digestHex() string`
+
+#### `digestBase64() string`
+
+**Source:** [std/crypto/init.st:15](std/crypto/init.st#L15)
+
+---
+
+### Class: `Cipher`
+
+**Properties:**
+
+- `algorithm: string`
+- `key: Array<byte>`
+- `iv: Array<byte>`
+
+**Methods:**
+
+#### `encrypt(plaintext: Array<byte>) Array<byte>`
+
+#### `decrypt(ciphertext: Array<byte>) Array<byte>`
+
+#### `encryptString(plaintext: string) string`
+
+#### `decryptString(ciphertext: string) string`
+
+**Source:** [std/crypto/init.st:26](std/crypto/init.st#L26)
+
+---
+
+### Class: `HMAC`
+
+**Properties:**
+
+- `algorithm: string`
+- `key: Array<byte>`
+
+**Methods:**
+
+#### `update(data: Array<byte>) HMAC`
+
+#### `digest() Array<byte>`
+
+#### `digestHex() string`
+
+**Source:** [std/crypto/init.st:37](std/crypto/init.st#L37)
+
+---
+
+### Class: `KeyPair`
+
+**Properties:**
+
+- `publicKey: Array<byte>`
+- `privateKey: Array<byte>`
+
+**Source:** [std/crypto/init.st:46](std/crypto/init.st#L46)
+
+---
 
 ### Class: `AuthToken`
 
@@ -217,9 +393,20 @@ title: crypto
 
 #### `verify(message: string, signature: string) bool`
 
-**Source:** [std/crypto/init.st:205](std/crypto/init.st#L205)
+**Source:** [std/crypto/init.st:212](std/crypto/init.st#L212)
 
 ---
 
+### Class: `JWTToken`
 
+**Properties:**
 
+- `secret: string`
+
+**Methods:**
+
+#### `constructor(secretKey: string) void`
+
+**Source:** [std/crypto/init.st:238](std/crypto/init.st#L238)
+
+---

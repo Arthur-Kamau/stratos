@@ -199,9 +199,7 @@ val safeAttr = xml.escapeAttr("value with \"quotes\"");
 println(safeAttr);  // value with &quot;quotes&quot;
 ```
 
-::: warning Escaping is incomplete
-`xml.escapeText` and `xml.escapeAttr` currently replace only the first occurrence of each special character: the calls above actually print `&lt;script&gt;alert('xss')</script>` and `value with &quot;quotes"`. Do not rely on them to make untrusted text safe until this is fixed. The comments above show the intended result.
-:::
+Text and attribute values are also escaped automatically when a node is written with `toString()`.
 
 ## Complete Example: RSS Feed Parser
 

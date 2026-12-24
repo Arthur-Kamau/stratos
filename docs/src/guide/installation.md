@@ -22,8 +22,8 @@ This script will:
 1. Auto-detect your operating system and architecture
 2. Download the latest Stratos release from GitHub
 3. Fall back to building from source if binary not available
-4. Install it to `~/.stratos` (customizable via `STRATOS_INSTALL_DIR`)
-5. Add the binary to your PATH automatically
+4. Install the binary to `~/.stratos/bin` and the standard library to `~/.stratos/lib/stratos/std` (the prefix is customizable via `STRATOS_INSTALL_DIR`)
+5. Add the binary to your PATH automatically (set `STRATOS_NO_MODIFY_PATH=1` to skip this)
 6. Verify the installation
 
 ### Windows (WSL)
@@ -83,6 +83,8 @@ sudo mv stratos /usr/local/bin/
 sudo chmod +x /usr/local/bin/stratos
 ```
 
+The binary also needs the standard library (the `std/` directory of the repository). It looks for it at `../lib/stratos/std` and `../share/stratos/std` relative to its own directory, so for `/usr/local/bin/stratos` copy it to `/usr/local/lib/stratos/std`. Alternatively set `STRATOS_STD` to wherever you keep it.
+
 Or install to a custom location:
 
 ```bash
@@ -115,7 +117,8 @@ Built: Mar 16 2026 11:47:17
 
 - C++20 compiler (g++ 10+ or clang 12+)
 - CMake 3.20 or later (only for the CMake build)
-- System libraries: OpenSSL, PostgreSQL client, MySQL client, hiredis, SDL2 (with SDL2_ttf and SDL2_image)
+- System libraries: OpenSSL, PostgreSQL client, MySQL client, hiredis
+- Optional: SDL2 with SDL2_ttf and SDL2_image, for the GUI. When they are missing, `build.sh` and the CMake build print a note and build without GUI support.
 - Git
 
 ### Clone and Build
@@ -128,9 +131,14 @@ bash build.sh
 
 ### Install
 
+From the repository root, install the binary you just built together with the standard library:
+
 ```bash
-sudo cp build/stratos /usr/local/bin/
+scripts/install.sh --local                              # into ~/.stratos
+STRATOS_INSTALL_DIR=/opt/stratos scripts/install.sh --local
 ```
+
+This puts the binary in `<prefix>/bin/stratos` and the standard library in `<prefix>/lib/stratos/std`, where the binary finds it.
 
 ## IDE Support
 
@@ -231,7 +239,7 @@ If a program that uses a standard module (`use math;`) stops with
 [Error] 0:0: Could not find module 'math'. Searched in std directories.
 ```
 
-the interpreter cannot find the standard library. This happens when the binary was moved away from the source tree it was built in, as in the manual install above. Keep a copy of the repository's `std/` directory and name it in `STRATOS_STD`:
+the interpreter cannot find the standard library. This happens when only the binary was copied somewhere. Put the repository's `std/` directory at `<binary dir>/../lib/stratos/std` (the install script does this), or name its location in `STRATOS_STD`:
 
 ```bash
 export STRATOS_STD=/path/to/stratos/std

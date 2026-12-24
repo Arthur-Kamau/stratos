@@ -4,235 +4,243 @@ title: regex
 
 # Package: regex
 
+## Dependencies
+
+- strings
+- convert
+
 ## Functions
 
-### `compile(pattern: string) int`
-
-*Native function*
+### `extract(pattern: string, text: string) Array<string>`
 
 **Source:** [std/regex/init.st:35](std/regex/init.st#L35)
 
 ---
 
-### `compileWithFlags(pattern: string, flags: int) int`
+### `replaceFunc(pattern: string, text: string, replacement: string) string`
 
-*Native function*
-
-**Source:** [std/regex/init.st:38](std/regex/init.st#L38)
+**Source:** [std/regex/init.st:49](std/regex/init.st#L49)
 
 ---
 
-### `matches(pattern: string, text: string) bool`
+### `matchesAny(patterns: Array<string>, text: string) bool`
 
-*Native function*
-
-**Source:** [std/regex/init.st:41](std/regex/init.st#L41)
+**Source:** [std/regex/init.st:54](std/regex/init.st#L54)
 
 ---
 
-### `contains(pattern: string, text: string) bool`
+### `matchesAll(patterns: Array<string>, text: string) bool`
 
-*Native function*
-
-**Source:** [std/regex/init.st:44](std/regex/init.st#L44)
-
----
-
-### `find(pattern: string, text: string) int`
-
-*Native function*
-
-**Source:** [std/regex/init.st:48](std/regex/init.st#L48)
-
----
-
-### `replace(pattern: string, text: string, replacement: string) string`
-
-*Native function*
-
-**Source:** [std/regex/init.st:55](std/regex/init.st#L55)
-
----
-
-### `replaceAll(pattern: string, text: string, replacement: string) string`
-
-*Native function*
-
-**Source:** [std/regex/init.st:58](std/regex/init.st#L58)
-
----
-
-### `escape(text: string) string`
-
-*Native function*
-
-**Source:** [std/regex/init.st:71](std/regex/init.st#L71)
-
----
-
-### `startsWith(pattern: string, text: string) bool`
-
-**Source:** [std/regex/init.st:78](std/regex/init.st#L78)
-
----
-
-### `endsWith(pattern: string, text: string) bool`
-
-**Source:** [std/regex/init.st:84](std/regex/init.st#L84)
-
----
-
-### `count(pattern: string, text: string) int`
-
-**Source:** [std/regex/init.st:90](std/regex/init.st#L90)
+**Source:** [std/regex/init.st:64](std/regex/init.st#L64)
 
 ---
 
 ### `isEmail(text: string) bool`
 
-**Source:** [std/regex/init.st:185](std/regex/init.st#L185)
+**Source:** [std/regex/init.st:116](std/regex/init.st#L116)
 
 ---
 
 ### `isURL(text: string) bool`
 
-**Source:** [std/regex/init.st:189](std/regex/init.st#L189)
+**Source:** [std/regex/init.st:120](std/regex/init.st#L120)
 
 ---
 
 ### `isIPv4(text: string) bool`
 
-**Source:** [std/regex/init.st:193](std/regex/init.st#L193)
+**Source:** [std/regex/init.st:124](std/regex/init.st#L124)
 
 ---
 
 ### `isPhoneNumber(text: string) bool`
 
-**Source:** [std/regex/init.st:197](std/regex/init.st#L197)
+**Source:** [std/regex/init.st:128](std/regex/init.st#L128)
 
 ---
 
 ### `isDateISO(text: string) bool`
 
-**Source:** [std/regex/init.st:201](std/regex/init.st#L201)
+**Source:** [std/regex/init.st:132](std/regex/init.st#L132)
 
 ---
 
 ### `isInteger(text: string) bool`
 
-**Source:** [std/regex/init.st:205](std/regex/init.st#L205)
+**Source:** [std/regex/init.st:136](std/regex/init.st#L136)
 
 ---
 
 ### `isDecimal(text: string) bool`
 
-**Source:** [std/regex/init.st:209](std/regex/init.st#L209)
+**Source:** [std/regex/init.st:140](std/regex/init.st#L140)
 
 ---
 
 ### `isHexColor(text: string) bool`
 
-**Source:** [std/regex/init.st:213](std/regex/init.st#L213)
+**Source:** [std/regex/init.st:144](std/regex/init.st#L144)
 
 ---
 
-### `removeWhitespace(text: string) string`
+### `extractEmails(text: string) Array<string>`
 
-**Source:** [std/regex/init.st:242](std/regex/init.st#L242)
+**Source:** [std/regex/init.st:153](std/regex/init.st#L153)
+
+---
+
+### `extractURLs(text: string) Array<string>`
+
+**Source:** [std/regex/init.st:158](std/regex/init.st#L158)
+
+---
+
+### `extractNumbers(text: string) Array<string>`
+
+**Source:** [std/regex/init.st:163](std/regex/init.st#L163)
+
+---
+
+### `extractWords(text: string) Array<string>`
+
+**Source:** [std/regex/init.st:168](std/regex/init.st#L168)
+
+---
+
+### `regexRemoveExtraWhitespace(text: string) string`
+
+**Source:** [std/regex/init.st:173](std/regex/init.st#L173)
 
 ---
 
 ### `normalizeWhitespace(text: string) string`
 
-**Source:** [std/regex/init.st:247](std/regex/init.st#L247)
+**Source:** [std/regex/init.st:178](std/regex/init.st#L178)
 
 ---
 
 ### `stripHTMLTags(text: string) string`
 
-**Source:** [std/regex/init.st:252](std/regex/init.st#L252)
+**Source:** [std/regex/init.st:183](std/regex/init.st#L183)
+
+---
+
+### `extractBetween(text: string, start: string, end: string) Array<string>`
+
+**Source:** [std/regex/init.st:188](std/regex/init.st#L188)
 
 ---
 
 ### `maskSensitive(text: string, pattern: string, maskChar: string) string`
 
-**Source:** [std/regex/init.st:272](std/regex/init.st#L272)
+**Source:** [std/regex/init.st:203](std/regex/init.st#L203)
 
 ---
 
 ### `camelToSnake(text: string) string`
 
-**Source:** [std/regex/init.st:277](std/regex/init.st#L277)
+**Source:** [std/regex/init.st:208](std/regex/init.st#L208)
 
 ---
 
 ### `snakeToCamel(text: string) string`
 
-**Source:** [std/regex/init.st:283](std/regex/init.st#L283)
+**Source:** [std/regex/init.st:214](std/regex/init.st#L214)
 
 ---
 
-### `findWithInfo(pattern: string, text: string) MatchInfo`
+### `findOverlapping(pattern: string, text: string) Array<string>`
 
-**Source:** [std/regex/init.st:354](std/regex/init.st#L354)
+**Source:** [std/regex/init.st:223](std/regex/init.st#L223)
+
+---
+
+### `splitLimit(pattern: string, text: string, limit: int) Array<string>`
+
+**Source:** [std/regex/init.st:247](std/regex/init.st#L247)
+
+---
+
+### `findWithInfo(pattern: string, text: string) MatchInfo?`
+
+**Source:** [std/regex/init.st:285](std/regex/init.st#L285)
 
 ---
 
 ### `isValid(pattern: string) bool`
 
-**Source:** [std/regex/init.st:381](std/regex/init.st#L381)
+**Source:** [std/regex/init.st:312](std/regex/init.st#L312)
 
 ---
 
 ### `quote(text: string) string`
 
-**Source:** [std/regex/init.st:386](std/regex/init.st#L386)
+**Source:** [std/regex/init.st:317](std/regex/init.st#L317)
+
+---
+
+### `alternate(patterns: Array<string>) string`
+
+**Source:** [std/regex/init.st:322](std/regex/init.st#L322)
 
 ---
 
 ### `charClass(chars: string) string`
 
-**Source:** [std/regex/init.st:396](std/regex/init.st#L396)
+**Source:** [std/regex/init.st:327](std/regex/init.st#L327)
 
 ---
 
 ### `negatedCharClass(chars: string) string`
 
-**Source:** [std/regex/init.st:401](std/regex/init.st#L401)
+**Source:** [std/regex/init.st:332](std/regex/init.st#L332)
 
 ---
 
 ### `optional(pattern: string) string`
 
-**Source:** [std/regex/init.st:406](std/regex/init.st#L406)
+**Source:** [std/regex/init.st:337](std/regex/init.st#L337)
 
 ---
 
 ### `oneOrMore(pattern: string) string`
 
-**Source:** [std/regex/init.st:411](std/regex/init.st#L411)
+**Source:** [std/regex/init.st:342](std/regex/init.st#L342)
 
 ---
 
 ### `zeroOrMore(pattern: string) string`
 
-**Source:** [std/regex/init.st:416](std/regex/init.st#L416)
+**Source:** [std/regex/init.st:347](std/regex/init.st#L347)
 
 ---
 
 ### `exactly(pattern: string, n: int) string`
 
-**Source:** [std/regex/init.st:421](std/regex/init.st#L421)
+**Source:** [std/regex/init.st:352](std/regex/init.st#L352)
 
 ---
 
 ### `between(pattern: string, min: int, max: int) string`
 
-**Source:** [std/regex/init.st:426](std/regex/init.st#L426)
+**Source:** [std/regex/init.st:357](std/regex/init.st#L357)
 
 ---
 
 ## Classes
+
+### Class: `Match`
+
+**Properties:**
+
+- `text: string`
+- `start: int`
+- `end: int`
+- `groups: Array<string>`
+
+**Source:** [std/regex/init.st:13](std/regex/init.st#L13)
+
+---
 
 ### Class: `Regex`
 
@@ -242,7 +250,7 @@ title: regex
 - `flags: int`
 - `valid: bool`
 
-**Source:** [std/regex/init.st:17](std/regex/init.st#L17)
+**Source:** [std/regex/init.st:20](std/regex/init.st#L20)
 
 ---
 
@@ -255,9 +263,42 @@ title: regex
 - `end: int`
 - `length: int`
 
-**Source:** [std/regex/init.st:346](std/regex/init.st#L346)
+**Source:** [std/regex/init.st:277](std/regex/init.st#L277)
 
 ---
 
+## Variables
 
+- `CASE_INSENSITIVE: `
 
+- `MULTILINE: `
+
+- `DOTALL: `
+
+- `EXTENDED: `
+
+- `EMAIL_PATTERN: `
+
+- `URL_PATTERN: `
+
+- `IPV4_PATTERN: `
+
+- `PHONE_PATTERN: `
+
+- `DATE_ISO: `
+
+- `DATE_US: `
+
+- `DATE_EU: `
+
+- `TIME_24H: `
+
+- `HEX_COLOR: `
+
+- `INTEGER: `
+
+- `DECIMAL: `
+
+- `WHITESPACE: `
+
+- `WORD: `

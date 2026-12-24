@@ -109,5 +109,3 @@ title: convert
 **Source:** [std/convert/init.st:71](std/convert/init.st#L71)
 
 ---
-
-

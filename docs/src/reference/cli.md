@@ -21,11 +21,11 @@ stratos --version
 
 | Command | Description |
 |---------|-------------|
-| `stratos <file.st>` | Compile a single file |
-| `stratos run <file.st>` | Execute a program directly |
+| `stratos <file.st>` | Compile a single file to an executable |
+| `stratos run <file.st> [-- args]` | Execute a program directly |
 | `stratos check <file\|dir>` | Parse and analyze without code generation |
 | `stratos fmt <file\|dir> [-w\|--check]` | Format source code |
-| `stratos build` | Build project from stratos.conf |
+| `stratos build` | Build a project into one executable |
 | `stratos new <name>` | Create new project |
 | `stratos get` | Fetch dependencies |
 | `stratos test` | Run test suite |
@@ -36,7 +36,15 @@ stratos --version
 
 ### stratos compile
 
-Compile Stratos source files to LLVM IR or native code.
+Compile a file or project into one executable in `build/`. The executable contains the interpreter, your program and the standard library modules it uses, so it runs on a machine without Stratos installed and needs no `STRATOS_STD`.
+
+```bash
+stratos compile hello.st
+# ✓ Built /path/to/build/hello (34 files bundled with the interpreter)
+./build/hello
+```
+
+The standard library must be findable at build time (see [Locating the standard library](#locating-the-standard-library)); otherwise the command stops with `Error: cannot find the standard library to put in the executable.`
 
 **Usage:**
 ```bash
@@ -76,7 +84,16 @@ Execute a Stratos program directly without explicit compilation step.
 stratos run <file.st> [options]
 stratos run <directory> [options]  # Uses stratos.conf
 stratos run [options]              # Uses stratos.conf in current dir
+stratos run <file.st> -- <args>    # Pass arguments to the program
 ```
+
+Everything after `--` is given to the program, which reads it with `os.args()`:
+
+```bash
+stratos run app.st -- one two      # os.args() is ["one", "two"]
+```
+
+An executable made by `stratos build` or `stratos compile` takes its arguments directly: `./build/app one two`.
 
 **Examples:**
 ```bash
@@ -118,7 +135,7 @@ The exit status is 0 when every file is valid and 1 otherwise.
 
 ### stratos fmt
 
-Format source files. Without options the formatted code is printed; nothing is changed on disk.
+Format source files. Without options the formatted code is printed; nothing is changed on disk. The formatter fixes indentation and spacing; it keeps every comment and keeps your line breaks (a list you split over several lines stays split), collapsing only runs of blank lines.
 
 **Usage:**
 ```bash
@@ -160,7 +177,7 @@ stratos doc generate [options]
 
 ### stratos build
 
-Build a project using configuration from `stratos.conf`.
+Build a project using configuration from `stratos.conf`. The result is one executable named after the project in `build/` (interpreter, project sources and standard library bundled), not an LLVM IR file. Use `stratos generate-ir` if you want the `.ll`.
 
 **Usage:**
 ```bash
@@ -383,11 +400,12 @@ These options work with most commands:
 |----------|-------------|---------|
 | `STRATOS_STD` | Directory that holds the standard library modules (`math/`, `strings/`, ...) | Found relative to the binary and the working directory |
 | `STRATOS_CACHE` | Dependency cache directory | `~/.stratos/cache` |
+| `STRATOS_NO_EXEC` | Set to `1` to forbid a program from starting other programs (`os.exec`, `os.execWithOutput`, `os.spawn`, `os.system`, `os.signal`) | unset |
 | `STRATOS_INSTALL_DIR` | Installation directory (used by `scripts/install.sh`) | `~/.stratos` |
 
 ### Locating the standard library
 
-`use math;` loads `math/init.st` from the standard library directory. The interpreter looks for a `std/` directory in the project, next to the source tree the binary was built in, and in the working directory and its parents. When the binary has been copied elsewhere, or a script is run from an unrelated directory, that search fails:
+`use math;` loads `math/init.st` from the standard library directory. The interpreter looks for it in this order: a `std/` directory in the project, `STRATOS_STD`, `<binary dir>/../lib/stratos/std` and `<binary dir>/../share/stratos/std` (where `scripts/install.sh` puts it), the source tree the binary was built in, and `std/` in the working directory and its parents. When only the binary has been copied somewhere, that search fails:
 
 ```
 [Error] 0:0: Could not find module 'math'. Searched in std directories.

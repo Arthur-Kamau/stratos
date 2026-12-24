@@ -14,11 +14,27 @@ title: websocket
 
 ---
 
+### `send(wsId: int, message: string) void`
+
+*Native function*
+
+**Source:** [std/websocket/init.st:14](std/websocket/init.st#L14)
+
+---
+
 ### `receive(wsId: int) string`
 
 *Native function*
 
 **Source:** [std/websocket/init.st:19](std/websocket/init.st#L19)
+
+---
+
+### `close(wsId: int) void`
+
+*Native function*
+
+**Source:** [std/websocket/init.st:23](std/websocket/init.st#L23)
 
 ---
 
@@ -46,11 +62,35 @@ title: websocket
 
 ---
 
+### `sendToClient(clientId: int, message: string) void`
+
+*Native function*
+
+**Source:** [std/websocket/init.st:46](std/websocket/init.st#L46)
+
+---
+
 ### `receiveFromClient(clientId: int) string`
 
 *Native function*
 
 **Source:** [std/websocket/init.st:51](std/websocket/init.st#L51)
+
+---
+
+### `closeClient(clientId: int) void`
+
+*Native function*
+
+**Source:** [std/websocket/init.st:55](std/websocket/init.st#L55)
+
+---
+
+### `closeServer(serverId: int) void`
+
+*Native function*
+
+**Source:** [std/websocket/init.st:59](std/websocket/init.st#L59)
 
 ---
 
@@ -61,5 +101,3 @@ title: websocket
 **Source:** [std/websocket/init.st:64](std/websocket/init.st#L64)
 
 ---
-
-

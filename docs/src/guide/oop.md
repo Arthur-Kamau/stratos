@@ -154,6 +154,66 @@ A class that names an interface must implement every method of it. Leaving one o
 [Error] main.st:8:7: Class 'Circle' does not implement method 'perimeter' of interface 'Shape'.
 ```
 
+### Implementing Several Interfaces
+
+A class lists what it extends and implements after the `:`. It can extend at most one class and implement any number of interfaces, and every interface is checked:
+
+```stratos
+package main;
+
+interface Drawable {
+    fn draw() string;
+}
+
+interface Named {
+    fn name() string;
+}
+
+class Shape {
+    pub var sides: int;
+
+    constructor(sides: int) {
+        this.sides = sides;
+    }
+
+    pub fn describe() string {
+        return "${this.sides} sides";
+    }
+}
+
+class Square : Shape, Drawable, Named {
+    constructor() {
+        super(4);
+    }
+
+    pub fn draw() string {
+        return "[]";
+    }
+
+    pub fn name() string {
+        return "square";
+    }
+}
+
+fn show(item: Drawable) {
+    println(item.draw());
+}
+
+fn main() {
+    val sq = Square();
+    show(sq);                 // []
+    println(sq.name());       // square
+    println(sq.describe());   // 4 sides
+}
+```
+
+Leaving out a method of any listed interface, or naming two classes, is a compile error:
+
+```
+[Error] main.st:20:7: Class 'Square' does not implement method 'name' of interface 'Named'.
+[Error] main.st:20:20: Class 'C' names more than one superclass ('A' and 'B'): a class extends at most one class; the rest must be interfaces.
+```
+
 ## Inheritance
 
 Classes can inherit from other classes to reuse code and create hierarchies. A subclass gets the fields and methods of its parent, calls the parent constructor with `super(...)`, and can override methods:
@@ -365,15 +425,17 @@ class Example {
 }
 ```
 
-Reading or writing a private field from outside the class is a compile error:
+Using a private field or calling a private method from outside the class is a compile error:
 
 ```
 [Error] main.st:12:21: Member 'count' is private and cannot be accessed from outside class 'Example'.
+[Error] main.st:13:7: Member 'helper' is private and cannot be accessed from outside class 'Example'.
 ```
 
-::: warning Method privacy is not enforced yet
-The check above applies to fields. A method without `pub` (or marked `private`) can currently still be called from outside its class. Mark the methods other code should call `pub` anyway: the rule is intended to be the same as for fields.
-:::
+Two things are always reachable:
+
+- **Constructors.** `Example()` can be called from anywhere; a constructor needs no `pub`.
+- **Interface methods through the interface.** A method that implements an interface can be called on a value whose type is the interface, even if the class did not mark it `pub`. Mark it `pub` anyway so it can also be called on the class type.
 
 ## Polymorphism
 

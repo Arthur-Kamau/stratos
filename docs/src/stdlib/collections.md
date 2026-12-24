@@ -4,183 +4,297 @@ title: collections
 
 # Package: collections
 
+## Dependencies
+
+- math
+
 ## Functions
 
-### `get(index: int) T`
+### `newList() List<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:15](std/collections/init.st#L15)
+**Source:** [std/collections/init.st:122](std/collections/init.st#L122)
 
 ---
 
-### `remove(index: int) T`
+### `listOf(items: Array<T>) List<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:17](std/collections/init.st#L17)
+**Source:** [std/collections/init.st:123](std/collections/init.st#L123)
 
 ---
 
-### `isEmpty() bool`
+### `newMap() Map<K,V>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:19](std/collections/init.st#L19)
+**Source:** [std/collections/init.st:126](std/collections/init.st#L126)
 
 ---
 
-### `length() int`
+### `mapOf(entries: Array<Pair<K,V>>) Map<K,V>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:20](std/collections/init.st#L20)
+**Source:** [std/collections/init.st:127](std/collections/init.st#L127)
 
 ---
 
-### `get(key: K) V`
+### `newSet() Set<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:39](std/collections/init.st#L39)
+**Source:** [std/collections/init.st:130](std/collections/init.st#L130)
 
 ---
 
-### `remove(key: K) V`
+### `setOf(items: Array<T>) Set<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:40](std/collections/init.st#L40)
+::: warning Not implemented yet
+`collections.setOf` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/collections/init.st:131](std/collections/init.st#L131)
 
 ---
 
-### `containsKey(key: K) bool`
+### `newQueue() Queue<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:41](std/collections/init.st#L41)
+::: warning Not implemented yet
+`collections.newQueue` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/collections/init.st:134](std/collections/init.st#L134)
 
 ---
 
-### `isEmpty() bool`
+### `newStack() Stack<T>`
 
 *Native function*
 
-**Source:** [std/collections/init.st:43](std/collections/init.st#L43)
+::: warning Not implemented yet
+`collections.newStack` is declared but has no implementation. Calling it is a compile error.
+:::
+
+**Source:** [std/collections/init.st:137](std/collections/init.st#L137)
 
 ---
 
-### `length() int`
+### `range(start: int, end: int) List<int>`
 
-*Native function*
-
-**Source:** [std/collections/init.st:44](std/collections/init.st#L44)
+**Source:** [std/collections/init.st:144](std/collections/init.st#L144)
 
 ---
 
-### `add(item: T) bool`
+### `generate(count: int, generator: Function<int,T>) List<T>`
 
-*Native function*
-
-**Source:** [std/collections/init.st:54](std/collections/init.st#L54)
+**Source:** [std/collections/init.st:153](std/collections/init.st#L153)
 
 ---
 
-### `remove(item: T) bool`
+### `zip(listA: List<A>, listB: List<B>) List<Pair<A,B>>`
 
-*Native function*
-
-**Source:** [std/collections/init.st:55](std/collections/init.st#L55)
+**Source:** [std/collections/init.st:187](std/collections/init.st#L187)
 
 ---
 
-### `contains(item: T) bool`
+### `take(list: List<T>, n: int) List<T>`
 
-*Native function*
-
-**Source:** [std/collections/init.st:56](std/collections/init.st#L56)
+**Source:** [std/collections/init.st:232](std/collections/init.st#L232)
 
 ---
 
-### `isEmpty() bool`
+### `drop(list: List<T>, n: int) List<T>`
 
-*Native function*
-
-**Source:** [std/collections/init.st:58](std/collections/init.st#L58)
+**Source:** [std/collections/init.st:244](std/collections/init.st#L244)
 
 ---
 
-### `length() int`
+## Classes
 
-*Native function*
+### Class: `Set`
+
+**Properties:**
+
+- `items: Array<T>`
+- `size: int`
+
+**Methods:**
+
+#### `add(item: T) bool`
+
+#### `remove(item: T) bool`
+
+#### `contains(item: T) bool`
+
+#### `clear() void`
+
+#### `isEmpty() bool`
+
+#### `length() int`
+
+#### `union(other: Set<T>) Set<T>`
+
+#### `intersection(other: Set<T>) Set<T>`
+
+#### `difference(other: Set<T>) Set<T>`
+
+#### `forEach(action: any) void`
+
+#### `map(mapper: any) Set<R>`
+
+#### `filter(predicate: any) Set<T>`
+
+**Source:** [std/collections/init.st:12](std/collections/init.st#L12)
+
+---
+
+### Class: `List`
+
+**Properties:**
+
+- `items: Array<T>`
+- `size: int`
+
+**Methods:**
+
+#### `add(item: T) void`
+
+#### `get(index: int) T`
+
+#### `set(index: int, item: T) void`
+
+#### `remove(index: int) T`
+
+#### `clear() void`
+
+#### `isEmpty() bool`
+
+#### `length() int`
+
+#### `map(mapper: any) List<R>`
+
+#### `filter(predicate: any) List<T>`
+
+#### `reduce(initial: R, accumulator: any) R`
+
+#### `forEach(action: any) void`
+
+#### `find(predicate: any) T?`
+
+#### `any(predicate: any) bool`
+
+#### `all(predicate: any) bool`
+
+#### `sort(comparator: any) List<T>`
+
+**Source:** [std/collections/init.st:32](std/collections/init.st#L32)
+
+---
+
+### Class: `Map`
+
+**Properties:**
+
+- `keys: Array<K>`
+- `values: Array<V>`
+- `size: int`
+
+**Methods:**
+
+#### `put(key: K, value: V) void`
+
+#### `get(key: K) V?`
+
+#### `remove(key: K) V?`
+
+#### `containsKey(key: K) bool`
+
+#### `clear() void`
+
+#### `isEmpty() bool`
+
+#### `length() int`
+
+#### `entries() List<Pair<K,V>>`
+
+#### `forEach(action: any) void`
+
+#### `map(mapper: any) Array<R>`
 
 **Source:** [std/collections/init.st:59](std/collections/init.st#L59)
 
 ---
 
-### `dequeue() T`
+### Class: `Queue`
 
-*Native function*
+**Properties:**
 
-**Source:** [std/collections/init.st:72](std/collections/init.st#L72)
+- `items: Array<T>`
+- `front: int`
+- `rear: int`
+- `size: int`
 
----
+**Methods:**
 
-### `peek() T`
+#### `enqueue(item: T) void`
 
-*Native function*
+#### `dequeue() T?`
 
-**Source:** [std/collections/init.st:73](std/collections/init.st#L73)
+#### `peek() T?`
 
----
+#### `isEmpty() bool`
 
-### `isEmpty() bool`
+#### `length() int`
 
-*Native function*
+#### `forEach(action: any) void`
 
-**Source:** [std/collections/init.st:74](std/collections/init.st#L74)
-
----
-
-### `length() int`
-
-*Native function*
-
-**Source:** [std/collections/init.st:75](std/collections/init.st#L75)
+**Source:** [std/collections/init.st:77](std/collections/init.st#L77)
 
 ---
 
-### `pop() T`
+### Class: `Stack`
 
-*Native function*
+**Properties:**
 
-**Source:** [std/collections/init.st:83](std/collections/init.st#L83)
+- `items: Array<T>`
+- `top: int`
 
----
+**Methods:**
 
-### `peek() T`
+#### `push(item: T) void`
 
-*Native function*
+#### `pop() T?`
 
-**Source:** [std/collections/init.st:84](std/collections/init.st#L84)
+#### `peek() T?`
 
----
+#### `isEmpty() bool`
 
-### `isEmpty() bool`
+#### `length() int`
 
-*Native function*
+#### `forEach(action: any) void`
 
-**Source:** [std/collections/init.st:85](std/collections/init.st#L85)
-
----
-
-### `length() int`
-
-*Native function*
-
-**Source:** [std/collections/init.st:86](std/collections/init.st#L86)
+**Source:** [std/collections/init.st:93](std/collections/init.st#L93)
 
 ---
 
+### Class: `Pair`
 
+**Properties:**
 
+- `first: K`
+- `second: V`
+
+**Methods:**
+
+#### `constructor(k: K, v: V) void`
+
+**Source:** [std/collections/init.st:107](std/collections/init.st#L107)
+
+---

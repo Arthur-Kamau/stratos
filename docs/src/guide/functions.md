@@ -211,8 +211,12 @@ fn main() {
     val half = (x: int) => x / 2;
     val area = (w: int, h: int) => w * h;
 
+    // ...and the return type, written before the arrow
+    val sum = (a: int, b: int) int => a + b;
+
     println(half(10));       // 5
     println(area(3, 4));     // 12
+    println(sum(2, 3));      // 5
 }
 ```
 
@@ -827,6 +831,7 @@ Recursive functions without tail-call optimization can cause stack overflow for 
 | Pipe operator | `value \|> func()` | `5 \|> twice() \|> square()` |
 | Lambda (single expr) | `(params) => expr` | `(x) => x * 2` |
 | Lambda (block) | `(params) => { ... }` | `(x) => { return x * 2; }` |
+| Lambda (typed) | `(params) Type => expr` | `(a: int, b: int) int => a + b` |
 | Higher-order function | `fn name(f: Function) Type` | `fn apply(x: int, f: Function) int` |
 | Closure | `return (params) => expr` | `return (x) => x + n` |
 | Function type | `fn(ParamTypes) ReturnType` | `fn apply(x: int, f: fn(int) int) int` |

@@ -66,7 +66,7 @@ fn main() {
 ```
 
 ::: tip If as Expression
-In Stratos, `if` is an expression that returns a value. This allows you to assign the result directly to a variable, reducing the need for mutable state. Each branch of an `if` expression is a single expression, not a `{ ... }` block. Use `when` if a branch needs several statements.
+In Stratos, `if` is an expression that returns a value. This allows you to assign the result directly to a variable, reducing the need for mutable state. The condition of an `if` expression must be written in parentheses (`if (age >= 18) ...`), and each branch is a single expression, not a `{ ... }` block. Use `when` if a branch needs several statements.
 :::
 
 ## While Loops
@@ -179,7 +179,7 @@ fn main() {
     for val i in 0..5 {
         println(i);
     }
-    // Prints: 0, 1, 2, 3, 4, 5
+    // Prints: 0, 1, 2, 3, 4
 
     // Use with array length
     val items = ["a", "b", "c"];
@@ -192,7 +192,37 @@ fn main() {
 ::: info Range Syntax
 - `a..b` creates a range from `a` to `b-1` (exclusive end)
 - `a..=b` creates a range from `a` to `b` (inclusive end)
+- `a..b step n` and `a..=b step n` count up in steps of `n`
+- `a downTo b` counts down from `a` to `b` (inclusive); `a downTo b step n` counts down in steps of `n`
 :::
+
+```stratos
+package main;
+
+fn main() {
+    for val i in 0..10 step 3 {
+        print(i + " ");      // 0 3 6 9
+    }
+    println("");
+
+    for val i in 0..=10 step 5 {
+        print(i + " ");      // 0 5 10
+    }
+    println("");
+
+    for val i in 5 downTo 1 {
+        print(i + " ");      // 5 4 3 2 1
+    }
+    println("");
+
+    for val i in 10 downTo 0 step 5 {
+        print(i + " ");      // 10 5 0
+    }
+    println("");
+}
+```
+
+The step must be greater than zero. A step of zero or less stops the program with `The step of a range must be greater than 0, got 0`.
 
 ### Iterating Over Strings
 
@@ -492,12 +522,8 @@ Handle errors elegantly with Result pattern matching:
 package main;
 
 fn parseAge(input: string) Result<int, Error> {
-    val parsed = input as? int;
-    when (parsed) {
-        None -> return Err(Error("Not a number"));
-        else -> {}
-    }
-    val age = parsed as int;
+    // `as?` gives Some(value) or None; `?:` leaves the function when it is None
+    val age = (input as? int) ?: return Err(Error("Not a number"));
 
     if (age < 0) {
         return Err(Error("Age cannot be negative"));
@@ -562,6 +588,7 @@ When patterns need additional conditions, use guards (`_ if condition`) to keep 
 | `while` | Loop while condition is true | `while (i < 10) { i++; }` |
 | `for-in` | Iterate over collection | `for val x in array { ... }` |
 | `range` | Numeric range (`..` excludes the end, `..=` includes it) | `for val i in 0..5 { ... }` |
+| `step`, `downTo` | Stepped and descending ranges | `for val i in 10 downTo 0 step 2 { ... }` |
 | `when` | Pattern matching | `when (x) { 1 -> ...; else -> ...; }` |
 | `when` expression | Pattern matching value | `val result = when (x) { ... }` |
 | `when` with guards | Conditional patterns | `_ if condition -> ...` |

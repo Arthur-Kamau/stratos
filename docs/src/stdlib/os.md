@@ -4,41 +4,38 @@ title: os
 
 # Package: os
 
+## Dependencies
+
+- strings
+- io
+
 ## Functions
-
-### `wait() int`
-
-*Native function*
-
-**Source:** [std/os/init.st:33](std/os/init.st#L33)
-
----
-
-### `get(key: string) string`
-
-*Native function*
-
-**Source:** [std/os/init.st:39](std/os/init.st#L39)
-
----
-
-### `has(key: string) bool`
-
-*Native function*
-
-**Source:** [std/os/init.st:42](std/os/init.st#L42)
-
----
 
 ### `getenv(key: string) string`
 
 *Native function*
 
-**Source:** [std/os/init.st:51](std/os/init.st#L51)
+**Source:** [std/os/init.st:54](std/os/init.st#L54)
 
 ---
 
-### `getpid() int`
+### `setenv(key: string, value: string) void`
+
+*Native function*
+
+**Source:** [std/os/init.st:55](std/os/init.st#L55)
+
+---
+
+### `unsetenv(key: string) void`
+
+*Native function*
+
+**Source:** [std/os/init.st:56](std/os/init.st#L56)
+
+---
+
+### `environ() Map<string,string>`
 
 *Native function*
 
@@ -46,39 +43,15 @@ title: os
 
 ---
 
-### `getppid() int`
+### `args() Array<string>`
 
 *Native function*
 
-**Source:** [std/os/init.st:58](std/os/init.st#L58)
+**Source:** [std/os/init.st:62](std/os/init.st#L62)
 
 ---
 
-### `getuid() int`
-
-*Native function*
-
-**Source:** [std/os/init.st:59](std/os/init.st#L59)
-
----
-
-### `getgid() int`
-
-*Native function*
-
-**Source:** [std/os/init.st:60](std/os/init.st#L60)
-
----
-
-### `platform() Platform`
-
-*Native function*
-
-**Source:** [std/os/init.st:63](std/os/init.st#L63)
-
----
-
-### `arch() Arch`
+### `getpid() int`
 
 *Native function*
 
@@ -86,7 +59,7 @@ title: os
 
 ---
 
-### `hostname() string`
+### `getppid() int`
 
 *Native function*
 
@@ -94,7 +67,7 @@ title: os
 
 ---
 
-### `homedir() string`
+### `getuid() int`
 
 *Native function*
 
@@ -102,7 +75,7 @@ title: os
 
 ---
 
-### `tmpdir() string`
+### `getgid() int`
 
 *Native function*
 
@@ -110,23 +83,7 @@ title: os
 
 ---
 
-### `cpuCount() int`
-
-*Native function*
-
-**Source:** [std/os/init.st:68](std/os/init.st#L68)
-
----
-
-### `totalMemory() int`
-
-*Native function*
-
-**Source:** [std/os/init.st:69](std/os/init.st#L69)
-
----
-
-### `freeMemory() int`
+### `platform() Platform`
 
 *Native function*
 
@@ -134,7 +91,47 @@ title: os
 
 ---
 
-### `system(command: string) int`
+### `arch() Arch`
+
+*Native function*
+
+**Source:** [std/os/init.st:71](std/os/init.st#L71)
+
+---
+
+### `hostname() string`
+
+*Native function*
+
+**Source:** [std/os/init.st:72](std/os/init.st#L72)
+
+---
+
+### `homedir() string`
+
+*Native function*
+
+**Source:** [std/os/init.st:73](std/os/init.st#L73)
+
+---
+
+### `tmpdir() string`
+
+*Native function*
+
+**Source:** [std/os/init.st:74](std/os/init.st#L74)
+
+---
+
+### `cpuCount() int`
+
+*Native function*
+
+**Source:** [std/os/init.st:75](std/os/init.st#L75)
+
+---
+
+### `totalMemory() int`
 
 *Native function*
 
@@ -142,7 +139,39 @@ title: os
 
 ---
 
-### `getcwd() string`
+### `freeMemory() int`
+
+*Native function*
+
+**Source:** [std/os/init.st:77](std/os/init.st#L77)
+
+---
+
+### `exec(command: string, args: Array<string>) Result<int,Error>`
+
+*Native function*
+
+**Source:** [std/os/init.st:80](std/os/init.st#L80)
+
+---
+
+### `execWithOutput(command: string, args: Array<string>) Result<string,Error>`
+
+*Native function*
+
+**Source:** [std/os/init.st:81](std/os/init.st#L81)
+
+---
+
+### `spawn(command: string, args: Array<string>) Result<Process,Error>`
+
+*Native function*
+
+**Source:** [std/os/init.st:82](std/os/init.st#L82)
+
+---
+
+### `system(command: string) int`
 
 *Native function*
 
@@ -150,7 +179,15 @@ title: os
 
 ---
 
-### `getUsername() string`
+### `exit(code: int) void`
+
+*Native function*
+
+**Source:** [std/os/init.st:86](std/os/init.st#L86)
+
+---
+
+### `abort() void`
 
 *Native function*
 
@@ -158,111 +195,220 @@ title: os
 
 ---
 
+### `getcwd() string`
+
+*Native function*
+
+**Source:** [std/os/init.st:90](std/os/init.st#L90)
+
+---
+
+### `chdir(path: string) Result<void,Error>`
+
+*Native function*
+
+**Source:** [std/os/init.st:91](std/os/init.st#L91)
+
+---
+
+### `getUsername() string`
+
+*Native function*
+
+**Source:** [std/os/init.st:94](std/os/init.st#L94)
+
+---
+
 ### `getUserHome() string`
 
 *Native function*
 
-**Source:** [std/os/init.st:88](std/os/init.st#L88)
+**Source:** [std/os/init.st:95](std/os/init.st#L95)
 
 ---
 
-### `getEnvOr(key: string, defaultValue: string) string`
+### `signal(sig: int, handler: Function) void`
+
+*Native function*
 
 **Source:** [std/os/init.st:98](std/os/init.st#L98)
 
 ---
 
+### `getEnvOr(key: string, defaultValue: string) string`
+
+**Source:** [std/os/init.st:105](std/os/init.st#L105)
+
+---
+
 ### `hasEnv(key: string) bool`
 
-**Source:** [std/os/init.st:107](std/os/init.st#L107)
+**Source:** [std/os/init.st:114](std/os/init.st#L114)
+
+---
+
+### `run(command: string) Result<string,Error>`
+
+**Source:** [std/os/init.st:119](std/os/init.st#L119)
+
+---
+
+### `runWithArgs(command: string, args: Array<string>) Result<string,Error>`
+
+**Source:** [std/os/init.st:124](std/os/init.st#L124)
 
 ---
 
 ### `runSuccess(command: string) bool`
 
-**Source:** [std/os/init.st:122](std/os/init.st#L122)
+**Source:** [std/os/init.st:129](std/os/init.st#L129)
 
 ---
 
 ### `getSystemInfo() SystemInfo`
 
-**Source:** [std/os/init.st:140](std/os/init.st#L140)
+**Source:** [std/os/init.st:147](std/os/init.st#L147)
 
 ---
 
 ### `isLinux() bool`
 
-**Source:** [std/os/init.st:152](std/os/init.st#L152)
+**Source:** [std/os/init.st:159](std/os/init.st#L159)
 
 ---
 
 ### `isDarwin() bool`
 
-**Source:** [std/os/init.st:156](std/os/init.st#L156)
+**Source:** [std/os/init.st:163](std/os/init.st#L163)
 
 ---
 
 ### `isWindows() bool`
 
-**Source:** [std/os/init.st:160](std/os/init.st#L160)
+**Source:** [std/os/init.st:167](std/os/init.st#L167)
+
+---
+
+### `joinPath(parts: Array<string>) string`
+
+**Source:** [std/os/init.st:172](std/os/init.st#L172)
 
 ---
 
 ### `expandPath(path: string) string`
 
-**Source:** [std/os/init.st:170](std/os/init.st#L170)
+**Source:** [std/os/init.st:177](std/os/init.st#L177)
 
 ---
 
-### `which(command: string) string`
+### `which(command: string) string?`
 
-**Source:** [std/os/init.st:178](std/os/init.st#L178)
+**Source:** [std/os/init.st:185](std/os/init.st#L185)
 
 ---
 
 ### `commandExists(command: string) bool`
 
-**Source:** [std/os/init.st:194](std/os/init.st#L194)
+**Source:** [std/os/init.st:201](std/os/init.st#L201)
 
 ---
 
-### `get(key: string) string`
+### `shell(command: string) Result<string,Error>`
 
-**Source:** [std/os/init.st:235](std/os/init.st#L235)
+**Source:** [std/os/init.st:206](std/os/init.st#L206)
+
+---
+
+### `pipe(commands: Array<string>) Result<string,Error>`
+
+**Source:** [std/os/init.st:214](std/os/init.st#L214)
 
 ---
 
 ### `newEnvironment() Environment`
 
-**Source:** [std/os/init.st:264](std/os/init.st#L264)
+**Source:** [std/os/init.st:271](std/os/init.st#L271)
+
+---
+
+### `withEnv(vars: Map<string,string>, action: Function) void`
+
+**Source:** [std/os/init.st:276](std/os/init.st#L276)
 
 ---
 
 ### `getCurrentProcess() Process`
 
-**Source:** [std/os/init.st:285](std/os/init.st#L285)
+**Source:** [std/os/init.st:293](std/os/init.st#L293)
 
 ---
 
 ### `uptime() int`
 
-**Source:** [std/os/init.st:295](std/os/init.st#L295)
+**Source:** [std/os/init.st:303](std/os/init.st#L303)
+
+---
+
+### `loadAverage() Array<double>`
+
+**Source:** [std/os/init.st:319](std/os/init.st#L319)
 
 ---
 
 ### `pathSeparator() string`
 
-**Source:** [std/os/init.st:325](std/os/init.st#L325)
+**Source:** [std/os/init.st:333](std/os/init.st#L333)
 
 ---
 
 ### `lineEnding() string`
 
-**Source:** [std/os/init.st:330](std/os/init.st#L330)
+**Source:** [std/os/init.st:338](std/os/init.st#L338)
 
 ---
 
 ## Classes
+
+### Class: `Process`
+
+**Properties:**
+
+- `pid: int`
+- `ppid: int`
+- `command: string`
+- `args: Array<string>`
+
+**Methods:**
+
+#### `kill(signal: int) Result<void,Error>`
+
+#### `wait() int`
+
+**Source:** [std/os/init.st:29](std/os/init.st#L29)
+
+---
+
+### Class: `EnvVars`
+
+**Properties:**
+
+- `vars: Map<string,string>`
+
+**Methods:**
+
+#### `get(key: string) string`
+
+#### `set(key: string, value: string) void`
+
+#### `unset(key: string) void`
+
+#### `has(key: string) bool`
+
+#### `all() Map<string,string>`
+
+**Source:** [std/os/init.st:39](std/os/init.st#L39)
+
+---
 
 ### Class: `SystemInfo`
 
@@ -275,9 +421,73 @@ title: os
 - `totalMemory: int`
 - `freeMemory: int`
 
-**Source:** [std/os/init.st:131](std/os/init.st#L131)
+**Source:** [std/os/init.st:138](std/os/init.st#L138)
 
 ---
 
+### Class: `Environment`
+
+**Properties:**
+
+- `vars: Map<string,string>`
+- `originalVars: Map<string,string>`
+
+**Methods:**
+
+#### `constructor() void`
+
+#### `get(key: string) string`
+
+#### `set(key: string, value: string) void`
+
+#### `unset(key: string) void`
+
+#### `restore() void`
+
+#### `snapshot() Map<string,string>`
+
+**Source:** [std/os/init.st:233](std/os/init.st#L233)
+
+---
+
+## Enums
+
+### Enum: `Platform`
+
+**Variants:**
+
+- `LINUX`
+- `DARWIN`
+- `WINDOWS`
+- `BSD`
+- `UNKNOWN`
 
 
+---
+
+### Enum: `Arch`
+
+**Variants:**
+
+- `AMD64`
+- `ARM64`
+- `X86`
+- `ARM`
+- `UNKNOWN`
+
+
+---
+
+## Variables
+
+- `SIGINT: `
+
+- `SIGTERM: `
+
+- `SIGKILL: `
+
+- `SIGHUP: `
+
+- `SIGUSR1: `
+
+- `SIGUSR2: `

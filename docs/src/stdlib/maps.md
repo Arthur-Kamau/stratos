@@ -63,9 +63,15 @@ fn main() {
     val port = config["port"];
     println("Port: $port");  // Port: 8080
 
-    // get() is safe: it gives None for a missing key
-    println(config.get("host"));     // localhost
-    println(config.get("timeout"));  // None
+    // get() is safe: it gives an Optional, None for a missing key
+    println(config.get("host"));             // Some("localhost")
+    println(config.get("timeout"));          // None
+    println(config.get("timeout") ?: "30");  // 30
+
+    when (config.get("port")) {
+        Some(p) -> println("port " + p);     // port 8080
+        None -> println("no port");
+    }
 
     // has() tests for a key
     println(config.has("host"));     // true
@@ -74,7 +80,7 @@ fn main() {
 ```
 
 ::: warning Missing keys
-`config["timeout"]` on a key that is not in the map is a runtime error: `Key not found in map: "timeout"`. It can be caught with `try`/`catch`. Check with `has` when the key may be absent.
+`config["timeout"]` on a key that is not in the map is a runtime error: `Key not found in map: "timeout"`. It can be caught with `try`/`catch`. Use `get` (with `?:` or `when`) or check with `has` when the key may be absent.
 :::
 
 ## Removing Values
@@ -105,6 +111,14 @@ fn main() {
     println(scores.length());           // 2
     println(scores.isEmpty());          // false
     println(scores.containsValue(85));  // true
+
+    // first() and last() give the entry with the smallest and largest key
+    println(scores.first());            // Some(Pair { first: "art", second: 85 })
+    val top = scores.last().unwrap();
+    println(top.first + ": " + top.second);  // math: 90
+
+    val empty: map<string, int> = {};
+    println(empty.first());             // None
 }
 ```
 
@@ -130,10 +144,15 @@ fn main() {
         total += value;
     }
     println("Total: " + total);  // Total: 245
+
+    // entries() gives key-value pairs, also in key order
+    for entry in scores.entries() {
+        println(entry.first + " = " + entry.second);
+    }
 }
 ```
 
-Output of the loop:
+Output of the first loop:
 ```
 art: 85
 math: 90
@@ -223,7 +242,9 @@ fn main() {
 |-----------|--------|-------|
 | Create | `{"key": value}`, `{1: value}` | Annotate the type: `map<string, int>` |
 | Read | `m["key"]` | Runtime error if the key is missing |
-| Safe read | `m.get("key")` | `None` if the key is missing |
+| Safe read | `m.get("key")` | `Some(value)`, or `None` if the key is missing |
+| First, last | `m.first()`, `m.last()` | `Some(Pair)` by key order, `None` for an empty map |
+| Entries | `m.entries()` | `Array` of pairs (`.first`, `.second`) in key order |
 | Write | `m["key"] = value`, `m.set("key", value)`, `m.put("key", value)` | Adds or replaces |
 | Has key | `m.has("key")`, `m.containsKey("key")` | Returns `bool` |
 | Has value | `m.containsValue(value)` | Returns `bool` |
@@ -236,10 +257,6 @@ fn main() {
 | Iterate | `for key in m { ... }` | Keys in sorted order |
 | Merge | `m.merge(other)` | Copies `other`'s entries into `m` |
 | Compare | `a == b` | True when both hold the same entries |
-
-::: warning Limits
-The `None` that `get` returns for a missing key prints as `None` but does not yet behave like one: `m.get("k") ?: fallback` and `m.get("k") == None` do not work, so test with `has`. A map with integer keys prints its keys quoted (`{"1": "one"}`). `first()` and `last()` are not usable (`Type error calling maps.first()`), and `entries()` returns its pairs in no particular order: iterate with `for key in m` instead.
-:::
 
 ## See Also
 
