@@ -754,7 +754,7 @@ fn main() {
             <p class="mb-4">Arrays store multiple values of the same type.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Array literals: <code>[1, 2, 3]</code></li>
-                <li>Type annotations: <code>Array&lt;int&gt;</code></li>
+                <li>Type annotations: <code>Array&lt;int&gt;</code>; an element of another type is an error, and the program does not run</li>
                 <li>Index access: <code>arr[0]</code> (zero-based)</li>
                 <li>Length: <code>arr.length()</code></li>
             </ul>
@@ -764,6 +764,9 @@ fn main() {
 fn main() {
     // Array literal with type annotation
     val numbers: Array<int> = [1, 2, 3, 4, 5];
+
+    // Every element must match the declared type: this line would be rejected
+    // val mixed: Array<int> = [1, 2, "three"];
 
     // Type inferred array
     val names = ["Alice", "Bob", "Charlie"];
@@ -893,8 +896,9 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><code>Some(value)</code> - Create with a value</li>
                 <li><code>None</code> - No value</li>
-                <li>Pattern match with <code>when</code>: <code>Some(name) -&gt; ...</code> and <code>None -&gt; ...</code></li>
-                <li><code>.isSome()</code>, <code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
+                <li>Pattern match with <code>when</code>: <code>Some(name) -&gt; ...</code> and <code>None -&gt; ...</code>. A <code>when</code> used as a value needs both arms, or an <code>else</code></li>
+                <li>Reading a field of an Optional is an error until you have checked it: after <code>if (user != None)</code> or <code>if (user.isSome())</code>, <code>user.name</code> is allowed</li>
+                <li><code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Get the value</li>
                 <li><code>optional?.field</code> - Read a field only when there is a value; otherwise the result is <code>None</code></li>
                 <li><code>optional ?: fallback</code> - Use the fallback when there is no value</li>
                 <li><code>optional ?: return ...</code> - Leave the function when there is no value (<code>throw</code>, <code>break</code> and <code>continue</code> work too)</li>
@@ -935,10 +939,11 @@ fn main() {
     println(describe(2));
     println(describe(99));
 
-    // Check and unwrap
+    // An Optional may be None, so user1.name alone is rejected.
+    // Check first; inside the if, user1 is known to hold a value
     val user1 = findUser(1);
-    if (user1.isSome()) {
-        println("Found: \${user1.unwrap().name}");
+    if (user1 != None) {
+        println("Found: \${user1.name}");
     }
 
     // ?. reads a field only when there is a value
@@ -964,7 +969,8 @@ fn main() {
                 <li><code>Ok(value)</code> - Create success</li>
                 <li><code>Err(message)</code> - Create error</li>
                 <li>Pattern match with <code>Ok(value)</code> and <code>Err(error)</code></li>
-                <li><code>expect result else { ... }</code> gives the value of an <code>Ok</code>, or runs the block on <code>Err</code></li>
+                <li><code>expect result else { ... }</code> gives the value of an <code>Ok</code>, or runs the block on <code>Err</code>. The block must leave, for example with <code>return</code></li>
+                <li><code>expect result else (problem) { ... }</code> also names what went wrong, here the value inside the <code>Err</code></li>
                 <li><code>.isOk()</code>, <code>.isErr()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
                 <li>More explicit than exceptions</li>
             </ul>
@@ -994,12 +1000,22 @@ fn half(n: int) int {
     return result;
 }
 
+// else (name) also tells you what went wrong
+fn ratio(a: int, b: int) string {
+    val value = expect divide(a, b) else (problem) {
+        return "No ratio: $problem";
+    };
+    return "Ratio: $value";
+}
+
 fn main() {
     show(10, 2);
     show(10, 0);
     show(20, 4);
 
     println("Half of 8: \${half(8)}");
+    println(ratio(8, 2));
+    println(ratio(8, 0));
 
     // Check a Result, or take its value with a fallback
     val good = divide(9, 3);
@@ -1025,6 +1041,7 @@ fn main() {
                 <li><code>catch (e: Error)</code> also catches every class that extends <code>Error</code>, so put the specific clause first</li>
                 <li>Dividing by zero throws an <code>Error</code> that you can catch</li>
                 <li><code>finally { ... }</code> runs whether or not an error was thrown</li>
+                <li>An error that nothing catches stops the program and prints the chain of calls that led to it</li>
             </ul>
         `,
         initialCode: `package main;
@@ -1083,7 +1100,7 @@ fn main() {
                 <li><code>use name;</code> imports a module</li>
                 <li><code>use strings as str;</code> gives the module a shorter name</li>
                 <li><code>use time.{date, isLeapYear};</code> brings chosen names in, to use without a prefix</li>
-                <li>Standard library: <code>math</code>, <code>strings</code>, <code>time</code>, <code>json</code>, <code>log</code>, <code>io</code>, etc.</li>
+                <li>Standard library: <code>math</code>, <code>strings</code>, <code>time</code>, <code>json</code>, <code>log</code>, <code>io</code>, <code>collections</code> (lists, sets, queues and stacks: <code>listOf</code>, <code>setOf</code>, <code>newQueue</code>, <code>newStack</code>), etc.</li>
                 <li>Access with <code>module.function()</code> syntax</li>
             </ul>
         `,
@@ -1100,14 +1117,13 @@ fn main() {
     println("max(3, 7) = \${math.max(3, 7)}");
 
     // Strings module, under the shorter name str
-    val upper = str.toUpper("hello");
-    val repeated = str.repeat("ab", 3);
-    println("Uppercase: $upper");
-    println("Repeated: $repeated");
+    println("Uppercase: \${str.toUpper("hello")}");
+    println("Repeated: \${str.repeat("ab", 3)}");
 
     // Names picked out of the time module need no prefix
     val launch = date(2024, 2, 29);
     println("Launch day: \${launch.format(DateOnly)}");
+    println("Written out: \${launch.format("Monday, January 2, 2006")}");
     println("Leap year: \${isLeapYear(2024)}");
 
     println("\\nModules are powerful!");
@@ -1364,6 +1380,7 @@ fn main() {
                 <li>Call the parent constructor with <code>super(...)</code></li>
                 <li>The child has the parent's fields and methods</li>
                 <li>Override methods to customize behavior; <code>super.method()</code> calls the parent's version</li>
+                <li>Mark an overriding method with <code>override</code>: it is then an error if no parent has a method with that name</li>
                 <li>A child object can be used wherever the parent type is expected</li>
             </ul>
         `,
@@ -1394,8 +1411,9 @@ class Dog : Animal {
         this.breed = breed;
     }
 
-    // Override parent method
-    pub fn speak() {
+    // override says this replaces a parent method;
+    // a misspelt name is then an error instead of a new method
+    pub override fn speak() {
         println("\${this.name} the \${this.breed} barks: Woof!");
     }
 
@@ -1409,7 +1427,7 @@ class Cat : Animal {
         super(name);
     }
 
-    pub fn speak() {
+    pub override fn speak() {
         // Call the parent's version, then add to it
         super.speak();
         println("...and that sound is: Meow!");
@@ -1494,6 +1512,8 @@ fn main() {
                 <li>Define named constants</li>
                 <li>Variants can hold data: <code>Circle(radius: int)</code></li>
                 <li>Pattern match with <code>when</code>, writing the full name: <code>Direction.NORTH -&gt; ...</code></li>
+                <li>A <code>when</code> used as a value must cover every variant or have an <code>else</code>; leaving one out is an error</li>
+                <li>An enum value prints as its name: <code>Direction.NORTH</code></li>
                 <li>Type-safe alternatives to magic strings/numbers</li>
             </ul>
         `,
@@ -1533,6 +1553,9 @@ fn area(shape: Shape) int {
 
 fn main() {
     val heading = Direction.NORTH;
+
+    // An enum value prints as its name
+    println("Heading: $heading");
     println("Direction: \${describeDirection(heading)}");
     println("Is north: \${heading == Direction.NORTH}");
     println("Is south: \${heading == Direction.SOUTH}");
@@ -1540,6 +1563,7 @@ fn main() {
     println("Circle area: \${area(Shape.Circle(2))}");
     println("Rect area: \${area(Shape.Rect(4, 5))}");
     println("Empty area: \${area(Shape.Empty)}");
+    println("A shape: \${Shape.Rect(4, 5)}");
 }`
     },
     {
@@ -1706,42 +1730,38 @@ fn main() {
                 <li><code>wg.done()</code> - Decrement count (call when done)</li>
                 <li><code>wg.wait()</code> - Block until count is zero</li>
                 <li>Combine with <code>defer</code> for safety</li>
-                <li>Goroutines finish in any order, so collect their results through a channel</li>
+                <li><code>concurrent.newAtomicInt(0)</code> makes a number that goroutines can change safely: <code>.add(n)</code> to change it, <code>.load()</code> to read it</li>
             </ul>
         `,
         initialCode: `package main;
 
 use concurrent;
 
-fn task(id: int, wg: WaitGroup, results: Channel<int>) {
+fn task(id: int, wg: WaitGroup, total: AtomicInt) {
     defer wg.done();
 
-    // Pretend to work, then report a result
+    // Pretend to work, then add a result to the shared total
     concurrent.sleep(50);
-    results.send(id * id);
+    total.add(id * id);
 }
 
 fn main() {
     val wg = WaitGroup();
     val numTasks = 4;
-    val results = Channel<int>(numTasks);
+
+    // An AtomicInt is a number that goroutines can change safely
+    val total = concurrent.newAtomicInt(0);
 
     println("Starting $numTasks tasks and waiting for them...");
 
     for id in 1..=numTasks {
         wg.add(1);
-        go task(id, wg, results);
+        go task(id, wg, total);
     }
     wg.wait();
 
     println("All tasks complete!");
-
-    // The tasks finish in any order, so add the results up
-    var total = 0;
-    for i in 0..numTasks {
-        total += results.receive();
-    }
-    println("Sum of squares 1..$numTasks: $total");
+    println("Sum of squares 1..$numTasks: \${total.load()}");
 }`
     },
     {
@@ -1959,6 +1979,7 @@ fn main() {
                 <li><strong>Error Handling:</strong> Prefer Result/Optional over exceptions</li>
                 <li><strong>Defer:</strong> Use for cleanup operations</li>
                 <li><strong>Concurrency:</strong> Prefer channels over shared memory</li>
+                <li><strong>Testing:</strong> Put tests in files ending in <code>_test.st</code> and run them with <code>stratos test</code> on your own machine (this tutorial only runs programs)</li>
             </ul>
         `,
         initialCode: `package main;
