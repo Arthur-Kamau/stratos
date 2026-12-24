@@ -571,6 +571,8 @@ fn main() {
 }
 ```
 
+The synchronisation types can also be constructed by name: `AtomicInt(0)`, `Semaphore(2)`, `RWMutex()`, `Once()` (as well as `Mutex()` and `WaitGroup()`).
+
 Timers and tickers from the `time` module can also be `select` cases (`case t <- ticker:`); see the [standard library reference](/reference/stdlib#timers-and-tickers).
 
 ## Thread Utilities

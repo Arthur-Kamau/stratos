@@ -310,9 +310,32 @@ fn main() {
 }
 ```
 
-::: warning Checked access covers class members
-This works for the fields and methods of class instances, as above. For an optional `string` or number the check is accepted but the value is not unwrapped yet: `if s != None { s.length() }` and `if n != None { n + 1 }` fail at run time. Use `s?.length()`, `s ?: ""`, `unwrap()` or `when` for those.
-:::
+Checked access works for every type, not only class instances. Inside the check the name stands for the value itself, so printing it shows the value rather than `Some(...)`:
+
+```stratos
+package main;
+
+fn length(text: string?) int {
+    if text != None {
+        println(text);          // abc (not Some("abc"))
+        return text.length();
+    }
+    return 0;
+}
+
+fn next(n: int?) int {
+    if n == None {
+        return 0;
+    }
+    return n + 1;
+}
+
+fn main() {
+    println(length(Some("abc")));   // 3
+    println(length(None));          // 0
+    println(next(Some(4)));         // 5
+}
+```
 
 Assigning `None` to something that is not optional is also a compile error: `None cannot be assigned to 's': its type is 'string'. Declare it as 'string?' to allow None.`
 
@@ -615,7 +638,7 @@ fn main() {
 | Default operator | `value ?: default` | The value, or the default if empty |
 | Safe cast | `x as? Type` | `Some(value)`, or `None` if the cast fails |
 | Early exit | `a ?: return x` | Also `throw`, `break`, `continue` |
-| Checked access | `if u != None { u.name }` | Members of a class instance after a check |
+| Checked access | `if x != None { ... }` | Inside, `x` is the value itself |
 | Expect | `val v = expect f() else { return; };` | Unwrap or leave |
 
 ## Summary

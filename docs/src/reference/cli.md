@@ -44,7 +44,7 @@ stratos compile hello.st
 ./build/hello
 ```
 
-The standard library must be findable at build time (see [Locating the standard library](#locating-the-standard-library)); otherwise the command stops with `Error: cannot find the standard library to put in the executable.`
+The standard library is looked up the same way as for `stratos run` (see [Locating the standard library](#locating-the-standard-library)).
 
 **Usage:**
 ```bash
@@ -125,7 +125,7 @@ stratos check <directory>          # every .st and .stui file under it
 stratos check <path> --syntax      # lexer and parser only, no semantic analysis
 ```
 
-`--syntax` (written after the path) is useful for fragments that do not form a whole program: it reports syntax errors but not undefined names or type errors.
+`--syntax` (before or after the path) is useful for fragments that do not form a whole program: it reports syntax errors but not undefined names or type errors.
 
 **Examples:**
 ```bash
@@ -382,6 +382,18 @@ Display help information.
 stratos --help
 stratos -h
 ```
+
+### stratos --features
+
+Report what this build supports, one item per line:
+
+```bash
+stratos --features
+# gui yes
+# net yes
+```
+
+`gui no` means the binary was built without SDL2: windows and widgets are unavailable, while signals and stores still work. `net no` is shown when `STRATOS_NO_NET=1` is set.
 
 ### stratos --version
 

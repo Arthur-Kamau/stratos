@@ -76,10 +76,15 @@ Follow the build instructions in the main README to set up your development envi
 
 - Write tests for new features
 - Ensure all existing tests pass
-- Run the test suite before submitting:
+- Run the suites before submitting (CI runs the same ones on every push):
   ```bash
-  stratos test
+  scripts/test-lang.sh --fmt             # language conformance cases in tests/lang/
+  scripts/test-cli.sh                    # the stratos command itself
+  scripts/test-all.sh                    # every project under examples/
+  python3 scripts/std-natives.py         # std declarations all have an implementation
+  python3 scripts/check-doc-snippets.py  # Stratos code in the docs parses
   ```
+- `stratos test` runs the `*_test.st` files of a Stratos project
 
 ### Commit Messages
 

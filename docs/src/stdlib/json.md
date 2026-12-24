@@ -59,7 +59,7 @@ title: json
 
 ---
 
-### `writeToFile(value: JsonValue, path: string) Result<void,Error>`
+### `getStringPath(value: JsonValue, path: string) string`
 
 *Native function*
 
@@ -67,15 +67,15 @@ title: json
 
 ---
 
-### `jsonNull() JsonValue`
+### `writeToFile(value: JsonValue, path: string) Result<void,Error>`
 
 *Native function*
 
-**Source:** [std/encoding/json/init.st:81](std/encoding/json/init.st#L81)
+**Source:** [std/encoding/json/init.st:79](std/encoding/json/init.st#L79)
 
 ---
 
-### `jsonBool(value: bool) JsonValue`
+### `jsonNull() JsonValue`
 
 *Native function*
 
@@ -83,7 +83,7 @@ title: json
 
 ---
 
-### `jsonNumber(value: double) JsonValue`
+### `jsonBool(value: bool) JsonValue`
 
 *Native function*
 
@@ -91,7 +91,7 @@ title: json
 
 ---
 
-### `jsonNumberInt(value: int) JsonValue`
+### `jsonNumber(value: double) JsonValue`
 
 *Native function*
 
@@ -99,7 +99,7 @@ title: json
 
 ---
 
-### `jsonString(value: string) JsonValue`
+### `jsonNumberInt(value: int) JsonValue`
 
 *Native function*
 
@@ -107,7 +107,7 @@ title: json
 
 ---
 
-### `jsonArray(values: Array<JsonValue>) JsonValue`
+### `jsonString(value: string) JsonValue`
 
 *Native function*
 
@@ -115,7 +115,7 @@ title: json
 
 ---
 
-### `jsonObject(entries: any) JsonValue`
+### `jsonArray(values: Array<JsonValue>) JsonValue`
 
 *Native function*
 
@@ -123,15 +123,15 @@ title: json
 
 ---
 
-### `newEncoder(indent: string, sortKeys: bool) JsonEncoder`
+### `jsonObject(entries: any) JsonValue`
 
 *Native function*
 
-**Source:** [std/encoding/json/init.st:90](std/encoding/json/init.st#L90)
+**Source:** [std/encoding/json/init.st:88](std/encoding/json/init.st#L88)
 
 ---
 
-### `newDecoder(allowComments: bool, allowTrailingCommas: bool) JsonDecoder`
+### `newEncoder(indent: string, sortKeys: bool) JsonEncoder`
 
 *Native function*
 
@@ -139,39 +139,47 @@ title: json
 
 ---
 
+### `newDecoder(allowComments: bool, allowTrailingCommas: bool) JsonDecoder`
+
+*Native function*
+
+**Source:** [std/encoding/json/init.st:92](std/encoding/json/init.st#L92)
+
+---
+
 ### `quickParse(json: string) Result<JsonValue,Error>`
 
-**Source:** [std/encoding/json/init.st:98](std/encoding/json/init.st#L98)
+**Source:** [std/encoding/json/init.st:99](std/encoding/json/init.st#L99)
 
 ---
 
 ### `quickStringify(value: JsonValue) string`
 
-**Source:** [std/encoding/json/init.st:103](std/encoding/json/init.st#L103)
+**Source:** [std/encoding/json/init.st:104](std/encoding/json/init.st#L104)
 
 ---
 
 ### `jsonMarshal(obj: any) string`
 
-**Source:** [std/encoding/json/init.st:108](std/encoding/json/init.st#L108)
+**Source:** [std/encoding/json/init.st:109](std/encoding/json/init.st#L109)
 
 ---
 
 ### `validate(json: string) bool`
 
-**Source:** [std/encoding/json/init.st:140](std/encoding/json/init.st#L140)
+**Source:** [std/encoding/json/init.st:141](std/encoding/json/init.st#L141)
 
 ---
 
 ### `pretty(json: JsonValue) string`
 
-**Source:** [std/encoding/json/init.st:145](std/encoding/json/init.st#L145)
+**Source:** [std/encoding/json/init.st:146](std/encoding/json/init.st#L146)
 
 ---
 
 ### `minify(json: string) string`
 
-**Source:** [std/encoding/json/init.st:150](std/encoding/json/init.st#L150)
+**Source:** [std/encoding/json/init.st:151](std/encoding/json/init.st#L151)
 
 ---
 

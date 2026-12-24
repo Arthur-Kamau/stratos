@@ -59,15 +59,16 @@ Stratos checks types before a program runs. `stratos check` and `stratos run` bo
 | Unknown type name | `val u: Usr = ...` | `Unknown type 'Usr': no class, struct, enum, interface or type alias with that name is declared.` |
 | Two functions with the same name | `fn f() {}` twice | `Function 'f' is already defined in this file.` |
 | Call to a function a module does not have | `math.cube(2.0)` | `Module 'math' has no function 'cube'.` |
-| Wrong number of arguments, or an unknown argument name | `f(1, 2)`, `f(b: 1)` | `'f' takes 1 argument, found 2.` / `'f' has no parameter named 'b'.` |
+| Wrong number of arguments, or an unknown argument name (functions, constructors, methods) | `f(1, 2)`, `f(b: 1)`, `a.m(1, 2)` | `'f' takes 1 argument, found 2.` / `'f' has no parameter named 'b'.` / `'A.m' takes 1 argument, found 2.` |
+| Wrong payload in `Some`, `Ok` or `Err` | `fn f() int? { return Some("x"); }` | `Some(...) holds a value of type 'string', but the function is declared to return 'int?': Some must hold a value of type 'int'.` |
 | Wrong element type in a typed array or map literal | `val xs: Array<string> = ["a", 1];` | `Type mismatch: element 2 of 'xs' is of type 'int', but 'xs' is declared as 'Array<string>'.` |
 | `None` where the type is not optional | `val s: string = None;` | `None cannot be assigned to 's': its type is 'string'. Declare it as 'string?' to allow None.` |
 | Member access on an Optional that was not checked | `user.name` where `user: User?` | `'user' may be None (its type is 'User?'): use 'user?.name', or check it first (if user != None { ... }).` |
-| A `when` used as a value that misses a case | `val s = when (c) { C.A -> 1; };` | `This 'when' is used as a value but does not cover every case: C.B is missing.` |
+| A `when` used as a value that misses a case, or has no `else` over an `int` or `string` | `val s = when (c) { C.A -> 1; };` | `This 'when' is used as a value but does not cover every case: C.B is missing.` |
 | Selective import of a name the module lacks | `use strings.{nope};` | `Module 'strings' has no 'nope' to import.` |
 | Using a private class member from outside | `account.balance` | `Member 'balance' is private ...` |
 
-Classes are also checked against the interfaces they implement, and struct literals against the struct's fields. See [Object-Oriented Programming](/guide/oop).
+Argument counts, names and primitive types are checked for your own functions, constructors and methods and for standard library functions written in Stratos. A function you define takes precedence over a built-in function of the same name. Classes are also checked against the interfaces they implement, and struct literals against the struct's fields. See [Object-Oriented Programming](/guide/oop).
 
 The missing-return check understands code that always returns: an `if`/`else` chain or an exhaustive `when` whose every branch returns, and a `throw`, count as returning. A `loop` that contains a `break` does not, because the function can continue after it.
 

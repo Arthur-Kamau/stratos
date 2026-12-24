@@ -638,7 +638,7 @@ Stratos supports documentation comments for generating API documentation:
 ```stratos
 /// Calculates the factorial of a number.
 /// @param n The number to calculate factorial for
-/// @return The factorial of n
+/// @returns The factorial of n
 fn factorial(n: int) int {
     if (n <= 1) return 1;
     return n * factorial(n - 1);
@@ -652,7 +652,7 @@ fn factorial(n: int) int {
  * Represents a user in the system.
  *
  * This class handles user authentication and profile management.
- * Use the static create() method to instantiate new users.
+ * Create one with User(name, email).
  */
 class User {
     var name: string;
@@ -669,6 +669,8 @@ class User {
     }
 }
 ```
+
+Both forms can be written on class members (fields, methods and constructors) as well as on top-level declarations. `stratos doc generate` reads them, including the `@param` and `@returns` tags, into the generated pages.
 
 ## Visibility Modifiers
 

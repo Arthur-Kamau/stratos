@@ -348,7 +348,7 @@ fn main() {
 }
 ```
 
-- `override` is optional, but when it is written the compiler checks it: `'f' is marked 'override', but no parent class or interface of 'K' has a method with that name.`
+- `override` is optional and may be written before or after `pub` (`pub override fn` or `override pub fn`). When it is written the compiler checks it: `'f' is marked 'override', but no parent class or interface of 'K' has a method with that name.`
 - If a subclass constructor does not call `super(...)`, the parent's constructor that takes no arguments runs first. When the parent constructor needs arguments, call `super(...)` yourself.
 
 ## Field Defaults and Printing

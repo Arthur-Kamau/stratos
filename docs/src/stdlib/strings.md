@@ -283,3 +283,139 @@ title: strings
 **Source:** [std/strings/init.st:285](std/strings/init.st#L285)
 
 ---
+
+### `join(parts: Array<string>, separator: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:339](std/strings/init.st#L339)
+
+---
+
+### `count(s: string, substr: string) int`
+
+*Native function*
+
+**Source:** [std/strings/init.st:340](std/strings/init.st#L340)
+
+---
+
+### `lastIndexOf(s: string, substr: string) int`
+
+*Native function*
+
+**Source:** [std/strings/init.st:341](std/strings/init.st#L341)
+
+---
+
+### `get(s: string, index: int) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:342](std/strings/init.st#L342)
+
+---
+
+### `compare(a: string, b: string) int`
+
+*Native function*
+
+**Source:** [std/strings/init.st:343](std/strings/init.st#L343)
+
+---
+
+### `equals(a: string, b: string) bool`
+
+*Native function*
+
+**Source:** [std/strings/init.st:344](std/strings/init.st#L344)
+
+---
+
+### `equalsIgnoreCase(a: string, b: string) bool`
+
+*Native function*
+
+**Source:** [std/strings/init.st:345](std/strings/init.st#L345)
+
+---
+
+### `isBlank(s: string) bool`
+
+*Native function*
+
+**Source:** [std/strings/init.st:346](std/strings/init.st#L346)
+
+---
+
+### `reverse(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:347](std/strings/init.st#L347)
+
+---
+
+### `toTitle(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:348](std/strings/init.st#L348)
+
+---
+
+### `toString(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:349](std/strings/init.st#L349)
+
+---
+
+### `padLeft(s: string, length: int, pad: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:350](std/strings/init.st#L350)
+
+---
+
+### `padRight(s: string, length: int, pad: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:351](std/strings/init.st#L351)
+
+---
+
+### `trimLeft(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:352](std/strings/init.st#L352)
+
+---
+
+### `trimRight(s: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:353](std/strings/init.st#L353)
+
+---
+
+### `trimPrefix(s: string, prefix: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:354](std/strings/init.st#L354)
+
+---
+
+### `trimSuffix(s: string, suffix: string) string`
+
+*Native function*
+
+**Source:** [std/strings/init.st:355](std/strings/init.st#L355)
+
+---

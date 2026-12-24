@@ -174,6 +174,14 @@ title: concurrent
 
 ---
 
+### `sleep(ms: int) void`
+
+*Native function*
+
+**Source:** [std/concurrent/init.st:359](std/concurrent/init.st#L359)
+
+---
+
 ## Classes
 
 ### Class: `Channel`

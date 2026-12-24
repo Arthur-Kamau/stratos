@@ -118,7 +118,7 @@ Built: Mar 16 2026 11:47:17
 - C++20 compiler (g++ 10+ or clang 12+)
 - CMake 3.20 or later (only for the CMake build)
 - System libraries: OpenSSL, PostgreSQL client, MySQL client, hiredis
-- Optional: SDL2 with SDL2_ttf and SDL2_image, for the GUI. When they are missing, `build.sh` and the CMake build print a note and build without GUI support.
+- Optional: SDL2 with SDL2_ttf and SDL2_image, for the GUI. When they are missing, `build.sh` and the CMake build print a note and build without GUI support. `stratos --features` shows what a binary was built with (`gui yes` or `gui no`).
 - Git
 
 ### Clone and Build

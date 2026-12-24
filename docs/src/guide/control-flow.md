@@ -341,6 +341,12 @@ A `when` that is used as a value must cover every case. For an enum that means e
 [Error] main.st:12:12: This 'when' is used as a value but does not cover every case: Light.Green is missing. Add the missing case or an 'else'.
 ```
 
+Types with an open set of values (`int`, `string` and so on) can never be covered by listing cases, so a `when` over one of them that is used as a value needs an `else`:
+
+```
+[Error] main.st:4:13: This 'when' is used as a value but has no 'else': its cases cannot cover every value of the subject. Add an 'else' case.
+```
+
 When one arm lists several alternatives, they must bind the same names (`Some(a), None -> ...` is rejected), because the body runs for any of them.
 
 ### Pattern Matching with Numbers

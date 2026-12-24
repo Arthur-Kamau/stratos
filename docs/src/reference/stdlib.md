@@ -942,7 +942,7 @@ Archives are ordinary `.zip` files with stored or deflated entries. zip64 (more 
 
 ## collections
 
-`List`, `Set`, `Queue` and `Stack` objects. Unlike the built-in arrays and maps, which are values, these are shared when assigned or passed to a function.
+`List`, `Set`, `Queue` and `Stack` objects. Unlike the built-in arrays and maps, which are values, these are shared when assigned or passed to a function. Besides the functions below they can be constructed by name: `List<int>()`, `Set<int>()`, `Queue<string>()`, `Stack<int>()`.
 
 ```stratos
 package main;

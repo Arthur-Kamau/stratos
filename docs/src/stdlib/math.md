@@ -118,7 +118,7 @@ title: math
 
 ---
 
-### `pow(x: double, y: double) double`
+### `log(x: double) double`
 
 *Native function*
 
@@ -126,7 +126,7 @@ title: math
 
 ---
 
-### `sqrt(x: double) double`
+### `pow(x: double, y: double) double`
 
 *Native function*
 
@@ -134,7 +134,7 @@ title: math
 
 ---
 
-### `cbrt(x: double) double`
+### `sqrt(x: double) double`
 
 *Native function*
 
@@ -142,15 +142,15 @@ title: math
 
 ---
 
-### `ceil(x: double) double`
+### `cbrt(x: double) double`
 
 *Native function*
 
-**Source:** [std/math/init.st:39](std/math/init.st#L39)
+**Source:** [std/math/init.st:37](std/math/init.st#L37)
 
 ---
 
-### `floor(x: double) double`
+### `ceil(x: double) double`
 
 *Native function*
 
@@ -158,7 +158,7 @@ title: math
 
 ---
 
-### `round(x: double) double`
+### `floor(x: double) double`
 
 *Native function*
 
@@ -166,7 +166,7 @@ title: math
 
 ---
 
-### `trunc(x: double) double`
+### `round(x: double) double`
 
 *Native function*
 
@@ -174,15 +174,15 @@ title: math
 
 ---
 
-### `abs(x: double) double`
+### `trunc(x: double) double`
 
 *Native function*
 
-**Source:** [std/math/init.st:45](std/math/init.st#L45)
+**Source:** [std/math/init.st:43](std/math/init.st#L43)
 
 ---
 
-### `sign(x: double) int`
+### `abs(x: double) double`
 
 *Native function*
 
@@ -190,15 +190,15 @@ title: math
 
 ---
 
-### `min(a: double, b: double) double`
+### `sign(x: double) int`
 
 *Native function*
 
-**Source:** [std/math/init.st:49](std/math/init.st#L49)
+**Source:** [std/math/init.st:47](std/math/init.st#L47)
 
 ---
 
-### `max(a: double, b: double) double`
+### `min(a: double, b: double) double`
 
 *Native function*
 
@@ -206,15 +206,15 @@ title: math
 
 ---
 
-### `random() double`
+### `max(a: double, b: double) double`
 
 *Native function*
 
-**Source:** [std/math/init.st:53](std/math/init.st#L53)
+**Source:** [std/math/init.st:51](std/math/init.st#L51)
 
 ---
 
-### `randomInt(min: int, max: int) int`
+### `random() double`
 
 *Native function*
 
@@ -222,7 +222,7 @@ title: math
 
 ---
 
-### `randomSeed(seed: int) void`
+### `randomInt(min: int, max: int) int`
 
 *Native function*
 
@@ -230,87 +230,95 @@ title: math
 
 ---
 
+### `randomSeed(seed: int) void`
+
+*Native function*
+
+**Source:** [std/math/init.st:56](std/math/init.st#L56)
+
+---
+
 ### `toRadians(degrees: double) double`
 
-**Source:** [std/math/init.st:62](std/math/init.st#L62)
+**Source:** [std/math/init.st:63](std/math/init.st#L63)
 
 ---
 
 ### `toDegrees(radians: double) double`
 
-**Source:** [std/math/init.st:66](std/math/init.st#L66)
+**Source:** [std/math/init.st:67](std/math/init.st#L67)
 
 ---
 
 ### `clamp(value: double, min_val: double, max_val: double) double`
 
-**Source:** [std/math/init.st:71](std/math/init.st#L71)
+**Source:** [std/math/init.st:72](std/math/init.st#L72)
 
 ---
 
 ### `lerp(a: double, b: double, t: double) double`
 
-**Source:** [std/math/init.st:82](std/math/init.st#L82)
+**Source:** [std/math/init.st:83](std/math/init.st#L83)
 
 ---
 
 ### `isEven(n: int) bool`
 
-**Source:** [std/math/init.st:87](std/math/init.st#L87)
+**Source:** [std/math/init.st:88](std/math/init.st#L88)
 
 ---
 
 ### `isOdd(n: int) bool`
 
-**Source:** [std/math/init.st:92](std/math/init.st#L92)
+**Source:** [std/math/init.st:93](std/math/init.st#L93)
 
 ---
 
 ### `factorial(n: int) int`
 
-**Source:** [std/math/init.st:97](std/math/init.st#L97)
+**Source:** [std/math/init.st:98](std/math/init.st#L98)
 
 ---
 
 ### `gcd(a: int, b: int) int`
 
-**Source:** [std/math/init.st:105](std/math/init.st#L105)
+**Source:** [std/math/init.st:106](std/math/init.st#L106)
 
 ---
 
 ### `lcm(a: int, b: int) int`
 
-**Source:** [std/math/init.st:115](std/math/init.st#L115)
+**Source:** [std/math/init.st:116](std/math/init.st#L116)
 
 ---
 
 ### `isPrime(n: int) bool`
 
-**Source:** [std/math/init.st:120](std/math/init.st#L120)
+**Source:** [std/math/init.st:121](std/math/init.st#L121)
 
 ---
 
 ### `sum(numbers: Array<double>) double`
 
-**Source:** [std/math/init.st:142](std/math/init.st#L142)
+**Source:** [std/math/init.st:143](std/math/init.st#L143)
 
 ---
 
 ### `average(numbers: Array<double>) double`
 
-**Source:** [std/math/init.st:151](std/math/init.st#L151)
+**Source:** [std/math/init.st:152](std/math/init.st#L152)
 
 ---
 
 ### `sortedDoubles(numbers: Array<double>) Array<double>`
 
-**Source:** [std/math/init.st:160](std/math/init.st#L160)
+**Source:** [std/math/init.st:161](std/math/init.st#L161)
 
 ---
 
 ### `median(numbers: Array<double>) double`
 
-**Source:** [std/math/init.st:165](std/math/init.st#L165)
+**Source:** [std/math/init.st:166](std/math/init.st#L166)
 
 ---
 

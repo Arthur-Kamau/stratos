@@ -253,7 +253,7 @@ fn calculate(a: int, b: int, op: string) int {
 ```
 
 ::: info Visibility Rules
-- **Top-Level Items:** Functions and classes declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. Mark a function `private fn` to keep it inside its package: `stratos check` rejects a call from another package with `'helper' is private to package 'utils' and cannot be called from another package.`
+- **Top-Level Items:** Functions and classes declared at the top level of a file are **public**. They are exported and can be used by other files that import the package. Mark a function `private fn` to keep it inside its package: `stratos run` and `stratos check` reject a call from another package with `'helper' is private to package 'utils' and cannot be called from another package.`
 - **Class Members:** In contrast, fields and methods defined within a class are **private by default**. Mark them `pub` to make them accessible from outside the class. See [Encapsulation](/guide/oop#encapsulation).
 :::
 
