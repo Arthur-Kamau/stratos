@@ -61,7 +61,9 @@ fn main() {
                 <li>Safer and makes code more predictable</li>
                 <li>Types can be inferred or explicitly declared</li>
             </ul>
-            <p class="mb-4">Note: the interpreter does not yet stop you from assigning to a <code>val</code> again, so for now this is a rule you keep yourself. Use <code>var</code> for anything that changes.</p>
+            <p class="mb-4">Assigning to a <code>val</code> a second time is an error, and the program does not run. Remove the <code>//</code> in front of <code>name = "Other";</code> and run the code to see it:</p>
+            <p class="mb-4"><code>Cannot assign to 'name': it is declared with 'val'. Declare it with 'var' to change it.</code></p>
+            <p class="mb-4">Use <code>var</code> for anything that changes.</p>
         `,
         initialCode: `package main;
 
@@ -72,7 +74,10 @@ fn main() {
     val isActive = true;
 
     // Immutable with explicit type
-    val version: double = 1.0;
+    val version: double = 1.5;
+
+    // Remove the // on the next line and run: the program is rejected
+    // name = "Other";
 
     println("Name: " + name);
     println("Age: " + age);
@@ -254,7 +259,8 @@ fn main() {
             <p class="mb-4">Stratos requires explicit type conversion. Two ways to cast:</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li><strong>Forced Cast (<code>as</code>):</strong> Use when you are sure. Throws error if invalid.</li>
-                <li><strong>Safe Cast (<code>as?</code>):</strong> Use when it might fail. Returns <code>void</code> on failure.</li>
+                <li><strong>Safe Cast (<code>as?</code>):</strong> Use when it might fail. Gives <code>None</code> on failure.</li>
+                <li><strong>Default (<code>?:</code>):</strong> <code>value ?: fallback</code> uses the fallback when the value is <code>None</code>.</li>
             </ul>
         `,
         initialCode: `package main;
@@ -268,16 +274,19 @@ fn main() {
 
     // Safe cast (success)
     val num = "123" as? int;
-    println("Parsed: $num");
+    println("Parsed: \${num ?: 0}");
 
-    // Safe cast (failure returns void)
+    // Safe cast (failure gives None)
     val invalid = "abc" as? int;
-    println("Invalid result: '$invalid'");
+    println("Invalid result: $invalid");
 
-    // Int to double promotion
+    // ?: supplies a value to use instead of None
+    println("With a default: \${invalid ?: -1}");
+
+    // Int to double
     val intVal = 42;
     val doubleVal = intVal as double;
-    println("As double: $doubleVal");
+    println("Half as double: \${doubleVal / 5}");
 }`
     },
     {
@@ -326,7 +335,7 @@ fn main() {
                 <li><code><=</code> Less than or equal to</li>
                 <li><code>>=</code> Greater than or equal to</li>
             </ul>
-            <p class="mb-4">Strings can be compared with <code>==</code>. Comparing strings with <code>!=</code>, <code>&lt;</code> or <code>&gt;</code> does not work yet.</p>
+            <p class="mb-4">All of these work on strings as well. <code>&lt;</code> and <code>&gt;</code> compare strings in alphabetical order.</p>
         `,
         initialCode: `package main;
 
@@ -341,11 +350,13 @@ fn main() {
     println("$x <= $y: \${x <= y}");
     println("$x >= $y: \${x >= y}");
 
-    // Strings can be tested for equality
+    // Strings compare the same way; < and > use alphabetical order
     val str1 = "apple";
     val str2 = "banana";
     println("'$str1' == '$str2': \${str1 == str2}");
-    println("'$str1' == 'apple': \${str1 == "apple"}");
+    println("'$str1' != '$str2': \${str1 != str2}");
+    println("'$str1' < '$str2': \${str1 < str2}");
+    println("'$str1' > '$str2': \${str1 > str2}");
 }`
     },
     {
@@ -584,7 +595,9 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Basic parameter types with type annotations</li>
                 <li>Default parameters with <code>=</code></li>
+                <li>Named arguments: <code>greet(greeting: "Hi", name: "Bob")</code></li>
                 <li>Variadic parameters with <code>...</code></li>
+                <li>Spread an array into a variadic parameter: <code>sum(...numbers)</code></li>
             </ul>
         `,
         initialCode: `package main;
@@ -607,8 +620,15 @@ fn main() {
     greet("Alice");
     greet("Bob", "Hi");
 
+    // Named arguments can be given in any order
+    greet(greeting: "Welcome", name: "Charlie");
+
     val result = sum(1, 2, 3, 4, 5);
     println("Sum: $result");
+
+    // Spread an array into a variadic parameter
+    val more = [10, 20, 30];
+    println("Sum of array: \${sum(...more)}");
 }`
     },
     {
@@ -664,11 +684,20 @@ fn main() {
                 <li>Simple lambdas: <code>(x) => x * 2</code></li>
                 <li>Multiple parameters: <code>(a, b) => a + b</code></li>
                 <li>Block body: <code>(x) => { ... return value; }</code></li>
-                <li>With types: <code>fn(x: int) int => x * x</code>. The short <code>(x) =></code> form does not take type annotations yet.</li>
+                <li>With parameter types: <code>(x: int) => x * x</code></li>
+                <li>Functions are values: pass a lambda or a named function to a parameter of type <code>fn(int) int</code></li>
                 <li>Closures capture variables from surrounding scope</li>
             </ul>
         `,
         initialCode: `package main;
+
+fn triple(x: int) int {
+    return x * 3;
+}
+
+fn applyTwice(f: fn(int) int, value: int) int {
+    return f(f(value));
+}
 
 fn main() {
     // Simple lambda
@@ -679,8 +708,8 @@ fn main() {
     val add = (a, b) => a + b;
     println("5 + 3: \${add(5, 3)}");
 
-    // With parameter and return types, use fn
-    val square = fn(x: int) int => x * x;
+    // With parameter types
+    val square = (x: int) => x * x;
     println("4 squared: \${square(4)}");
 
     // Closure (captures outer variable)
@@ -703,6 +732,10 @@ fn main() {
     val numbers = [1, 2, 3, 4, 5];
     println("Doubled: \${numbers.map((x) => x * 2)}");
     println("Even: \${numbers.filter((x) => x % 2 == 0)}");
+
+    // A named function is a value too
+    println("Square twice: \${applyTwice(square, 3)}");
+    println("Triple twice: \${applyTwice(triple, 3)}");
 }`
     },
     {
@@ -790,12 +823,14 @@ fn main() {
             <p class="mb-4">Maps store key-value pairs. Write one with braces: <code>{"key": value}</code>.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Type annotation: <code>Map&lt;string, int&gt;</code></li>
-                <li>Add or replace entries with <code>map[key] = value</code> or <code>.put(key, value)</code></li>
+                <li>Add or replace entries with <code>map[key] = value</code> or <code>.set(key, value)</code></li>
                 <li>Get values with <code>map[key]</code> or <code>.get(key)</code></li>
-                <li>Check existence with <code>.containsKey(key)</code></li>
+                <li>Check existence with <code>.has(key)</code>; remove an entry with <code>.remove(key)</code></li>
                 <li><code>.size()</code> counts the entries; <code>.keys()</code> and <code>.values()</code> return arrays</li>
+                <li><code>for key in map</code> goes through the keys</li>
+                <li>Keys can be strings or integers</li>
             </ul>
-            <p class="mb-4">The keys of a map are not kept in the order you added them.</p>
+            <p class="mb-4">A map goes through its keys in sorted order, not in the order you added them.</p>
         `,
         initialCode: `package main;
 
@@ -805,27 +840,35 @@ fn main() {
 
     // Add or replace entries
     scores["Charlie"] = 88;
-    scores.put("Dana", 72);
+    scores.set("Dana", 72);
 
     // Get values
     println("Alice's score: \${scores["Alice"]}");
     println("Dana's score: \${scores.get("Dana")}");
 
     // Check if key exists
-    println("Bob exists: \${scores.containsKey("Bob")}");
-    println("Eve exists: \${scores.containsKey("Eve")}");
+    println("Bob exists: \${scores.has("Bob")}");
+    println("Eve exists: \${scores.has("Eve")}");
+
+    // Remove an entry
+    scores.remove("Bob");
+    println("Bob exists now: \${scores.has("Bob")}");
 
     // Map size
     println("Number of entries: \${scores.size()}");
 
     // Iterate over the keys
     println("\\nAll scores:");
-    for name in scores.keys() {
+    for name in scores {
         println("  $name: \${scores[name]}");
     }
 
+    // Keys can be integers too
+    val rooms = {101: "Lab", 102: "Library"};
+    println("\\nRoom 102: \${rooms[102]}");
+
     // Print the whole map
-    println("\\n$scores");
+    println("$scores");
 }`
     },
     {
@@ -839,15 +882,22 @@ fn main() {
                 <li><code>None</code> - No value</li>
                 <li>Pattern match with <code>when</code>: <code>Some(name) -&gt; ...</code> and <code>None -&gt; ...</code></li>
                 <li><code>.isSome()</code>, <code>.unwrap()</code>, <code>.unwrapOr(default)</code> - Check and get the value</li>
+                <li><code>optional?.field</code> - Read a field only when there is a value; otherwise the result is <code>None</code></li>
+                <li><code>optional ?: fallback</code> - Use the fallback when there is no value</li>
             </ul>
         `,
         initialCode: `package main;
 
-fn findUser(id: int) Optional<string> {
+struct User {
+    name: string;
+    email: string;
+}
+
+fn findUser(id: int) Optional<User> {
     if (id == 1) {
-        return Some("Alice");
+        return Some(User { name: "Alice", email: "alice@example.com" });
     } else if (id == 2) {
-        return Some("Bob");
+        return Some(User { name: "Bob", email: "bob@example.com" });
     }
     return None;
 }
@@ -855,7 +905,7 @@ fn findUser(id: int) Optional<string> {
 fn describe(id: int) string {
     // Pattern matching with when
     return when (findUser(id)) {
-        Some(name) -> "User $id is $name";
+        Some(user) -> "User $id is \${user.name}";
         None -> "User $id not found";
     };
 }
@@ -868,12 +918,17 @@ fn main() {
     // Check and unwrap
     val user1 = findUser(1);
     if (user1.isSome()) {
-        println("Found: \${user1.unwrap()}");
+        println("Found: \${user1.unwrap().name}");
     }
 
-    // Use a default value when there is none
-    val name = findUser(99).unwrapOr("Guest");
-    println("Name: $name");
+    // ?. reads a field only when there is a value
+    // ?: gives the value to use when there is none
+    println("Email of 2: \${findUser(2)?.email ?: "unknown"}");
+    println("Email of 99: \${findUser(99)?.email ?: "unknown"}");
+
+    // unwrapOr does the same for a whole value
+    val guest = User { name: "Guest", email: "" };
+    println("Name: \${findUser(99).unwrapOr(guest).name}");
 }`
     },
     {
@@ -932,32 +987,51 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Wrap risky code in <code>try { ... }</code></li>
                 <li>Catch errors with <code>catch (e) { ... }</code></li>
-                <li>Throw errors with <code>throw Error("message")</code></li>
+                <li><code>catch (e: NotFound)</code> catches only that type; several <code>catch</code> clauses are tried in order</li>
+                <li>Throw errors with <code>throw Error("message")</code>, or throw an object of your own class</li>
+                <li>Dividing by zero throws an <code>Error</code> that you can catch</li>
                 <li><code>finally { ... }</code> runs whether or not an error was thrown</li>
             </ul>
         `,
         initialCode: `package main;
 
-fn riskyOperation(value: int) int {
-    if (value < 0) {
-        throw Error("Value cannot be negative!");
+// Any class can be thrown
+class NotFound {
+    pub val what: string;
+
+    constructor(what: string) {
+        this.what = what;
     }
-    if (value == 0) {
-        throw Error("Value cannot be zero!");
+}
+
+fn share(total: int, people: int) int {
+    if (people < 0) {
+        throw Error("People cannot be negative!");
     }
-    return 100 / value;
+    if (total == 0) {
+        throw NotFound("anything to share");
+    }
+    // Dividing by zero throws an Error by itself
+    return total / people;
+}
+
+fn attempt(total: int, people: int) {
+    try {
+        println("Each gets: \${share(total, people)}");
+    } catch (e: NotFound) {
+        println("Could not find \${e.what}");
+    } catch (e: Error) {
+        println("Caught error: \${e.message}");
+    } finally {
+        println("  (finally always runs)");
+    }
 }
 
 fn main() {
-    try {
-        println("Result: \${riskyOperation(10)}");
-        println("Result: \${riskyOperation(-5)}");
-        println("This line is skipped");
-    } catch (e) {
-        println("Caught error: \${e.message}");
-    } finally {
-        println("finally always runs");
-    }
+    attempt(100, 4);
+    attempt(100, -5);
+    attempt(100, 0);
+    attempt(0, 4);
 
     println("Program continues...");
 }`
@@ -1080,42 +1154,60 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Class Basics</h3>
             <p class="mb-4">Classes define blueprints for objects.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Fields hold data (<code>val</code> or <code>var</code>)</li>
+                <li>Fields hold data (<code>val</code> or <code>var</code>) and can have a starting value: <code>var count: int = 0;</code></li>
                 <li>Constructor initializes new instances</li>
                 <li>Methods define behavior</li>
                 <li>Use <code>this</code> to reference current instance</li>
+                <li>Fields are private to the class unless marked <code>pub</code></li>
+                <li>Mark the methods that other code may call with <code>pub</code></li>
             </ul>
         `,
         initialCode: `package main;
 
 class Person {
-    val name: string;
+    // pub members can be used from outside the class
+    pub val name: string;
+
+    // Without pub, a field is private to the class
     var age: int;
+
+    // A field can have a starting value
+    var birthdays: int = 0;
 
     constructor(name: string, age: int) {
         this.name = name;
         this.age = age;
     }
 
-    fn greet() {
+    pub fn greet() {
         println("Hello, I'm \${this.name}!");
     }
 
-    fn isAdult() bool {
+    pub fn isAdult() bool {
         return this.age >= 18;
     }
 
-    fn haveBirthday() {
+    pub fn haveBirthday() {
         this.age += 1;
+        this.birthdays++;
         println("\${this.name} is now \${this.age}!");
+    }
+
+    pub fn birthdaysSeen() int {
+        return this.birthdays;
     }
 }
 
 fn main() {
     val person = Person("Alice", 25);
     person.greet();
+    println("Name: \${person.name}");
     println("Is adult: \${person.isAdult()}");
     person.haveBirthday();
+    println("Birthdays seen: \${person.birthdaysSeen()}");
+
+    // person.age is private: this line would be rejected
+    // println(person.age);
 }`
     },
     {
@@ -1128,6 +1220,7 @@ fn main() {
                 <li>Define method signatures without implementation</li>
                 <li>Classes implement with <code>: InterfaceName</code></li>
                 <li>Enables polymorphism</li>
+                <li>A function that takes the interface accepts any class that implements it</li>
                 <li>A class can name one interface after the colon</li>
             </ul>
         `,
@@ -1145,11 +1238,11 @@ class Circle : Shape {
         this.radius = radius;
     }
 
-    fn area() double {
+    pub fn area() double {
         return 3.14159 * this.radius * this.radius;
     }
 
-    fn describe() string {
+    pub fn describe() string {
         return "Circle with radius \${this.radius}";
     }
 }
@@ -1163,21 +1256,23 @@ class Rectangle : Shape {
         this.height = height;
     }
 
-    fn area() double {
+    pub fn area() double {
         return this.width * this.height;
     }
 
-    fn describe() string {
+    pub fn describe() string {
         return "Rectangle \${this.width}x\${this.height}";
     }
 }
 
-fn main() {
-    val circle = Circle(5.0);
-    val rect = Rectangle(4.0, 6.0);
+// Works with anything that is a Shape
+fn report(shape: Shape) {
+    println("\${shape.describe()}: area = \${shape.area()}");
+}
 
-    println("\${circle.describe()}: area = \${circle.area()}");
-    println("\${rect.describe()}: area = \${rect.area()}");
+fn main() {
+    report(Circle(5.0));
+    report(Rectangle(4.0, 6.5));
 }`
     },
     {
@@ -1188,23 +1283,27 @@ fn main() {
             <p class="mb-4">Classes can inherit from other classes.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Extend with <code>class Child : Parent</code></li>
-                <li>The child has the parent's fields and sets them in its own constructor</li>
-                <li>Override methods to customize behavior</li>
+                <li>Call the parent constructor with <code>super(...)</code></li>
+                <li>The child has the parent's fields and methods</li>
+                <li>Override methods to customize behavior; <code>super.method()</code> calls the parent's version</li>
                 <li>A child object can be used wherever the parent type is expected</li>
             </ul>
-            <p class="mb-4">Not available yet: <code>super(...)</code>, and calling a parent method that the child has not overridden.</p>
         `,
         initialCode: `package main;
 
 class Animal {
-    val name: string;
+    pub val name: string;
 
     constructor(name: string) {
         this.name = name;
     }
 
-    fn speak() {
+    pub fn speak() {
         println("\${this.name} makes a sound");
+    }
+
+    pub fn introduce() {
+        println("This is \${this.name}.");
     }
 }
 
@@ -1212,28 +1311,30 @@ class Dog : Animal {
     val breed: string;
 
     constructor(name: string, breed: string) {
-        // name is a field inherited from Animal
-        this.name = name;
+        // Run the parent constructor
+        super(name);
         this.breed = breed;
     }
 
     // Override parent method
-    fn speak() {
+    pub fn speak() {
         println("\${this.name} the \${this.breed} barks: Woof!");
     }
 
-    fn fetch() {
+    pub fn fetch() {
         println("\${this.name} fetches the ball!");
     }
 }
 
 class Cat : Animal {
     constructor(name: string) {
-        this.name = name;
+        super(name);
     }
 
-    fn speak() {
-        println("\${this.name} meows: Meow!");
+    pub fn speak() {
+        // Call the parent's version, then add to it
+        super.speak();
+        println("...and that sound is: Meow!");
     }
 }
 
@@ -1241,8 +1342,12 @@ fn main() {
     val dog = Dog("Max", "Golden Retriever");
     val cat = Cat("Luna");
 
+    // introduce() is inherited from Animal
+    dog.introduce();
     dog.speak();
     dog.fetch();
+
+    cat.introduce();
     cat.speak();
 
     // A Dog or a Cat can be used wherever an Animal is expected
@@ -1412,9 +1517,9 @@ fn main() {
             <h3 class="text-lg font-semibold mb-2">Lightweight Threads</h3>
             <p class="mb-4">Goroutines are lightweight threads for concurrent execution.</p>
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
-                <li>Launch with <code>go worker(1);</code> or <code>go fn() { ... };</code></li>
+                <li>Launch with <code>go worker(id);</code> or <code>go fn() { ... };</code></li>
                 <li><code>go</code> returns at once; the goroutine runs later</li>
-                <li>In the current interpreter goroutines take turns: one runs at a time</li>
+                <li>Goroutines run side by side, so the order of their output can change from run to run</li>
                 <li>Use <code>concurrent.sleep()</code> for delays</li>
             </ul>
         `,
@@ -1432,8 +1537,9 @@ fn main() {
     println("Launching workers...");
 
     // Launch goroutines with go
-    go worker(1);
-    go worker(2);
+    for id in 1..=3 {
+        go worker(id);
+    }
 
     // An anonymous function works too
     go fn() {
@@ -1459,7 +1565,7 @@ fn main() {
                 <li>Create with <code>Channel&lt;T&gt;(size)</code></li>
                 <li>Send with <code>ch.send(value)</code></li>
                 <li>Receive with <code>ch.receive()</code>, which waits for a value</li>
-                <li>Close with <code>ch.close()</code></li>
+                <li>Close with <code>ch.close()</code>; receiving from a closed, empty channel gives <code>None</code></li>
             </ul>
         `,
         initialCode: `package main;
@@ -1520,10 +1626,10 @@ fn main() {
 
     println("Starting tasks and waiting for them...");
 
-    wg.add(3);
-    go task(1, wg);
-    go task(2, wg);
-    go task(3, wg);
+    for id in 1..=3 {
+        wg.add(1);
+        go task(id, wg);
+    }
     wg.wait();
 
     println("All tasks complete!");
@@ -1653,25 +1759,26 @@ fn main() {
             <ul class="list-disc list-inside ml-2 mb-4 space-y-2">
                 <li>Create a job channel and a result channel</li>
                 <li>Launch multiple worker goroutines</li>
-                <li>Send jobs, then a stop signal for each worker, and collect results</li>
+                <li>Send jobs, close the job channel so the workers stop, and collect results</li>
             </ul>
-            <p class="mb-4">Goroutines take turns in the current interpreter, so one worker may take every job.</p>
+            <p class="mb-4">Which worker takes which job changes from run to run.</p>
         `,
         initialCode: `package main;
 
 use concurrent;
 
-// A negative job number tells a worker to stop
 fn worker(id: int, jobs: Channel<int>, results: Channel<int>, wg: WaitGroup) {
     defer wg.done();
 
     loop {
+        // receive() waits for a job; None means the channel is closed and empty
         val job = jobs.receive();
-        if (job < 0) {
+        if (job == None) {
             break;
         }
 
         println("Worker $id processing job $job");
+        concurrent.sleep(10);
         results.send(job * 2);
     }
 }
@@ -1680,23 +1787,23 @@ fn main() {
     val numJobs = 6;
     val numWorkers = 3;
 
-    val jobs = Channel<int>(numJobs + numWorkers);
+    val jobs = Channel<int>(numJobs);
     val results = Channel<int>(numJobs);
     val wg = WaitGroup();
 
-    // Queue the jobs, then one stop signal per worker
+    // Start the workers
+    for id in 1..=numWorkers {
+        wg.add(1);
+        go worker(id, jobs, results, wg);
+    }
+
+    // Send the jobs, then close the channel: no more are coming
     for j in 1..=numJobs {
         jobs.send(j);
     }
-    for w in 0..numWorkers {
-        jobs.send(-1);
-    }
+    jobs.close();
 
-    // Start the workers and wait for them to finish
-    wg.add(numWorkers);
-    go worker(1, jobs, results, wg);
-    go worker(2, jobs, results, wg);
-    go worker(3, jobs, results, wg);
+    // Wait for the workers to finish
     wg.wait();
 
     // Collect results
@@ -1828,12 +1935,11 @@ fn main() {
         initialCode: `package main;
 
 class Node {
-    var value: int;
-    var next: Optional<Node>;
+    pub var value: int;
+    pub var next: Optional<Node> = None;
 
     constructor(v: int) {
         this.value = v;
-        this.next = None;
     }
 }
 

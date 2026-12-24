@@ -32,6 +32,11 @@
 	let exitCode: number | null = null;
 	let isLoading = false;
 
+	// Terminal colour codes (the log module writes them) mean nothing in a web page
+	function stripAnsi(text: string): string {
+		return (text ?? '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+	}
+
 	async function runCode() {
 		isLoading = true;
 		output = '';
@@ -50,8 +55,8 @@
 			const result = await response.json();
 
 			if (response.ok) {
-				output = result.stdout;
-				error = result.stderr;
+				output = stripAnsi(result.stdout);
+				error = stripAnsi(result.stderr);
 				exitCode = result.exitCode;
 			} else {
 				error = result.error || 'Unknown API error';
@@ -374,7 +379,8 @@
 				<pre class="mb-2 whitespace-pre-wrap text-slate-100">{output}</pre>
 			{/if}
 			{#if error}
-				<pre class="mb-2 whitespace-pre-wrap text-red-400">{error}</pre>
+				<!-- stderr of a run that succeeded is log output, not a failure -->
+				<pre class="mb-2 whitespace-pre-wrap {exitCode === 0 ? 'text-slate-400' : 'text-red-400'}">{error}</pre>
 			{/if}
 			<p class="text-xs {exitCode === 0 ? 'text-teal-400' : 'text-red-400'}">
 				{exitCode === 0 ? '✓ Finished' : `✗ Exit code ${exitCode}`}

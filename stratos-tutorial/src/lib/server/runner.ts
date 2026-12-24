@@ -22,7 +22,14 @@ const REPO_ROOT = resolve(process.cwd(), '..');
 export const PROJECT_ID_PATTERN = /^user_project_[0-9a-f]{16}$/;
 
 // The interpreter sees none of the server's environment (it may hold secrets).
-const CLEAN_ENV = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8' };
+// STRATOS_STD tells the interpreter where the standard library is, so a binary that does
+// not sit at src/build/ (STRATOS_BIN) can still resolve `use math;` and the like.
+const CLEAN_ENV = {
+	PATH: '/usr/local/bin:/usr/bin:/bin',
+	HOME: '/tmp',
+	LANG: 'C.UTF-8',
+	STRATOS_STD: process.env.STRATOS_STD ?? join(REPO_ROOT, 'std')
+};
 
 const MEMORY_LIMIT_BYTES = Number(process.env.TUTORIAL_MEMORY_LIMIT_MB ?? 1024) * 1024 * 1024;
 const FILE_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
